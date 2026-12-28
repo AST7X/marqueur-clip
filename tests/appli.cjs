@@ -1,15 +1,8 @@
 // Parcours complet dans un vrai navigateur (nécessite Playwright).
-const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
+const path = require('path'), assert = require('assert/strict');
 const { chromium, devices } = require('playwright');
-const racine = path.join(__dirname, '../public');
-const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
-const serveur = http.createServer((q, r) => {
-  const p = new URL(q.url, 'http://x').pathname;
-  const f = path.join(racine, p === '/' ? 'index.html' : p);
-  if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
-  r.writeHead(200, { 'content-type': types[f.split('.').pop()] || 'text/plain' });
-  fs.createReadStream(f).pipe(r);
-});
+// Sans Client ID : l'appli doit marcher entièrement sans Twitch.
+const serveur = require('./serveur.cjs')({ '/config.js': "export const TWITCH_CLIENT_ID = '';" });
 const captures = process.env.CAPTURES;
 
 (async () => {

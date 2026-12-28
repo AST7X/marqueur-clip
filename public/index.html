@@ -29,6 +29,10 @@
     <h1>Marqueur de clips</h1>
     <button id="demarrer" class="principal">Démarrer le live</button>
     <p class="aide">Appuie en même temps que tu lances la diffusion sur la PS5. Un écart se corrige après le live.</p>
+    <section id="twitch" hidden>
+      <p id="twitch-etat"></p>
+      <button id="twitch-bouton" class="secondaire"></button>
+    </section>
     <label class="ligne">
       <span>Recul de chaque marque</span>
       <select class="recul"></select>
@@ -36,6 +40,11 @@
     <h2>Historique</h2>
     <p id="historique-vide" class="aide">Tes lives terminés apparaîtront ici, avec tous leurs moments.</p>
     <ul id="historique"></ul>
+    <section id="clips-recents" hidden>
+      <h2>Clips des 30 derniers jours</h2>
+      <p id="clips-aide" class="aide"></p>
+      <ul id="clips"></ul>
+    </section>
   </main>
 
   <main id="direct" hidden>
@@ -45,6 +54,7 @@
     </header>
     <div class="reglages">
       <span id="ecran"></span>
+      <button id="reconnecter" class="discret" hidden>Connecter Twitch</button>
       <label>Recul <select class="recul"></select></label>
     </div>
     <div class="derniere">

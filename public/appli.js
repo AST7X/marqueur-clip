@@ -2,6 +2,7 @@ import {
   CATEGORIES, ecoule, formatDate, formatDecalage, formatHeure, formatTemps,
   lienVod, lireDecalage, lireVod, tempsMarque, texteListe, trier,
 } from './logique.js';
+import * as twitch from './twitch.js';
 
 const CLE = 'marqueur-clip';
 const RECULS = [0, 10, 15, 20, 30, 45, 60, 90, 120];
@@ -10,7 +11,8 @@ const $ = (id) => document.getElementById(id);
 
 /* ---------- Données ---------- */
 
-// live : { id, debut, fin, decalage, vod, marques: [{ id, appui, recul, categorie, note }] }
+// live : { id, debut, fin, decalage, vod, stream?, marques: [{ id, cree, appui, recul, categorie, note, clip? }] }
+// clip : { etat: 'attente' | 'creation' | 'pret' | 'echec', id, modifier, url, image }
 let etat = lire();
 
 function lire() {
@@ -105,13 +107,14 @@ function afficherEcran() {
 
 /* ---------- Direct ---------- */
 
-function demarrer() {
+function demarrer(stream) {
   if (enCours()) return afficher();
-  etat.lives.push({ id: nouvelId(), debut: Date.now(), fin: null, decalage: 0, vod: '', marques: [] });
+  etat.lives.push({ id: nouvelId(), debut: stream?.debut ?? Date.now(), fin: null, decalage: 0, vod: '', stream: stream?.id, marques: [] });
   sauver();
   navigator.storage?.persist?.().catch(() => {});
   $('message').hidden = true;
   afficher();
+  if (!stream) suivreTwitch();
 }
 
 function vibrer(motif) {
@@ -137,6 +140,7 @@ function marquer(categorie = 'autre') {
   if (precedente && Math.abs(maintenant - precedente.cree) < 700) return; // rebond du doigt
   live.marques.push({
     id: nouvelId(), cree: maintenant, appui: ecoule(live, maintenant), recul: etat.recul, categorie, note: '',
+    ...(twitch.connecte() && { clip: { etat: 'attente' } }),
   });
   if (sauver()) confirmer(categorie, 120);
   afficherDirect(true);
@@ -163,7 +167,7 @@ function annuler() {
   sauver();
   vibrer([40, 50, 40, 50, 40]);
   afficherDirect();
-  dire('Marque annulée', () => remettre(live.id, m));
+  dire(m.clip?.id ? 'Marque annulée. Le clip reste sur Twitch' : 'Marque annulée', () => remettre(live.id, m));
 }
 
 function remettre(idLive, marque) {
@@ -178,6 +182,7 @@ function remettre(idLive, marque) {
 function terminer() {
   const live = enCours();
   if (!live) return afficher();
+  envoyerClips(true);
   live.fin = Date.now();
   sauver();
   verrou?.release();
@@ -192,17 +197,23 @@ function afficherDirect(nouvelle = false) {
   $('annuler').style.visibility = m ? '' : 'hidden';
   if (m) {
     const temps = el('span', { className: `trait${nouvelle ? ' nouveau' : ''}`, 'data-c': m.categorie }, formatTemps(tempsMarque(m)));
-    $('derniere').replaceChildren(temps, ` ${CATEGORIES[m.categorie]}, ${pluriel(live.marques.length)}`);
+    $('derniere').replaceChildren(temps, ` ${CATEGORIES[m.categorie]}, `, el('span', { id: 'suite' }, suite(live, m)));
   } else {
     $('derniere').textContent = 'Aucune marque pour l’instant';
   }
   tic();
 }
 
+const suite = (live, m) => ETATS_CLIP[m.clip?.etat] ?? pluriel(live.marques.length);
+
 function tic() {
+  envoyerClips();
   const live = enCours();
   if (!live || $('direct').hidden) return;
   $('chrono').textContent = formatTemps(ecoule(live));
+  const derniere = live.marques.at(-1);
+  if (derniere && $('suite')?.textContent !== suite(live, derniere)) $('suite').textContent = suite(live, derniere);
+  $('reconnecter').hidden = !twitch.disponible || Boolean(twitch.connecte());
   const recente = aPreciser(live);
   const consigne = recente ? 'Précise la catégorie de cette marque' : 'Marquer directement en';
   if ($('consigne').textContent !== consigne) $('consigne').textContent = consigne;
@@ -224,6 +235,182 @@ function auToucher(bouton, action) {
   });
 }
 
+/* ---------- Twitch ---------- */
+
+const ETATS_CLIP = { attente: 'clip dans un instant', creation: 'clip en création', pret: 'clip créé', echec: 'clip raté' };
+const FENETRE_CLIP = 60_000; // au-delà, Twitch n'a plus le moment en mémoire
+
+// Relit la marque à chaque fois : elle a pu être annulée pendant l'appel à Twitch.
+const marqueParId = (id) => etat.lives.flatMap((l) => l.marques).find((m) => m.id === id);
+
+function changerClip(id, changements) {
+  const m = marqueParId(id);
+  if (!m) return;
+  m.clip = { ...m.clip, ...changements };
+  sauver();
+  const live = liveOuvert();
+  const li = document.querySelector(`#moments [data-id="${id}"]`);
+  if (!enCours() && live && li) { li.querySelector('.clip')?.remove(); li.append(...blocClip(m)); }
+}
+
+function erreurTwitch(e) {
+  if (e.statut !== 401 || !twitch.connecte()) return;
+  twitch.deconnecter();
+  dire('Connexion Twitch expirée. Touche « Connecter Twitch »');
+  if (!enCours()) afficher();
+}
+
+/** Le clip part 10 s après la marque : le temps de préciser la catégorie ou d'annuler. */
+const envois = new Map(); // id de marque → heure du dernier essai
+function envoyerClips(toutDeSuite = false) {
+  if (!twitch.connecte()) return;
+  for (const m of enCours()?.marques ?? []) {
+    if (m.clip?.etat !== 'attente') continue;
+    const age = Date.now() - m.cree;
+    if (age > FENETRE_CLIP) changerClip(m.id, { etat: 'echec' });
+    else if ((toutDeSuite || age >= PRECISER * 1000) && Date.now() - (envois.get(m.id) ?? 0) > 8000) envoyerClip(m);
+  }
+}
+
+async function envoyerClip(m) {
+  envois.set(m.id, Date.now());
+  try {
+    const clip = await twitch.creerClip(`${CATEGORIES[m.categorie]} à ${formatTemps(tempsMarque(m))}`);
+    changerClip(m.id, { etat: 'creation', ...clip });
+    setTimeout(verifierClips, 5000);
+  } catch (e) {
+    // Sans statut : coupure réseau, on réessaie tant que le moment est récent.
+    if (e.statut) changerClip(m.id, { etat: 'echec' });
+    erreurTwitch(e);
+  }
+}
+
+/** Twitch met quelques secondes à fabriquer un clip : on redemande jusqu'à ce qu'il soit prêt. */
+async function verifierClips() {
+  const marques = etat.lives.flatMap((l) => l.marques).filter((m) => m.clip?.etat === 'creation').slice(-100);
+  if (!marques.length || !twitch.connecte()) return;
+  try {
+    const clips = await twitch.lireClips(marques.map((m) => m.clip.id));
+    for (const m of marques) {
+      const c = clips.find((x) => x.id === m.clip.id);
+      if (c) changerClip(m.id, { etat: 'pret', url: c.url, image: c.image });
+      else if (Date.now() - m.cree > 120_000) changerClip(m.id, { etat: 'echec' });
+    }
+    if (etat.lives.some((l) => l.marques.some((m) => m.clip?.etat === 'creation'))) setTimeout(verifierClips, 5000);
+  } catch (e) { erreurTwitch(e); }
+}
+
+/** Cale l'appli sur le live Twitch : démarrage, heure exacte et fin. */
+let suiviEnCours = false;
+let horsLigneDepuis = null;
+async function suivreTwitch() {
+  if (!twitch.connecte() || suiviEnCours || document.visibilityState !== 'visible') return;
+  suiviEnCours = true;
+  try {
+    const stream = await twitch.liveActuel();
+    const live = enCours();
+    if (stream) horsLigneDepuis = null;
+    if (live?.stream && live.stream !== stream?.id) {
+      horsLigneDepuis ??= Date.now();
+      // Une petite coupure n'arrête pas le live ; un nouveau live Twitch, si.
+      if (stream || Date.now() - horsLigneDepuis > 120_000) await finAutomatique(live);
+    } else if (live && !live.stream && stream && live.debut > stream.debut - 600_000) {
+      const ecart = Math.round((live.debut - stream.debut) / 1000);
+      for (const m of live.marques) m.appui += ecart;
+      Object.assign(live, { debut: stream.debut, stream: stream.id });
+      etat.dernierStream = stream.id;
+      sauver();
+      afficherDirect();
+    }
+    // Live déjà suivi, ou terminé à la main avant que Twitch ne l'annonce : ne pas le relancer.
+    const dejaFait = stream && (etat.dernierStream === stream.id || etat.lives.some((l) => !l.stream && l.fin > stream.debut));
+    if (stream && !enCours() && !dejaFait) {
+      etat.dernierStream = stream.id;
+      if (location.hash) history.replaceState(null, '', location.pathname);
+      demarrer(stream);
+      dire('Ton live Twitch est détecté, le chrono est calé dessus');
+    }
+  } catch (e) { erreurTwitch(e); }
+  suiviEnCours = false;
+}
+
+async function finAutomatique({ id, stream }) {
+  const vod = await twitch.vodDuLive(stream).catch(() => null);
+  const live = etat.lives.find((l) => l.id === id);
+  if (!live || live.fin !== null) return;
+  const derniere = Math.max(live.debut, ...live.marques.map((m) => m.cree));
+  live.fin = vod ? Math.max(derniere, vod.debut + lireDecalage(vod.duree) * 1000) : Date.now();
+  if (vod) live.vod ||= vod.id;
+  sauver();
+  horsLigneDepuis = null;
+  verrou?.release();
+  $('confirmer').close();
+  location.hash = `live/${live.id}`;
+  afficher();
+  dire('Live Twitch terminé, voici tes moments');
+}
+
+async function trouverVod(live) {
+  if (!live.stream || live.vod || !twitch.connecte()) return;
+  try {
+    const vod = await twitch.vodDuLive(live.stream);
+    const ouvert = liveOuvert();
+    if (!vod || ouvert?.id !== live.id || ouvert.vod || $('vod').value) return;
+    ouvert.vod = vod.id;
+    sauver();
+    $('vod').value = `https://www.twitch.tv/videos/${vod.id}`;
+    aideVod('ok');
+    majTemps(ouvert);
+  } catch (e) { erreurTwitch(e); }
+}
+
+function image(clip) {
+  const b = el('button', { className: 'clip-image', 'aria-label': 'Regarder le clip' });
+  if (clip.image) b.style.backgroundImage = `url(${JSON.stringify(clip.image)})`;
+  b.onclick = () => b.replaceWith(el('iframe', { src: twitch.lecteur(clip.id), allow: 'autoplay; fullscreen', allowFullscreen: true, title: 'Clip Twitch' }));
+  return b;
+}
+
+const lienExterne = (href, texte) => el('a', { href, target: '_blank', rel: 'noopener', className: 'aide' }, texte);
+
+/** Le clip d'un moment, à regarder dans l'appli (tableau vide s'il n'y en a pas). */
+function blocClip(m) {
+  if (!m.clip) return [];
+  if (m.clip.etat !== 'pret') {
+    const texte = { echec: 'Clip non créé. Le moment reste marqué : clippe-le depuis la VOD.' }[m.clip.etat] ?? 'Clip en création…';
+    return [el('div', { className: 'clip' }, el('p', { className: 'aide' }, texte))];
+  }
+  const liens = el('p', { className: 'clip-liens' }, lienExterne(m.clip.url, 'Voir sur Twitch'));
+  if (Date.now() - m.cree < 86_400_000) liens.append(lienExterne(m.clip.modifier, 'Recadrer ou renommer'));
+  return [el('div', { className: 'clip' }, image(m.clip), liens)];
+}
+
+async function afficherClipsRecents() {
+  $('clips-recents').hidden = !twitch.connecte();
+  if (!twitch.connecte()) return;
+  if (!$('clips').children.length) $('clips-aide').textContent = 'Chargement…';
+  try {
+    const clips = await twitch.clipsRecents();
+    $('clips-aide').textContent = clips.length ? '' : 'Aucun clip pour l’instant. Pendant un live, chaque marque en crée un.';
+    if ($('clips').querySelector('iframe')) return; // ne coupe pas un clip en lecture
+    $('clips').replaceChildren(...clips.map((c) => el('li', { className: 'clip' },
+      image(c), el('p', {}, c.titre), el('p', { className: 'aide' }, formatDate(c.cree)))));
+  } catch (e) {
+    $('clips-aide').textContent = 'Clips indisponibles. Vérifie ta connexion internet.';
+    erreurTwitch(e);
+  }
+}
+
+function afficherTwitch() {
+  const compte = twitch.connecte();
+  $('twitch').hidden = !twitch.disponible;
+  $('twitch-etat').textContent = compte
+    ? `Connecté à Twitch : ${compte.nom}`
+    : 'Avec Twitch, le chrono suit ton live et chaque marque crée un clip.';
+  $('twitch-bouton').textContent = compte ? 'Déconnecter' : 'Connecter Twitch';
+  $('twitch-bouton').onclick = compte ? () => { twitch.deconnecter(); afficher(); } : twitch.allerSeConnecter;
+}
+
 /* ---------- Revue ---------- */
 
 function afficherRevue(live) {
@@ -233,6 +420,8 @@ function afficherRevue(live) {
   resumer(live);
   $('moments').replaceChildren(...trier(live.marques).map((m) => ligneMoment(live, m)));
   majTemps(live);
+  trouverVod(live);
+  verifierClips();
 }
 
 function resumer(live) {
@@ -263,7 +452,7 @@ function ligneMoment(live, m) {
     dire('Moment supprimé', () => remettre(live.id, m));
   };
   const dessin = el('span', { className: 'symbole' }, forme(m.categorie));
-  li.append(el('div', { className: 'moment' }, el('a', { className: 'trait', target: '_blank', rel: 'noopener' }), dessin, choix, oter), note);
+  li.append(el('div', { className: 'moment' }, el('a', { className: 'trait', target: '_blank', rel: 'noopener' }), dessin, choix, oter), note, ...blocClip(m));
   return li;
 }
 
@@ -346,6 +535,8 @@ function supprimerLive() {
 /* ---------- Accueil et navigation ---------- */
 
 function afficherAccueil() {
+  afficherTwitch();
+  afficherClipsRecents();
   const lives = etat.lives.filter((l) => l.fin !== null).sort((a, b) => b.debut - a.debut);
   $('historique-vide').hidden = lives.length > 0;
   $('historique').replaceChildren(...lives.map((l) => el('li', {},
@@ -384,7 +575,8 @@ for (const [cle, nom] of Object.entries(CATEGORIES)) {
   $('categories').append(b);
 }
 auToucher($('marquer'), () => marquer());
-$('demarrer').onclick = demarrer;
+$('demarrer').onclick = () => demarrer();
+$('reconnecter').onclick = twitch.allerSeConnecter;
 $('annuler').onclick = annuler;
 $('terminer').onclick = () => { $('confirmer').returnValue = ''; $('confirmer').showModal(); };
 $('confirmer').onclose = () => { if ($('confirmer').returnValue === 'oui') terminer(); };
@@ -408,12 +600,25 @@ document.addEventListener('pointerup', () => {
   vibrationEnAttente = null;
   garderEcranAllume();
 });
-document.addEventListener('visibilitychange', () => { tic(); garderEcranAllume(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') envoyerClips(true); // l'appli va être mise en pause
+  tic();
+  garderEcranAllume();
+  suivreTwitch();
+});
 addEventListener('hashchange', afficher);
 addEventListener('storage', (e) => { // l'appli est ouverte dans un autre onglet
   if (e.key === CLE || e.key === null) { etat = lire(); afficher(); }
 });
 setInterval(tic, 250);
+setInterval(suivreTwitch, 30_000);
+
+const retour = await twitch.terminerConnexion();
 afficher();
+if (retour) {
+  dire({ ok: 'Twitch est connecté', refus: 'Connexion Twitch annulée', erreur: 'Connexion Twitch impossible. Réessaie.' }[retour]);
+}
+suivreTwitch();
+verifierClips();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

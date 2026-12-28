@@ -78,6 +78,21 @@ select, input, textarea { min-height: 3rem; padding: .5rem .8rem; border: 1.5px 
 #historique strong { display: block; font-size: 1.1rem; }
 #historique .nombre { text-align: right; flex: none; }
 
+#twitch { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 2rem; }
+#twitch .secondaire { flex: none; }
+#clips-recents { margin-top: 2.5rem; }
+#clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 1.25rem .75rem; margin-top: .75rem; }
+#clips li:has(iframe) { grid-column: 1 / -1; }
+
+.clip-image { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; padding: 0; border-radius: .6rem; overflow: hidden; background: var(--releve) center / cover; }
+.clip-image::after { content: ''; position: absolute; inset: 0; margin: auto; width: 3rem; height: 3rem; border-radius: 50%; background: var(--encre); }
+.clip-image::before { content: ''; position: absolute; z-index: 1; inset: 0; margin: auto; width: 1rem; height: 1.2rem; translate: 2px 0; background: var(--texte); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.clip iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: .6rem; background: #000; }
+.clip p { margin-top: .4rem; font-size: .95rem; }
+#moments .clip { margin-top: .75rem; }
+.clip-liens { display: flex; gap: 1.25rem; }
+.clip-liens a { padding: .6rem 0; }
+
 .retour { display: inline-block; padding: .75rem 0; margin-top: -.75rem; color: var(--doux); }
 .champ { display: block; margin: 1.75rem 0 .4rem; font-weight: 700; }
 #vod { width: 100%; }
@@ -114,6 +129,7 @@ body.en-direct { overflow: hidden; overscroll-behavior: none; }
 #chrono { font-size: clamp(2.6rem, 14vw, 4rem); font-stretch: 100%; line-height: 1; }
 .reglages { color: var(--doux); font-size: .9rem; }
 .reglages label { flex: none; }
+.reglages .discret { flex: none; color: var(--texte); }
 .reglages select { color: var(--texte); }
 .derniere { min-height: 3rem; }
 #derniere { font-size: 1.05rem; }

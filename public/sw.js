@@ -1,9 +1,9 @@
 // Hors ligne : tous les fichiers sont mis en cache à l'installation.
 // Après toute modification de l'appli, change VERSION pour que les téléphones la récupèrent.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `marqueur-clip-${VERSION}`;
 const FICHIERS = [
-  './', 'style.css', 'appli.js', 'logique.js', 'archivo.woff2', 'manifest.webmanifest',
+  './', 'style.css', 'appli.js', 'logique.js', 'twitch.js', 'config.js', 'archivo.woff2', 'manifest.webmanifest',
   'icones/icone.svg', 'icones/icone-192.png', 'icones/icone-512.png', 'icones/icone-masque-512.png', 'icones/apple-touch-icon.png',
 ];
 
