@@ -3,6 +3,7 @@ import {
   lienVod, lireDecalage, lireVod, tempsMarque, texteListe, trier,
 } from './logique.js';
 import * as twitch from './twitch.js';
+import { creerOrbe } from './orbe.js';
 
 const CLE = 'marqueur-clip';
 const RECULS = [0, 10, 15, 20, 30, 45, 60, 90, 120];
@@ -107,6 +108,9 @@ function afficherEcran() {
 
 /* ---------- Direct ---------- */
 
+creerOrbe($('orbe-accueil'), { continu: true, rayon: 0.44 });
+const orbeDirect = creerOrbe($('orbe-direct'), { rayon: 0.42 });
+
 function demarrer(stream) {
   if (enCours()) return afficher();
   etat.lives.push({ id: nouvelId(), debut: stream?.debut ?? Date.now(), fin: null, decalage: 0, vod: '', stream: stream?.id, marques: [] });
@@ -130,6 +134,7 @@ function confirmer(categorie, motif) {
   direct.classList.remove('eclair');
   void direct.offsetWidth; // relance l'animation
   direct.classList.add('eclair');
+  orbeDirect.impulsion(getComputedStyle(direct).getPropertyValue('--c'));
 }
 
 function marquer(categorie = 'autre') {

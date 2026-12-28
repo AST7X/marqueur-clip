@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Marqueur de clips</title>
   <meta name="description" content="Marque les moments forts de tes lives Twitch et retrouve-les dans la VOD.">
-  <meta name="theme-color" content="#0f2a30">
+  <meta name="theme-color" content="#020c14">
   <meta name="color-scheme" content="dark">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
-  <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="hanken.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -26,9 +26,13 @@
   </svg>
 
   <main id="accueil" class="page" hidden>
-    <h1>Marqueur de clips</h1>
-    <button id="demarrer" class="principal">Démarrer le live</button>
-    <p class="aide">Appuie en même temps que tu lances la diffusion sur la PS5. Un écart se corrige après le live.</p>
+    <p class="marque"><img src="icones/icone.svg" alt="" width="32" height="32">Marqueur de clips</p>
+    <section class="heros">
+      <canvas id="orbe-accueil" aria-hidden="true"></canvas>
+      <h1>Ne perds plus aucun <span>bon moment</span>.</h1>
+      <p class="aide">Appuie en même temps que tu lances la diffusion sur la PS5. Un écart se corrige après le live.</p>
+      <button id="demarrer" class="principal"><span>Démarrer le live</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 19 12 8 19Z"/></svg></button>
+    </section>
     <section id="twitch" hidden>
       <p id="twitch-etat"></p>
       <button id="twitch-bouton" class="secondaire"></button>
@@ -65,7 +69,7 @@
       <p id="consigne"></p>
       <div id="categories" role="group" aria-labelledby="consigne"></div>
     </div>
-    <button id="marquer"><span>MARQUER</span></button>
+    <button id="marquer"><canvas id="orbe-direct" aria-hidden="true"></canvas><span>MARQUER</span></button>
   </main>
 
   <main id="revue" class="page" hidden>

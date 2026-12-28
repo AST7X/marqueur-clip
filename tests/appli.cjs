@@ -67,7 +67,7 @@ const captures = process.env.CAPTURES;
   await page.reload();
   assert.match(await texte('#chrono'), /^3:04:3\d$/);
   assert.match(await texte('#derniere'), /1:03:03 Fail, 2 moments$/);
-  assert.ok(await page.evaluate(() => document.fonts.ready.then(() => document.fonts.check('16px Archivo'))));
+  assert.ok(await page.evaluate(() => document.fonts.ready.then(() => document.fonts.check('16px Hanken'))));
   etape('rechargement hors ligne : chrono juste, marques gardées, écran reverrouillé');
 
   const vp = page.viewportSize();

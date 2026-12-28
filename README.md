@@ -41,4 +41,4 @@ Une fois connecté, le chrono suit le live et chaque marque crée un clip public
 Tout est enregistré sur le téléphone (`localStorage`). Seuls les clips sont envoyés, à Twitch. Effacer les données du
 site, ou changer d'adresse, fait perdre l'historique : pense à « Copier la liste ».
 
-Police : Archivo, licence SIL OFL (`public/archivo-licence.txt`).
+Police : Hanken Grotesk, licence SIL OFL (`public/hanken-licence.txt`).
