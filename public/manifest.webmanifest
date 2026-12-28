@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Marqueur de clips",
+  "short_name": "Marqueur",
+  "description": "Marque les moments forts de tes lives Twitch et retrouve-les dans la VOD.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f2a30",
+  "theme_color": "#0f2a30",
+  "icons": [
+    { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icones/icone-masque-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

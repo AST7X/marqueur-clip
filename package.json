@@ -1,0 +1,9 @@
+{
+  "name": "marqueur-clip",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes serve public",
+    "test": "node --test tests/logique.test.js && node tests/appli.cjs"
+  }
+}

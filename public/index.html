@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Marqueur de clips</title>
+  <meta name="description" content="Marque les moments forts de tes lives Twitch et retrouve-les dans la VOD.">
+  <meta name="theme-color" content="#0f2a30">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Marqueur">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+  <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg hidden>
+    <symbol id="f-action" viewBox="0 0 24 24"><path d="M12 4 21 20H3Z"/></symbol>
+    <symbol id="f-drole" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></symbol>
+    <symbol id="f-fail" viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></symbol>
+    <symbol id="f-autre" viewBox="0 0 24 24"><path d="M4.5 4.5h15v15h-15Z"/></symbol>
+  </svg>
+
+  <main id="accueil" class="page" hidden>
+    <h1>Marqueur de clips</h1>
+    <button id="demarrer" class="principal">Démarrer le live</button>
+    <p class="aide">Appuie en même temps que tu lances la diffusion sur la PS5. Un écart se corrige après le live.</p>
+    <label class="ligne">
+      <span>Recul de chaque marque</span>
+      <select class="recul"></select>
+    </label>
+    <h2>Historique</h2>
+    <p id="historique-vide" class="aide">Tes lives terminés apparaîtront ici, avec tous leurs moments.</p>
+    <ul id="historique"></ul>
+  </main>
+
+  <main id="direct" hidden>
+    <header>
+      <h1 id="chrono" role="timer" aria-label="Chrono du live">0:00:00</h1>
+      <button id="terminer" class="discret">Terminer</button>
+    </header>
+    <div class="reglages">
+      <span id="ecran"></span>
+      <label>Recul <select class="recul"></select></label>
+    </div>
+    <div class="derniere">
+      <p id="derniere" aria-live="polite"></p>
+      <button id="annuler" class="discret">Annuler</button>
+    </div>
+    <div class="rapides">
+      <p id="consigne"></p>
+      <div id="categories" role="group" aria-labelledby="consigne"></div>
+    </div>
+    <button id="marquer"><span>MARQUER</span></button>
+  </main>
+
+  <main id="revue" class="page" hidden>
+    <a href="#" class="retour">Tous les lives</a>
+    <h1 id="revue-titre"></h1>
+    <p id="revue-resume" class="aide"></p>
+
+    <label class="champ" for="vod">Lien de la VOD Twitch</label>
+    <input id="vod" type="url" inputmode="url" autocomplete="off" placeholder="https://www.twitch.tv/videos/…" aria-describedby="vod-aide">
+    <p id="vod-aide" class="aide"></p>
+
+    <label class="champ" for="decalage">Décalage avec la VOD</label>
+    <div class="decalage">
+      <button data-pas="-10" aria-label="Reculer de 10 secondes">−10</button>
+      <button data-pas="-1" aria-label="Reculer de 1 seconde">−1</button>
+      <input id="decalage" autocomplete="off" aria-describedby="decalage-aide">
+      <button data-pas="1" aria-label="Avancer de 1 seconde">+1</button>
+      <button data-pas="10" aria-label="Avancer de 10 secondes">+10</button>
+    </div>
+    <p id="decalage-aide" class="aide"></p>
+
+    <div class="entete">
+      <h2>Moments</h2>
+      <button id="copier" class="secondaire">Copier la liste</button>
+    </div>
+    <p id="moments-vide" class="aide">Aucun moment marqué pendant ce live.</p>
+    <ul id="moments"></ul>
+    <button id="supprimer-live" class="discret">Supprimer ce live</button>
+  </main>
+
+  <div id="message" role="status" hidden><span></span><button hidden>Rétablir</button></div>
+
+  <dialog id="confirmer">
+    <form method="dialog">
+      <h2>Terminer le live ?</h2>
+      <p>Le chrono s’arrête et tes moments sont enregistrés dans l’historique.</p>
+      <button value="oui" class="principal">Terminer le live</button>
+      <button value="non" class="secondaire" autofocus>Continuer le live</button>
+    </form>
+  </dialog>
+
+  <noscript>Active JavaScript pour utiliser le marqueur.</noscript>
+  <script type="module" src="appli.js"></script>
+</body>
+</html>
