@@ -13,13 +13,16 @@ npm start   # ouvrir l'appli en local
 npm test    # lancer les tests (Playwright doit être installé)
 ```
 
-## Mise en ligne sur Cloudflare Pages
+## Mise en ligne sur Cloudflare
+
+Projet Workers relié à ce dépôt : chaque envoi sur la branche de production met le site à jour.
+`wrangler.jsonc` indique le dossier à publier.
 
 | Réglage | Valeur |
 | --- | --- |
-| Framework preset | None |
 | Build command | *(vide)* |
-| Build output directory | `public` |
+| Deploy command | `npx wrangler deploy` |
+| Root directory | `/` |
 
 ## Modifier l'appli
 
