@@ -1,6 +1,9 @@
 // Petites briques d'interface.
 import { ICONES } from './icones.js';
 
+export const TACTILE = matchMedia('(pointer: coarse)').matches;
+export const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 /** h('div.classe', { attributs, onclick }, ...enfants) */
 export function h(sel, attrs = {}, ...enfants) {
   const [tag, ...cl] = sel.split('.'), e = document.createElement(tag || 'div');

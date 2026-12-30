@@ -1,4 +1,4 @@
-// Parcours de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/montage.cjs [montage|son|4k]
+// Parcours de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/montage.cjs [montage|son|4k|iphone|pannes]
 const assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path');
 const { chromium } = require('playwright');
 const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) => console.log('✔', n), proche = (a, b, e, n = '') => assert.ok(Math.abs(a - b) <= e, `${n} ${a} ≠ ${b}`);
@@ -112,6 +112,50 @@ const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) =
     const [t] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Enregistrer la vidéo")')]); assert.match(t.suggestedFilename(), /4K 120ips\.mp4$/);
     const r = await analyser([0, 0.19]); assert.deepEqual([r.l, r.h], [3840, 2160]); proche(r.ips, 120, 1, 'i/s'); assert.equal(r.images, 24); rouge(r.coul[0]); bleu(r.coul[1]);
     ok('conversion directe en 4K 120, première image comprise');
+  }
+  // Luminosité moyenne de l'aperçu, en tout et sur les bords gauche et haut
+  const clarte = () => app(() => { const c = app.capture(96), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, moy = (f) => { let s = 0, n = 0; for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (f(x, y)) { const i = (y * c.width + x) * 4; s += d[i] + d[i + 1] + d[i + 2]; n++; } return s / n / 3; }; return { tout: moy(() => true), haut: moy((x, y) => y < 6), gauche: moy((x) => x < 4), l: c.width, h: c.height }; });
+
+  if (!partie || partie === 'iphone') {
+    // Conditions d'un téléphone : petit écran, vidéos lentes à s'ouvrir, moteur audio qui peut rester bloqué
+    await page.setViewportSize({ width: 390, height: 700 });
+    await app(() => { const jouer = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = async function () { await new Promise((r) => setTimeout(r, 500)); return jouer.call(this); }; });
+    await importer('#nouveau', [essai, essai]); await page.waitForSelector('.r-principale .clip >> nth=1'); await page.waitForFunction(() => app.outilsTests.medias.get(app.p.principale[0].media).vignettes?.liste.length);
+    await app(() => app.aller(0.2)); await page.waitForTimeout(5200); await page.click('#jouer');
+    let noir = 0; for (let i = 0; i < 12; i++) { if ((await clarte()).tout < 20) noir++; await page.waitForTimeout(80); } assert.equal(noir, 0, 'écran noir au départ'); assert.ok(await app(() => app.t) > 0.3, 'le temps avance');
+    await page.waitForSelector('#jouer[aria-label=Lire]', { timeout: 6000 }); proche(await app(() => app.t), await app(() => app.outilsTests.P.dureeProjet(app.p)), 0.01, 'arrêt à la fin'); ok('lecture relancée après une longue pause, jamais d’écran noir');
+
+    await app(() => { Object.defineProperty(AudioContext.prototype, 'currentTime', { get: () => 1, configurable: true }); Object.defineProperty(AudioContext.prototype, 'state', { get: () => 'interrupted', configurable: true }); AudioContext.prototype.resume = () => new Promise(() => {}); });
+    await app(() => app.aller(0)); await page.click('#jouer'); await page.waitForFunction(() => app.t > 0.8, null, { timeout: 5000 }); await page.click('#jouer'); ok('la vidéo se lance même si le son de l’appareil est bloqué');
+
+    await outil('Format'); await page.click('.formats button:has-text("9:16")'); await page.waitForTimeout(300);
+    let c = await clarte(); proche(c.l / c.h, 9 / 16, 0.02, 'cadre'); assert.ok(c.haut > 20 && c.gauche > 20, 'la vidéo remplit le cadre'); assert.notEqual(await app(() => getComputedStyle(document.querySelector('#apercu')).backgroundColor), 'rgb(0, 0, 0)');
+    await page.click('#panneau button:has-text("Bords unis")'); await page.waitForTimeout(200); c = await clarte(); assert.ok(c.haut < 3 && c.tout > 5, 'vidéo entière');
+    await page.click('#panneau button:has-text("Bords flous")'); await page.waitForTimeout(200); assert.ok((await clarte()).haut > 10, 'bords flous');
+    await page.click('.formats button:has-text("Origine")'); proche((c = await clarte()).l / c.h, 16 / 9, 0.05, 'origine'); await page.click('#panneau [aria-label=Fermer]'); ok('formats : cadre visible, remplir, bords flous ou unis');
+
+    const duree = await app(() => { const d = app.outilsTests.P.dureeProjet(app.p); app.aller(d); return d; });
+    await outil('Couleurs'); assert.equal(await app(() => app.outilsTests.P.dureeProjet(app.p)), duree); await page.click('#panneau [aria-label=Fermer]'); await page.waitForTimeout(50); assert.equal(await app(() => app.p.calques.length), 0, 'réglage vide retiré');
+    await app(() => app.selectionner(null)); await outil('Filtres'); await page.waitForTimeout(1500);
+    const vues = await app(() => [...document.querySelectorAll('.grille canvas')].map((c) => { const d = c.getContext('2d').getImageData(0, 0, 240, 240).data; let s = 0; for (let i = 0; i < d.length; i += 40) s += d[i] + d[i + 1] + d[i + 2]; return s / (d.length / 40) / 3; }));
+    assert.equal(vues.length, 18); assert.ok(vues.every((v) => v > 25), `illustrations : ${vues.map(Math.round)}`);
+    await page.click('.grille button:has-text("Noir et blanc")'); assert.equal(await app(() => app.clip.filtre.nom), 'noirblanc'); assert.equal(await app(() => app.outilsTests.P.dureeProjet(app.p)), duree); ok('chaque filtre a son illustration, même à la fin de la vidéo');
+  }
+
+  if (!partie || partie === 'pannes') {
+    const export2s = (avant) => app(async ([octets, avant]) => {
+      const { P, lireFichier, exporter } = app.outilsTests, m = await lireFichier(new File([new Uint8Array(octets)], 'e.mp4'), { temporaire: true }), p = P.nouveauProjet(), etapes = new Set();
+      p.principale = [0, 1, 2, 3, 4].map(() => P.nouveauClip('video', { media: m.id, a: m.duree })); P.enchainer(p); const defaire = await new Function(`return (async () => { ${avant} })()`)();
+      try { const x = await exporter(p, { l: 320, h: 180, ips: 120, fluide: false }, (s) => etapes.add(s.etape)); app.dernierExport = x; return { images: x.images, etapes: [...etapes] }; } catch (e) { return { erreur: e.message }; } finally { defaire?.(); }
+    }, [[...fs.readFileSync(essai)], avant]);
+    const verifier = async (r, nom) => { assert.equal(r.erreur, undefined, nom); const a = await analyser([0.2, 0.7, 2.2, 2.7, 4.7]); assert.equal(a.images, r.images); proche(a.duree, 5, 0.1, 'durée'); proche(a.ips, 120, 1, 'i/s'); assert.ok(a.son); [rouge, bleu, rouge, bleu, bleu].forEach((f, i) => f(a.coul[i])); ok(nom); };
+    // La puce s'arrête deux fois en cours de route : l'export reprend à la dernière tranche complète, sans image perdue ni doublée
+    let r = await export2s('const v = VideoEncoder.prototype.encode; let n = 0; VideoEncoder.prototype.encode = function (...a) { if (this.encodeQueueSize !== undefined && ++n > 10 && (n === 190 || n === 420)) { this.close(); throw new DOMException("Encoder failure", "EncodingError"); } return v.apply(this, a); }; return () => { VideoEncoder.prototype.encode = v; };');
+    assert.ok(r.etapes?.includes('Petite reprise'), JSON.stringify(r)); await verifier(r, 'export repris après une panne de la puce');
+    r = await export2s('const v = VideoEncoder.isConfigSupported; VideoEncoder.isConfigSupported = async (c) => (c.framerate > 60 ? { supported: false, config: c } : v.call(VideoEncoder, c)); return () => { VideoEncoder.isConfigSupported = v; };');
+    await verifier(r, '120 images par seconde sur une puce qui n’en annonce que 60');
+    r = await export2s('const p = FileSystemFileHandle.prototype, v = p.createWritable; delete p.createWritable; return () => { p.createWritable = v; };'); await verifier(r, 'écriture sans createWritable (anciens iPhone)');
+    r = await export2s('const p = StorageManager.prototype, v = p.getDirectory; p.getDirectory = () => Promise.reject(new DOMException("non", "SecurityError")); return () => { p.getDirectory = v; };'); await verifier(r, 'export en mémoire (navigation privée)');
   }
   assert.deepEqual(erreurs, []); ok('aucune erreur JavaScript');
   await nav.close(); serveur.close(); fs.rmSync(dossier, { recursive: true });

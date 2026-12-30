@@ -26,6 +26,12 @@ export async function nettoyer() {
   const utiles = new Set((await lireProjets()).flatMap((p) => p.medias ?? []));
   for (const id of await requete('medias', 'readonly', (m) => m.getAllKeys())) if (!utiles.has(id)) await requete('medias', 'readwrite', (m) => m.delete(id));
 }
+/** Reprend la copie gardée sur l'appareil quand le fichier d'origine n'est plus lisible. */
+export async function relire(m) {
+  const copie = await requete('medias', 'readonly', (s) => s.get(m.id));
+  if (copie?.fichier) m.fichier = copie.fichier;
+  m.url = URL.createObjectURL(m.fichier); // l'ancienne adresse peut encore servir à un autre lecteur : on ne la ferme pas
+}
 async function enregistrer(m) {
   const { url, vignettes, ondes, image, entree, ...reste } = m;
   await requete('medias', 'readwrite', (s) => s.put(reste));
@@ -80,7 +86,7 @@ export async function importer(fichier, { temporaire = false, nom = fichier.name
   }
   medias.set(m.id, m);
   if (!temporaire) {
-    try { await enregistrer(m); } catch { m.nonEnregistre = true; }
+    try { await enregistrer(m); } catch (e) { console.warn('Enregistrement du fichier', e); m.nonEnregistre = e?.name === 'QuotaExceededError' ? 'place' : 'refus'; }
   }
   return m;
 }
@@ -95,7 +101,7 @@ export function apercus(m, pret) {
     const e = ouvrirEntree(m);
     try {
       if (m.genre === 'video') {
-        const v = await e.getPrimaryVideoTrack(), n = Math.max(1, Math.min(80, Math.ceil(m.duree))), pas = m.duree / n, h = 96, l = Math.round((h * m.largeur) / m.hauteur);
+        const v = await e.getPrimaryVideoTrack(), n = Math.max(1, Math.min(80, Math.ceil(m.duree))), pas = m.duree / n, h = 144, l = Math.round((h * m.largeur) / m.hauteur);
         m.vignettes = { pas, l, h, liste: [] };
         const debut = await v.getFirstTimestamp();
         let i = 0;
@@ -108,14 +114,14 @@ export function apercus(m, pret) {
         pret();
       }
       if (m.son) {
-        const PAR_S = 50, o = new Float32Array(Math.ceil(m.duree * PAR_S) + 1); m.ondes = { parS: PAR_S, o };
+        const PAR_S = 50, o = new Float32Array(Math.ceil(m.duree * PAR_S) + 1); m.ondes = { parS: PAR_S, o, version: 0 };
         let derniere = 0;
         for await (const { buffer: b, timestamp: t0 } of new MB.AudioBufferSink(await e.getPrimaryAudioTrack()).buffers()) {
           const d = b.getChannelData(0), pasE = b.sampleRate / PAR_S;
           for (let i = 0; i < d.length; i += 4) { const k = Math.floor(t0 * PAR_S + i / pasE); if (k >= 0 && k < o.length) o[k] = Math.max(o[k], Math.abs(d[i])); }
-          if (t0 - derniere > 60) { derniere = t0; pret(); }
+          if (t0 - derniere > 20) { derniere = t0; m.ondes.version++; pret(); }
         }
-        pret();
+        m.ondes.version++; pret();
       }
     } catch (x) { console.warn('Aperçu incomplet', m.nom, x); }
     e.dispose();

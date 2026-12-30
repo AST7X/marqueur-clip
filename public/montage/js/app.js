@@ -6,7 +6,7 @@ import { Frise } from './frise.js';
 import { TEXTE_BASE, chargerPolices } from './texte.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
 import { exporter, choisirEncodeur, NOMS_CODECS, Annule } from './export.js';
-import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, reste, poids, enregistrerFichier } from './ui.js';
+import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, reste, poids, enregistrerFichier, IOS } from './ui.js';
 import { outils, PANNEAUX } from './panneaux.js';
 import { melanger, wav } from './son.js';
 import { plaque } from './plaque.js';
@@ -29,7 +29,7 @@ const app = {
   },
   /** À appeler après chaque modification terminée : range, enregistre, ajoute à l'historique. */
   change({ histoire = true } = {}) {
-    P.enchainer(this.p); lecteur.t = P.borner(lecteur.t, 0, P.dureeProjet(this.p));
+    P.enchainer(this.p); lecteur.version++; lecteur.t = P.borner(lecteur.t, 0, P.dureeProjet(this.p));
     if (histoire) {
       const s = JSON.stringify(this.p);
       if (s !== this.histoire[this.rang]) { this.histoire.splice(this.rang + 1); this.histoire.push(s); if (this.histoire.length > 150) this.histoire.shift(); this.rang = this.histoire.length - 1; }
@@ -48,9 +48,26 @@ const app = {
     z.replaceChildren(h('div.tete-panneau', {}, h('h2', {}, def.titre), h('button.rond', { type: 'button', 'aria-label': 'Fermer', onclick: () => this.fermerPanneau() }, icone('ok'))), def.aide && h('p.aide', {}, def.aide) || '', ...[def.corps(this)].flat(Infinity).filter(Boolean));
     z.dataset.id = id; z.classList.add('ouvert'); z.scrollTop = meme ? haut : 0; $('#atelier').classList.add('avec-panneau'); majOutils();
   },
-  fermerPanneau() { this.ouvert = null; $('#atelier').classList.remove('avec-panneau'); $('#panneau').classList.remove('ouvert'); accueilPanneau(); majOutils(); },
+  /** Réglage « Couleurs » de toute la vidéo : reprend celui qui existe au lieu d'en empiler un nouveau. */
+  couleurs() {
+    const c = this.p.calques.find((x) => x.genre === 'effet' && x.nom === 'Couleurs' && this.t >= x.debut - 0.05 && this.t <= P.finClip(x) + 0.05);
+    if (c) this.selectionner(c.id); else this.ajouterCalque('effet', { nom: 'Couleurs', debut: 0 }, Math.max(1, P.dureeProjet(this.p)));
+    this.panneau('reglagesclip');
+  },
+  /** Enlève les réglages « Couleurs » refermés sans avoir rien changé. */
+  enleverVides() {
+    const vide = (c) => c.genre === 'effet' && c.nom === 'Couleurs' && !c.filtre && !c.effets.length && Object.values(c.reglages).every((v) => !v);
+    if (!this.p?.calques.some(vide)) return; if (this.sel && vide(this.clip ?? {})) this.sel = null;
+    this.p.calques = this.p.calques.filter((c) => !vide(c));
+    const annule = JSON.stringify(this.p) === this.histoire[this.rang - 1]; if (annule) { this.histoire.splice(this.rang); this.rang--; } this.change({ histoire: !annule });
+  },
+  fermerPanneau() { const reglait = this.ouvert === 'reglagesclip'; this.ouvert = null; if (reglait) queueMicrotask(() => { if (!this.ouvert) this.enleverVides(); }); $('#atelier').classList.remove('avec-panneau'); $('#panneau').classList.remove('ouvert'); accueilPanneau(); majOutils(); },
   /** Durée d'un ajout, limitée à la fin de la vidéo principale pour ne pas la prolonger avec du noir. */
-  dureeAjout(d) { const fin = this.p.principale.at(-1), reste = fin ? P.finClip(fin) - this.t : 0; return reste > 0.3 ? Math.min(d, reste) : d; },
+  /** Où poser un ajout de d secondes : sous la tête de lecture, ou sur les dernières secondes si elle est à la fin. */
+  placeAjout(d) {
+    const c = this.p.principale.at(-1), bout = c ? P.finClip(c) : Infinity, t = this.t; if (t >= bout && c && P.dureeProjet(this.p) > bout + 0.3) return { debut: t, fin: t + d };
+    return bout - t > 0.3 ? { debut: t, fin: Math.min(t + d, bout) } : { debut: Math.max(0, bout - d), fin: bout };
+  },
   /** Demande des fichiers puis les ajoute. ou = 'principale' | 'calque' | 'son'. */
   async importer(ou = 'principale', fichiers) {
     fichiers ??= await choisirFichiers(ou === 'son' ? 'audio/*,video/*' : MEDIA, true);
@@ -62,12 +79,13 @@ const app = {
       // Insère après le clip sous la tête de lecture
       const c0 = P.principaleA(this.p, this.t)?.a; let i = c0 ? this.p.principale.indexOf(c0) + 1 : this.p.principale.length;
       for (const m of liste) { if (m.genre === 'son') { this.ajouter([m], 'son'); continue; } dernier = P.nouveauClip(m.genre, { media: m.id, a: m.duree }); this.p.principale.splice(i++, 0, dernier); }
-    } else if (ou === 'calque') for (const m of liste) { if (m.genre === 'son') continue; dernier = P.nouveauClip(m.genre, { media: m.id, a: this.dureeAjout(m.duree), debut: this.t, echelle: 0.5 }); this.p.calques.push(dernier); }
-    else for (const m of liste) { if (!m.son) { message(`« ${m.nom} » ne contient pas de son.`, { erreur: true }); continue; } dernier = P.nouveauClip('son', { media: m.id, a: this.dureeAjout(m.duree), debut: this.t }); this.p.sons.push(dernier); }
+    } else if (ou === 'calque') for (const m of liste) { if (m.genre === 'son') continue; const { debut, fin } = this.placeAjout(m.duree); dernier = P.nouveauClip(m.genre, { media: m.id, a: fin - debut, debut, echelle: 0.5 }); this.p.calques.push(dernier); }
+    else for (const m of liste) { if (!m.son) { message(`« ${m.nom} » ne contient pas de son.`, { erreur: true }); continue; } const total = P.dureeProjet(this.p), debut = this.t >= total - 0.3 ? 0 : this.t, reste = total - debut; dernier = P.nouveauClip('son', { media: m.id, a: reste > 0.3 ? Math.min(m.duree, reste) : m.duree, debut }); this.p.sons.push(dernier); }
     this.change(); if (dernier) this.selectionner(dernier.id);
   },
   ajouterCalque(genre, plus, duree = 3) {
-    const c = P.nouveauClip(genre, { a: this.dureeAjout(duree), debut: this.t, ...plus }); this.p.calques.push(c); this.change(); this.selectionner(c.id); return c;
+    const { debut, fin } = this.placeAjout(duree), c = P.nouveauClip(genre, { a: fin - debut, debut, ...plus }); if (plus.debut !== undefined) c.a = duree;
+    this.p.calques.push(c); this.change(); this.selectionner(c.id); return c;
   },
   ajouterTexte(plus = {}) { const c = this.ajouterCalque('texte', { ...TEXTE_BASE, ...plus }); this.panneau('ecrire'); return c; },
   /** Petite image de l'aperçu, pour illustrer les filtres et effets. */
@@ -84,7 +102,7 @@ let moteur, lecteur, frise, sale = false, minuterieSauver;
 
 // ---------- Aperçu ----------
 function majForme() {
-  const r = P.rapport(app.p, medias), z = $('#apercu'), g = getComputedStyle(z), l = z.clientWidth - 2 * parseFloat(g.paddingLeft), H = z.clientHeight - 2 * parseFloat(g.paddingTop); if (l <= 0 || H <= 0) return;
+  const r = P.rapport(app.p, medias), z = $('#apercu'); z.classList.toggle('cadre-choisi', app.p.format !== 'original'); const g = getComputedStyle(z), l = z.clientWidth - 2 * parseFloat(g.paddingLeft), H = z.clientHeight - 2 * parseFloat(g.paddingTop); if (l <= 0 || H <= 0) return;
   const large = Math.min(l, H * r), haut = large / r, s = $('#scene'); s.style.width = `${large}px`; s.style.height = `${haut}px`;
   const k = Math.min(2, devicePixelRatio || 1), max = 1280, q = Math.min(k, max / Math.max(large, haut)), pair = (v) => Math.max(2, Math.round((v * q) / 2) * 2);
   moteur.taille(pair(large), pair(haut)); app.rendreBientot();
@@ -92,8 +110,16 @@ function majForme() {
 function boucle() {
   requestAnimationFrame(boucle); if (!app.p) return;
   if (lecteur.joue) {
-    const encore = lecteur.avancer(); lecteur.entretenir(); lecteur.dessiner(); frise.placer(); majTransport(); if (!encore) sale = true; majCadre();
-  } else if (sale) { sale = false; lecteur.entretenir(); lecteur.dessiner(); majCadre(); }
+    const encore = lecteur.avancer(); lecteur.dessiner(); if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); if (!encore) sale = true; majCadre();
+  } else if (sale) { sale = false; calme = performance.now(); lecteur.dessiner(); lecteur.entretenir(); majCadre(); }
+  else if (calme && performance.now() - calme > 350) { calme = 0; lecteur.preparer(); } // le son de la suite est prêt avant l'appui sur Lire
+}
+let calme = 0;
+/** Safari peut retirer la puce graphique à une page restée en arrière-plan : on refait le moteur, sur une toile neuve s'il le faut. */
+function surveillerMoteur(toile) {
+  const refaire = () => { moteur = app.moteur = new Moteur($('#ecran')); lecteur.changerMoteur(moteur); if (app.p) majForme(); };
+  toile.addEventListener('webglcontextrestored', refaire);
+  toile.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setTimeout(() => { if (toile !== $('#ecran') || !moteur.gl.isContextLost()) return; const n = h('canvas', { id: 'ecran' }); toile.replaceWith(n); surveillerMoteur(n); refaire(); }, 1200); });
 }
 let temps0, joue0;
 function majTransport() {
@@ -143,6 +169,7 @@ function gestesApercu() {
       const mi = (l) => [l.reduce((s, q) => s + q[0], 0) / l.length, l.reduce((s, q) => s + q[1], 0) / l.length], a = mi(g.pts), b = mi(pts);
       v.x = g.e.x + (b[0] - a[0]) / r.width; v.y = g.e.y + (b[1] - a[1]) / r.height;
       if (Math.abs(v.x) < 0.012) v.x = 0; if (Math.abs(v.y) < 0.008) v.y = 0; $('#axe-v').hidden = v.x !== 0; $('#axe-h').hidden = v.y !== 0;
+      if (moteur.plein?.has(g.c.id) && Math.abs(g.e.rot % 180) < 1) { const q = boiteDe(g.c), m = [(q.l / moteur.l - 1) / 2, (q.h / moteur.h - 1) / 2]; if (m[0] >= 0) v.x = P.borner(v.x, -m[0], m[0]); if (m[1] >= 0) v.y = P.borner(v.y, -m[1], m[1]); } // cadre rempli : pas de bord vide
       if (pts.length > 1 && g.pts.length > 1) { v.echelle = P.borner(g.e.echelle * dist(pts[0], pts[1]) / dist(g.pts[0], g.pts[1]), 0.03, 20); v.rot = net(g.e.rot + ang(pts[0], pts[1]) - ang(g.pts[0], g.pts[1])); }
     }
     P.regler(g.c, v, app.local); app.rendreBientot();
@@ -179,7 +206,7 @@ async function lireTout(fichiers) {
   const pr = progression(fichiers.length > 1 ? 'Ouverture de tes fichiers' : 'Ouverture de ton fichier', { annulable: false }), l = [], rates = [];
   for (const [i, f] of fichiers.entries()) { pr.avance(i / fichiers.length, f.name); try { l.push(await lireFichier(f)); } catch (e) { rates.push(e.message); } }
   pr.fermer(); if (rates.length) message(rates.join(' '), { erreur: true });
-  else if (l.some((m) => m.nonEnregistre)) message('Plus assez de place pour garder ce fichier : exporte ta vidéo avant de fermer la page.', { erreur: true });
+  else if (l.some((m) => m.nonEnregistre)) message(`${l.some((m) => m.nonEnregistre === 'place') ? 'Plus assez de place pour garder ce fichier' : 'Ton navigateur ne garde pas ce fichier (navigation privée ?)'} : exporte ta vidéo avant de fermer la page.`, { erreur: true });
   return l;
 }
 function sauver() {
@@ -193,7 +220,7 @@ async function enregistrerProjet() {
 }
 async function ouvrirAtelier(p) {
   $('#accueil').hidden = true; $('#atelier').hidden = false;
-  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot()); frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); boucle(); }
+  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); boucle(); }
   lecteur.toutOublier(); Object.assign(app, { p, sel: null, ouvert: null, histoire: [], rang: -1 }); lecteur.p = p; lecteur.t = 0; $('#nom').value = p.nom;
   app.fermerPanneau(); app.change(); frise.toutVoir(); if (frise.zoom > 120) frise.zoomer(120);
 }
@@ -217,6 +244,8 @@ async function reprendre(p) {
 
 // ---------- Export ----------
 const CHOIX = 'braise-export';
+/** Réglages plus légers à proposer quand un export échoue. */
+const secours = ({ petit, ips }) => [ips > 60 && [petit, 60, `${petit === 2160 ? '4K' : `${petit}p`} 60`], petit > 1080 && [1080, ips, `1080p ${ips}`], petit <= 1080 && ips > 30 && ips <= 60 && [petit, 30, `${petit}p 30`]].filter(Boolean);
 function dialogueExport(p, { direct = false } = {}) {
   const o = { petit: 2160, ips: 120, qualite: 1, codec: 'auto', fluide: true, nettete: 0.35, ...(direct ? {} : JSON.parse(localStorage.getItem(CHOIX) ?? '{}')) };
   const total = P.dureeProjet(p), r = P.rapport(p, medias), source = P.tousLesClips(p).map((c) => medias.get(c.media)).filter((m) => m?.genre === 'video'), ipsSource = Math.max(0, ...source.map((m) => m.ips));
@@ -249,13 +278,16 @@ function dialogueExport(p, { direct = false } = {}) {
         if (s.toile) { const k = 220 / Math.max(s.toile.width, s.toile.height), w = Math.round(s.toile.width * k), hh = Math.round(s.toile.height * k); if (mini.width !== w) { mini.width = w; mini.height = hh; } mini.getContext('2d').drawImage(s.toile, 0, 0, w, hh); }
       }, ctl.signal);
       fini = true; const nom = `${(p.nom || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${o.petit === 2160 ? '4K' : `${o.petit}p`} ${o.ips}ips.mp4`, f = new File([x.fichier], nom, { type: 'video/mp4' }), partage = navigator.canShare?.({ files: [f] });
+      const partager = () => navigator.share({ files: [f] }).catch((e) => { if (e.name === 'AbortError') return; console.warn('Partage', e); message('Le partage n’a pas marché : la vidéo va dans tes téléchargements.', { erreur: true }); enregistrerFichier(f, nom); });
       app.dernierExport = { ...x, nom };
       d.replaceChildren(h('h2', {}, 'Ta vidéo est prête'), mini, h('p', {}, `${x.l} × ${x.h}, ${x.ips} images par seconde, ${NOMS_CODECS[x.codec]}, ${poids(f.size)}.`),
-        h('div.actions', {}, bouton('Enregistrer la vidéo', () => enregistrerFichier(f, nom), { ic: 'telecharger', classe: 'principal' }), partage && bouton('Partager', () => navigator.share({ files: [f] }).catch(() => {}), { ic: 'partager' })),
-        partage ? h('p.aide', {}, 'Sur iPhone, « Partager » puis « Enregistrer la vidéo » la met dans Photos.') : '', bouton('Fermer', () => d.close(), { classe: 'discret' }));
+        h('div.actions', {}, IOS && partage && bouton('Mettre dans Photos', partager, { ic: 'partager', classe: 'principal' }), bouton(IOS ? 'Mettre dans Fichiers' : 'Enregistrer la vidéo', () => enregistrerFichier(f, nom), { ic: 'telecharger', classe: IOS && partage ? '' : 'principal' }), !IOS && partage && bouton('Partager', partager, { ic: 'partager' })),
+        IOS && partage ? h('p.aide', {}, 'Dans la fenêtre qui s’ouvre, choisis « Enregistrer la vidéo ».') : '', bouton('Fermer', () => d.close(), { classe: 'discret' }));
     } catch (e) {
       fini = true; if (e instanceof Annule) { d.close(); message('Export annulé.'); }
-      else { console.error(e); d.replaceChildren(h('h2', {}, 'La vidéo n’a pas pu être créée'), h('p', {}, e.message), h('div.actions', {}, bouton('Changer les réglages', () => { d.close(); dialogueExport(p, { direct }); }, { classe: 'principal' }), bouton('Fermer', () => d.close(), { classe: 'discret' }))); }
+      else { console.error(e); d.replaceChildren(h('h2', {}, 'La vidéo n’a pas pu être créée'), h('p', {}, e.message),
+        h('p.aide', {}, `Détail technique : ${[e.detail ?? e.name, `${l} × ${H} à ${o.ips}`].filter(Boolean).join(', ')}.`),
+        h('div.actions', {}, secours(o).map(([petit, ips, nom], i) => bouton(`Réessayer en ${nom}`, () => { Object.assign(o, { petit, ips }); lancer(); }, { classe: i ? '' : 'principal' })), bouton('Changer les réglages', () => { d.close(); dialogueExport(p, { direct }); }), bouton('Fermer', () => d.close(), { classe: 'discret' }))); }
     } finally { removeEventListener('beforeunload', garde); app.rendreBientot(); }
   };
   const plus = !direct && h('details', {}, h('summary', {}, 'Autres exports'), h('div.actions', {},
@@ -298,7 +330,7 @@ addEventListener('keydown', (e) => {
   else if ((k === 'arrowleft' || k === 'arrowright') && e.target.type !== 'range') { app.pause(); app.aller(app.t + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } else return;
   e.preventDefault();
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && app.p) { app.pause(); enregistrerProjet(); } });
+document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 if ('serviceWorker' in navigator && !/[?&]sanscache/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});
 app.outilsTests = { dialogueExport, exporter, P, medias, lireFichier, choisirEncodeur, conversionDirecte };
 await Promise.all([chargerPolices(), accueil().then(nettoyer).catch(() => {})]).then(() => app.rendreBientot());

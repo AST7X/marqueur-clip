@@ -22,7 +22,7 @@ export function outils(app) {
     o('autocollants', 'Autocollants', 'autocollant'),
     o('effets', 'Effets', 'effets'),
     o('filtres', 'Filtres', 'filtres'),
-    o('reglages', 'Couleurs', 'reglages', () => { app.ajouterCalque('effet', { nom: 'Couleurs' }, Math.max(1, P.dureeProjet(app.p) - app.t)); app.panneau('reglagesclip'); }),
+    o('reglages', 'Couleurs', 'reglages', () => app.couleurs()),
     o('format', 'Format', 'format', null),
   ];
   const g = c.genre, piste = P.pisteDe(app.p, c.id), m = medias.get(c.media), video = g === 'video', visuel = video || g === 'image', texte = g === 'texte', son = m?.son && (video || g === 'son'), k = { c: COULEURS[visuel && piste === 'calques' ? 'calque' : g] };
@@ -84,16 +84,31 @@ async function couperSilences(app, c) {
 }
 
 // ---------- Vignettes d'exemple ----------
+// Une photo choisie pour chaque filtre et chaque effet : on voit ce que ça donne, même sur une image noire.
+const PHOTO_FILTRE = { soleil: 'voilier', miel: 'ferme', cinema: 'epave', nuit: 'ile', argentique: 'phare', annees90: 'casquettes', pastel: 'fenetre', vif: 'perroquets', net: 'cote', noirblanc: 'statue', noir: 'avion', sepia: 'maisons', foret: 'riviere', rose: 'regates', cyber: 'motos', desert: 'plage', glace: 'voiles', plat: 'pierre' };
+const PHOTO_EFFET = { secousse: 'motos', pulse: 'motos', glitch: 'casquettes', rvb: 'cote', vhs: 'casquettes', miroir: 'phare', kaleido: 'fenetre', onde: 'ile', oeil: 'pierre', flash: 'avion', strobe: 'avion', vieux: 'maisons', neon: 'motos', bd: 'casquettes', lueur: 'cote', radial: 'motos', fuite: 'ferme', neige: 'maisons', etincelles: 'ile', cinema: 'epave', negatif: 'voilier', pluie: 'ile' };
+const photos = new Map(), rendus = new Map();
+const photo = (nom) => { if (!photos.has(nom)) photos.set(nom, (async () => { const i = new Image(); i.src = new URL(`../exemples/${nom}.webp`, import.meta.url).href; await i.decode(); const c = h('canvas', { width: 240, height: 240 }); c.getContext('2d').drawImage(i, 0, 0, 240, 240); return c; })().catch((e) => { photos.delete(nom); throw e; })); return photos.get(nom); };
+/** Vignette d'un filtre, d'un effet ou d'une transition. Calculée une fois, puis gardée. */
+function illustration(cle, nom, clip, transition, vers) {
+  let c = rendus.get(cle); if (c) return c;
+  c = h('canvas', { width: 240, height: 240 }); rendus.set(cle, c);
+  Promise.all([photo(nom), vers && photo(vers)]).then(([a, b]) => { c.getContext('2d').drawImage(exemple(a, clip, transition, b), 0, 0); }).catch((e) => { rendus.delete(cle); console.warn('Illustration', nom, e); });
+  return c;
+}
+const vignetteFiltre = (v) => v && illustration(`f-${v}`, PHOTO_FILTRE[v] ?? 'cote', { filtre: { nom: v, force: 1 } });
+const vignetteEffet = (v) => v && illustration(`e-${v}`, PHOTO_EFFET[v] ?? 'perroquets', { effets: [{ nom: v, force: 0.8 }] });
+const vignetteTransition = (v) => v && illustration(`t-${v}`, 'perroquets', {}, v, 'cote');
 let mini, miniToile;
 /** Rend une petite image avec un traitement donné, pour voir l'effet avant de choisir. */
-function exemple(image, clip, transition) {
-  if (!mini) { miniToile = document.createElement('canvas'); mini = new Moteur(miniToile); }
-  mini.taille(image.width, image.height); mini.source = mini.envoyer(mini.source, image);
-  const img = { tex: mini.source, l: image.width, h: image.height }, p = P.nouveauProjet();
+function exemple(image, clip, transition, vers = image) {
+  if (!mini || mini.gl.isContextLost()) { miniToile = document.createElement('canvas'); mini = new Moteur(miniToile); }
+  mini.taille(image.width, image.height); mini.source = mini.envoyer(mini.source, image); mini.source2 = mini.envoyer(mini.source2, vers);
+  const img = { tex: mini.source, l: image.width, h: image.height }, img2 = { ...img, tex: mini.source2 }, p = P.nouveauProjet();
   p.principale = [P.nouveauClip('image', { a: 1, ...clip })];
-  if (transition) { p.principale[0].transition = { nom: transition, duree: 0.8 }; p.principale.push(P.nouveauClip('image', { a: 1, filtre: { nom: 'nuit', force: 1 }, miroirH: true })); }
-  P.enchainer(p); mini.rendre(p, transition ? 0.94 : 0.3, () => img);
-  const c = h('canvas', { width: image.width, height: image.height }); c.getContext('2d').drawImage(miniToile, 0, 0); return c;
+  if (transition) { p.principale[0].transition = { nom: transition, duree: 0.8 }; p.principale.push(P.nouveauClip('image', { a: 1 })); }
+  P.enchainer(p); mini.rendre(p, transition ? 0.94 : 0.3, (c) => (c === p.principale[1] ? img2 : img));
+  return miniToile;
 }
 function grille(options, choisi, change, dessin) {
   const d = h('div.grille');
@@ -109,17 +124,17 @@ function reglagesCouleur(app, c) {
   return [...l.filter(([k]) => !(c.genre === 'effet' && k === 'peau')).map(([k, nom, min = -1]) => curseur(nom, { min, max: 1, valeur: c.reglages[k] ?? 0, defaut: 0, change: (v) => { c.reglages[k] = v; vif(); }, fin })),
     bouton('Remettre à zéro', () => { c.reglages = { ...P.REGLAGES_NEUTRES }; fin(); app.panneau(app.ouvert); }, { classe: 'discret' })];
 }
-function choixFiltre(app, valeur, change) { const im = app.capture(120); return grille([[null, 'Aucun'], ...Object.entries(FILTRES).map(([k, f]) => [k, f.nom])], valeur, change, (v) => v && exemple(im, { filtre: { nom: v, force: 1 } })); }
-const vignetteEffet = (im) => (v) => v && exemple(im, { effets: [{ nom: v, force: 0.8 }] });
+function choixFiltre(app, valeur, change) { return grille([[null, 'Aucun'], ...Object.entries(FILTRES).map(([k, f]) => [k, f.nom])], valeur, change, vignetteFiltre); }
 
 function positions(app, c) {
+  const ajuster = (nom, choix) => medias.get(c.media)?.largeur && bouton(nom, () => { const m = medias.get(c.media), [l, H] = app.dimensionsApercu(), r = c.recadrage, k = [l / (m.largeur * (1 - r.g - r.d)), H / (m.hauteur * (1 - r.h - r.b))], base = app.moteur.plein?.has(c.id) ? Math.max(...k) : Math.min(...k); P.regler(c, { x: 0, y: 0, echelle: choix(...k) / base }, app.local); fin(); app.panneau('position'); });
   const { vif, fin } = regleur(app), e = P.etatA(c, app.local), mettre = (k) => (v) => { P.regler(c, { [k]: v }, app.local); vif(); };
   return [
     curseur('Taille', { min: 0.05, max: 4, valeur: e.echelle, defaut: 1, lire: (v) => `${Math.round(v * 100)} %`, change: mettre('echelle'), fin }),
     curseur('Rotation', { min: -180, max: 180, pas: 1, valeur: ((e.rot + 540) % 360) - 180, defaut: 0, lire: (v) => `${Math.round(v)}°`, change: mettre('rot'), fin }),
     curseur('Gauche, droite', { min: -1, max: 1, valeur: e.x, defaut: 0, change: mettre('x'), fin }), curseur('Haut, bas', { min: -1, max: 1, valeur: e.y, defaut: 0, change: mettre('y'), fin }),
     curseur('Opacité', { min: 0, max: 1, valeur: e.opacite, defaut: 1, lire: (v) => `${Math.round(v * 100)} %`, change: mettre('opacite'), fin }),
-    h('div.actions', {}, bouton('Remplir', () => { const m = medias.get(c.media); if (!m) return; const [l, H] = app.dimensionsApercu(), r = c.recadrage, a = m.largeur * (1 - r.g - r.d), b = m.hauteur * (1 - r.h - r.b); P.regler(c, { x: 0, y: 0, echelle: Math.max(l / a, H / b) / Math.min(l / a, H / b) }, app.local); fin(); app.panneau('position'); }), bouton('Centrer', () => { P.regler(c, { x: 0, y: 0, rot: 0 }, app.local); fin(); app.panneau('position'); }), bouton('Quart de tour', () => { P.regler(c, { rot: P.etatA(c, app.local).rot + 90 }, app.local); fin(); app.panneau('position'); }, { ic: 'tourner' })),
+    h('div.actions', {}, ajuster('Remplir', Math.max), ajuster('Voir en entier', Math.min), bouton('Centrer', () => { P.regler(c, { x: 0, y: 0, rot: 0 }, app.local); fin(); app.panneau('position'); }), bouton('Quart de tour', () => { P.regler(c, { rot: P.etatA(c, app.local).rot + 90 }, app.local); fin(); app.panneau('position'); }, { ic: 'tourner' })),
     interrupteur('Miroir horizontal', c.miroirH, (v) => { c.miroirH = v; fin(); }), interrupteur('Miroir vertical', c.miroirV, (v) => { c.miroirV = v; fin(); }),
     h('h3', {}, 'Fusion avec l’image en dessous'), choix([['normal', 'Normale'], ['ecran', 'Écran'], ['produit', 'Produit'], ['incrustation', 'Incrustation'], ['ajout', 'Ajout'], ['douce', 'Douce'], ['clair', 'Plus clair'], ['sombre', 'Plus sombre'], ['difference', 'Différence']], c.melange, (v) => { c.melange = v; fin(); }),
     h('h3', {}, 'Images clés'), h('p.aide', {}, c.cles.length ? 'Ce clip est en mouvement : chaque réglage ci-dessus s’enregistre à l’endroit de la tête de lecture.' : 'Pour créer un mouvement : appuie sur le losange à côté de Lire, avance, puis change la position ou la taille.'),
@@ -163,12 +178,13 @@ export const PANNEAUX = {
       h('p.aide', {}, 'Ces bruitages sont fabriqués par l’appli : utilise-les librement, même dans une vidéo monétisée.')],
   },
   autocollants: { titre: 'Autocollants', aide: 'Appuie pour ajouter. Pour une image à toi, utilise « Par-dessus ».', corps: (app) => h('div.emojis', {}, AUTOCOLLANTS.map((e) => h('button', { type: 'button', 'aria-label': e, onclick: () => { app.ajouterCalque('autocollant', { ...TEXTE_BASE, texte: e, taille: 0.28, ombre: 0 }); } }, e))) },
-  effets: { titre: 'Effets', aide: 'L’effet s’ajoute sur la frise et couvre toute l’image pendant sa durée.', corps: (app) => { const im = app.capture(120); return grille(EFFETS, null, (v) => { app.ajouterCalque('effet', { nom: EFFETS.find((e) => e[0] === v)[1], effets: [{ nom: v, force: 0.7 }] }); app.panneau('effetsclip'); }, vignetteEffet(im)); } },
+  effets: { titre: 'Effets', aide: 'L’effet s’ajoute sur la frise et couvre toute l’image pendant sa durée.', corps: (app) => { return grille(EFFETS, null, (v) => { app.ajouterCalque('effet', { nom: EFFETS.find((e) => e[0] === v)[1], effets: [{ nom: v, force: 0.7 }] }); app.panneau('effetsclip'); }, vignetteEffet); } },
   filtres: { titre: 'Filtres', aide: 'Le filtre s’ajoute sur la frise, sur toute la durée.', corps: (app) => choixFiltre(app, undefined, (v) => { if (!v) return; app.ajouterCalque('effet', { nom: FILTRES[v].nom, debut: 0, filtre: { nom: v, force: 0.8 } }, Math.max(1, P.dureeProjet(app.p))); app.panneau('filtreclip'); }) },
   format: {
-    titre: 'Format de la vidéo', corps: (app) => { const p = app.p; return [
-      h('div.formats', {}, Object.entries(P.FORMATS).map(([k, nom]) => { const [l, H] = k === 'original' ? [3, 3] : k.split(':').map(Number), q = 34 / Math.max(l, H); return h('button', { type: 'button', 'aria-pressed': String(p.format === k), onclick: () => { p.format = k; app.change(); app.panneau('format'); } }, h(`i${k === 'original' ? '.origine' : ''}`, { style: `width:${l * q}px;height:${H * q}px` }), h('strong', {}, k === 'original' ? 'Origine' : k), h('small', {}, nom)); })),
-      h('h3', {}, 'Bords vides'), choix([['couleur', 'Couleur'], ['flou', 'Vidéo floutée']], p.fond.type, (v) => { p.fond.type = v; app.change(); app.panneau('format'); }),
+    titre: 'Format de la vidéo', corps: (app) => { const p = app.p; requestAnimationFrame(() => document.querySelector('.formats [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return [
+      h('div.formats', {}, Object.entries(P.FORMATS).map(([k, nom]) => { const [l, H] = k === 'original' ? [3, 3] : k.split(':').map(Number), q = 28 / Math.max(l, H); return h('button', { type: 'button', 'aria-pressed': String(p.format === k), onclick: () => { p.format = k; if (!p.fond.choisi) p.fond.type = k === 'original' ? 'couleur' : 'remplir'; app.change(); app.panneau('format'); } }, h(`i${k === 'original' ? '.origine' : ''}`, { style: `width:${l * q}px;height:${H * q}px` }), h('strong', {}, k === 'original' ? 'Origine' : k), h('small', {}, nom)); })),
+      h('h3', {}, 'Si la vidéo n’a pas cette forme'), h('div.cadrage', {}, choix([['remplir', 'Remplir', 'zoomée'], ['flou', 'Bords flous', 'vidéo entière'], ['couleur', 'Bords unis', 'vidéo entière']], p.fond.type, (v) => { Object.assign(p.fond, { type: v, choisi: true }); app.change(); app.panneau('format'); })),
+      p.fond.type === 'remplir' && h('p.aide', {}, 'Fais glisser la vidéo dans l’image pour choisir ce qu’on voit.'),
       p.fond.type === 'couleur' && couleur('Couleur des bords', p.fond.couleur, (v) => { p.fond.couleur = v; app.rendreBientot(); }, () => app.change())]; },
   },
   vitesse: {
@@ -194,9 +210,9 @@ export const PANNEAUX = {
       return [bloc('animE', 'À l’arrivée', tous, 0.5), bloc('animS', 'Au départ', tous, 0.5), bloc('animB', 'Pendant tout le clip', P.BOUCLES, 1)]; },
   },
   transition: {
-    titre: 'Transition', aide: 'Passage de ce clip au suivant.', corps: (app) => { const c = app.clip, im = app.capture(120), i = app.p.principale.indexOf(c), fin = () => { app.change(); app.panneau('transition'); };
+    titre: 'Transition', aide: 'Passage de ce clip au suivant.', corps: (app) => { const c = app.clip, i = app.p.principale.indexOf(c), fin = () => { app.change(); app.panneau('transition'); };
       return [c.transition && [curseur('Durée', { min: 0.1, max: 3, pas: 0.05, valeur: c.transition.duree, lire: secondes, change: (v) => { c.transition.duree = v; }, fin }), bouton('Mettre partout', () => { app.p.principale.forEach((x, k) => { if (k < app.p.principale.length - 1) x.transition = { ...c.transition }; }); app.change(); message('Transition ajoutée entre tous les clips.'); })],
-        i < app.p.principale.length - 1 && grille([[null, 'Aucune'], ...TRANSITIONS], c.transition?.nom ?? null, (v) => { c.transition = v && { nom: v, duree: c.transition?.duree ?? 0.6 }; fin(); app.aller(P.finClip(c)); }, (v) => v && exemple(im, {}, v))]; },
+        i < app.p.principale.length - 1 && grille([[null, 'Aucune'], ...TRANSITIONS], c.transition?.nom ?? null, (v) => { c.transition = v && { nom: v, duree: c.transition?.duree ?? 0.6 }; fin(); app.aller(P.finClip(c)); }, vignetteTransition)]; },
   },
   masque: {
     titre: 'Masque', aide: 'Ne montre qu’une partie du clip.', corps: (app) => { const c = app.clip, { vif, fin } = regleur(app), m = c.masque, s = (nom, k, min, max, lire) => curseur(nom, { min, max, valeur: m[k], lire, change: (v) => { m[k] = v; vif(); }, fin });
@@ -214,11 +230,11 @@ export const PANNEAUX = {
       interrupteur('Garder seulement la personne', c.detourage, async (v) => { if (v) { const pr = progression('Préparation du détourage', { annulable: false }); pr.avance(null); try { await chargerDetourage(); c.detourage = true; } catch (e) { console.error(e); message('Le détourage n’a pas pu se charger. Vérifie ta connexion et réessaie.', { erreur: true }); } pr.fermer(); } else c.detourage = false; app.change(); app.panneau('detourer'); }),
       h('p.aide', {}, 'Pour changer de décor : mets cette vidéo « par-dessus » une autre, ou choisis une couleur de bords dans Format.')]; },
   },
-  filtreclip: { titre: 'Filtre', corps: (app) => { const c = app.clip, { vif, fin } = regleur(app), avant = c.filtre; c.filtre = null; const l = choixFiltre(app, avant?.nom ?? null, (v) => { c.filtre = v && { nom: v, force: c.filtre?.force ?? 0.8 }; fin(); app.panneau('filtreclip'); }); c.filtre = avant; app.rendreBientot(); return [avant && curseur('Force', { min: 0, max: 1, valeur: avant.force, defaut: 0.8, change: (v) => { avant.force = v; vif(); }, fin }), l]; } },
+  filtreclip: { titre: 'Filtre', corps: (app) => { const c = app.clip, { vif, fin } = regleur(app), avant = c.filtre, l = choixFiltre(app, avant?.nom ?? null, (v) => { c.filtre = v && { nom: v, force: c.filtre?.force ?? 0.8 }; fin(); app.panneau('filtreclip'); }); return [avant && curseur('Force', { min: 0, max: 1, valeur: avant.force, defaut: 0.8, change: (v) => { avant.force = v; vif(); }, fin }), l]; } },
   reglagesclip: { titre: 'Couleurs', corps: (app) => reglagesCouleur(app, app.clip) },
-  effetsclip: { titre: 'Effets', aide: 'Jusqu’à 4 effets en même temps.', corps: (app) => { const c = app.clip, { vif, fin } = regleur(app), av = c.effets; c.effets = []; const im = app.capture(120); c.effets = av; app.rendreBientot();
+  effetsclip: { titre: 'Effets', aide: 'Jusqu’à 4 effets en même temps.', corps: (app) => { const c = app.clip, { vif, fin } = regleur(app);
     return [c.effets.map((e) => h('div.ligne', {}, curseur(EFFETS.find((x) => x[0] === e.nom)?.[1] ?? e.nom, { min: 0.05, max: 1, valeur: e.force, defaut: 0.7, change: (v) => { e.force = v; vif(); }, fin }), h('button.rond', { type: 'button', 'aria-label': 'Retirer cet effet', onclick: () => { c.effets = c.effets.filter((x) => x !== e); fin(); app.panneau('effetsclip'); } }, icone('supprimer')))),
-      grille(EFFETS.filter(([k]) => !c.effets.some((e) => e.nom === k)), null, (v) => { if (c.effets.length > 3) return message('Retire d’abord un effet.'); c.effets.push({ nom: v, force: 0.7 }); fin(); app.panneau('effetsclip'); }, vignetteEffet(im))]; } },
+      grille(EFFETS.filter(([k]) => !c.effets.some((e) => e.nom === k)), null, (v) => { if (c.effets.length > 3) return message('Retire d’abord un effet.'); c.effets.push({ nom: v, force: 0.7 }); fin(); app.panneau('effetsclip'); }, vignetteEffet)]; } },
   ecrire: { titre: 'Modifier le texte', corps: (app) => { const c = app.clip, z = h('textarea', { rows: 3, 'aria-label': 'Texte', oninput: () => { c.texte = z.value || ' '; if (c.mots) { const m = c.texte.trim().split(/\s+/); if (m.length === c.mots.length) c.mots.forEach((x, i) => { x.m = m[i]; }); else { const d = P.dureeClip(c) / m.length; c.mots = m.map((x, i) => ({ m: x, t0: i * d, t1: (i + 1) * d })); } } app.rendreBientot(); }, onchange: () => app.change() }); z.value = c.texte; requestAnimationFrame(() => { z.focus({ preventScroll: true }); z.select(); });
     return [z, h('h3', {}, 'Style'), h('div.styles', {}, Object.values(STYLES_TEXTE).map(({ nom, s }) => h('button', { type: 'button', style: styleCss(s), onclick: () => { const { texte, taille, ombreCouleur, ...base } = TEXTE_BASE; appliquerStyle(app, c, { ...base, ombreCouleur: undefined, ...s }); app.panneau('ecrire'); } }, nom)))]; } },
   style: { titre: 'Style du texte', corps: (app) => { const c = app.clip, { vif, fin } = regleur(app), s = (nom, k, min, max, defaut, lire) => curseur(nom, { min, max, valeur: c[k], defaut, lire, change: (v) => { c[k] = v; vif(); }, fin: () => { fin(); groupe(app, c, { [k]: c[k] }); } }), mettre = (k) => (v) => { c[k] = v; vif(); }, tous = (k) => () => { groupe(app, c, { [k]: c[k] }); fin(); };
@@ -236,10 +252,11 @@ function boutonMicro(app) {
   let r;
   const b = bouton('Enregistrer ma voix', async () => {
     if (r) { r.stop(); return; }
-    let flux; try { flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { return message('Le micro est bloqué. Autorise-le dans les réglages de ton navigateur pour ce site.', { erreur: true }); }
+    const session = (type) => { if (navigator.audioSession) navigator.audioSession.type = type; }; session('play-and-record');
+    let flux; try { flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { session('playback'); return message('Le micro est bloqué. Autorise-le dans les réglages de ton navigateur pour ce site.', { erreur: true }); }
     const bouts = [], debut = app.t; r = new MediaRecorder(flux); r.ondataavailable = (e) => bouts.push(e.data);
     r.onstop = async () => {
-      flux.getTracks().forEach((t) => t.stop()); const type = r.mimeType; r = null; b.classList.remove('enregistre'); b.lastChild.textContent = 'Enregistrer ma voix';
+      flux.getTracks().forEach((t) => t.stop()); session('playback'); const type = r.mimeType; r = null; b.classList.remove('enregistre'); b.lastChild.textContent = 'Enregistrer ma voix';
       try { // Repasse en WAV : les enregistrements du navigateur n'indiquent pas toujours leur durée
         const x = new OfflineAudioContext(1, 1, 48000), s = await x.decodeAudioData(await new Blob(bouts, { type }).arrayBuffer()), m = await importer(new File([wav(s)], 'Ma voix.wav', { type: 'audio/wav' }), { nom: 'Ma voix' });
         app.p.sons.push(P.nouveauClip('son', { media: m.id, a: m.duree, debut, parole: true })); app.change(); message('Ta voix est ajoutée sur la frise.');

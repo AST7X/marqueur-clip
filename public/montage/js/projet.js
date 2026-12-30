@@ -85,7 +85,8 @@ export function enchainer(p) {
 }
 export const tousLesClips = (p) => [...p.principale, ...p.calques, ...p.sons];
 export const finClip = (c) => c.debut + dureeClip(c);
-export const dureeProjet = (p) => tousLesClips(p).reduce((m, c) => Math.max(m, finClip(c)), 0);
+/** Durée du montage. Un effet ne la prolonge pas : après la dernière image, il n'aurait que du noir à traiter. */
+export const dureeProjet = (p) => tousLesClips(p).reduce((m, c) => (c.genre === 'effet' ? m : Math.max(m, finClip(c))), 0);
 export const pisteDe = (p, id) => ['principale', 'calques', 'sons'].find((n) => p[n].some((c) => c.id === id));
 export const trouver = (p, id) => tousLesClips(p).find((c) => c.id === id);
 
@@ -233,7 +234,7 @@ export function apparence(c, t) {
 }
 
 // ---------- Format de sortie ----------
-export const FORMATS = { original: 'Comme la vidéo', '9:16': 'TikTok, Reels, Shorts', '16:9': 'YouTube', '1:1': 'Carré', '4:5': 'Instagram', '4:3': 'Classique', '21:9': 'Cinéma' };
+export const FORMATS = { original: 'Comme filmé', '9:16': 'TikTok', '16:9': 'YouTube', '1:1': 'Carré', '4:5': 'Instagram', '4:3': 'Classique', '21:9': 'Cinéma' };
 export function rapport(p, medias) {
   if (p.format !== 'original') { const [l, h] = p.format.split(':').map(Number); return l / h; }
   const m = [...p.principale, ...p.calques].map((c) => medias.get(c.media)).find((x) => x?.largeur);

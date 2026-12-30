@@ -78,7 +78,7 @@ export class Frise {
     const m = medias.get(c.media), genre = c.genre === 'video' || c.genre === 'image' ? (P.pisteDe(this.p, c.id) === 'calques' ? 'calque' : 'video') : c.genre, choisi = this.app.sel === c.id;
     const nom = c.genre === 'texte' || c.genre === 'autocollant' ? c.texte : c.genre === 'effet' ? c.nom : m?.nom ?? '';
     const e = h(`div.clip${choisi ? '.choisi' : ''}`, { tabindex: '0', role: 'button', 'aria-label': `${nom}, ${P.duree(P.dureeClip(c))}`, 'aria-pressed': String(choisi), 'data-id': c.id, style: `left:${this.marge + c.debut * this.zoom}px;width:${Math.max(6, P.dureeClip(c) * this.zoom)}px;--c:${COULEURS[genre]}` });
-    if (m) { e.append(h('canvas')); if (!m.vignettes && !m.ondes) apercus(m, () => this.peindreBientot()); }
+    if (m) { e.append(h('canvas')); if (!m.vignettes && !m.ondes) apercus(m, () => { this.peindreBientot(); this.app.rendreBientot(); }); }
     if (genre !== 'video') e.append(h('span.titre', {}, nom));
     const marques = [c.vitesse !== 1 && `${String(+c.vitesse.toFixed(2)).replace('.', ',')}×`, c.courbe && 'courbe', c.detourage && 'détouré', c.filtre && 'filtre', c.effets.length && c.genre !== 'effet' && 'effet', c.volume === 0 && m?.son && 'muet'].filter(Boolean);
     if (genre === 'video' && marques.length) e.append(h('span.marques', {}, marques.join(', ')));
@@ -160,9 +160,16 @@ export class Frise {
     const p = this.p; if (!p) return;
     const vue = this.boite.scrollLeft, large = this.boite.clientWidth, dpr = Math.min(2, devicePixelRatio || 1);
     for (const e of this.fond.querySelectorAll('.clip')) {
+      const x0 = parseFloat(e.style.left), w = parseFloat(e.style.width);
+      // Le nom et la durée restent visibles quand le clip dépasse de l'écran, à côté de l'icône de la piste
+      e.style.setProperty('--dg', `${P.borner(vue + 30 - x0, 0, Math.max(0, w - 90))}px`); e.style.setProperty('--dd', `${P.borner(x0 + w - vue - large, 0, Math.max(0, w - 90))}px`);
       const toile = e.querySelector('canvas'), c = toile && P.trouver(p, e.dataset.id); if (!c) continue;
-      const m = medias.get(c.media), x0 = parseFloat(e.style.left), w = parseFloat(e.style.width), g = Math.max(0, vue - x0 - 100), d = Math.min(w, vue + large - x0 + 100);
-      if (d <= g) { toile.width = 0; continue; }
+      // Une largeur d'écran d'avance de chaque côté ; on ne repeint que si on en sort ou si le clip change
+      const m = medias.get(c.media), marge = large * 0.75, g = Math.max(0, Math.floor(vue - x0 - marge)), d = Math.min(w, Math.ceil(vue + large - x0 + marge));
+      if (d <= g) { if (toile.width) toile.width = 0; e.peint = null; continue; }
+      const cle = [this.zoom, w, c.de, c.a, c.vitesse, c.volume, m?.vignettes?.liste.length, m?.ondes?.version, JSON.stringify(c.courbe)].join('|');
+      if (e.peint?.cle === cle && e.peint.g <= Math.max(0, vue - x0 - 40) && e.peint.d >= Math.min(w, vue + large - x0 + 40)) continue;
+      e.peint = { cle, g, d };
       const H = e.clientHeight, W = d - g;
       toile.style.left = `${g}px`; toile.style.width = `${W}px`; toile.width = Math.round(W * dpr); toile.height = Math.round(H * dpr);
       const x = toile.getContext('2d'); x.scale(dpr, dpr);

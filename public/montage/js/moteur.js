@@ -192,7 +192,7 @@ export class Moteur {
     const cl = l * (1 - r.g - r.d), ch = h * (1 - r.h - r.b);
     let k;
     if (clip.genre === 'texte' || clip.genre === 'autocollant') k = 1;
-    else k = Math.min(W / cl, H / ch);
+    else k = this.plein?.has(clip.id) ? Math.max(W / cl, H / ch) : Math.min(W / cl, H / ch);
     return { cx: W * (0.5 + e.x), cy: H * (0.5 + e.y), l: cl * k * e.echelle, h: ch * k * e.echelle, rot: e.rot * Math.PI / 180, opacite: e.opacite, lettres: e.lettres };
   }
 
@@ -231,7 +231,7 @@ export class Moteur {
 
   /** Dessine le projet à l'instant t. `images(clip, temps)` fournit {tex, l, h, masque} ou null. */
   rendre(p, t, images, { nettete = 0 } = {}) {
-    this.numero = (this.numero ?? 0) + 1;
+    this.numero = (this.numero ?? 0) + 1; this.plein = p.fond.type === 'remplir' ? new Set(p.principale.map((c) => c.id)) : null;
     const W = this.l, H = this.h, scene = this.cible('scene', W, H), fond = [...rvb(p.fond.couleur), 1];
     const principal = (cible, clip, nom) => {
       this.vider(cible, fond);

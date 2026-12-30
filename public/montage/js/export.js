@@ -6,8 +6,10 @@ import { melanger, lirePassage, CADENCE } from './son.js';
 import { masquePersonne, chargerDetourage } from './detourage.js';
 import { tempsSource, vitesseA, dureeProjet, finClip, borner, debit } from './projet.js';
 import * as S from './shaders.js';
+import { TACTILE } from './ui.js';
 
 export class Annule extends Error {}
+class Definitif extends Error {}
 
 /** Lit les images d'un clip dans l'ordre, en gardant l'image courante et la suivante. */
 class Images {
@@ -68,51 +70,91 @@ const CODECS = {
 };
 export const NOMS_CODECS = { avc: 'H.264', hevc: 'HEVC (H.265)', av1: 'AV1', vp9: 'VP9' };
 /** Essaie réellement chaque encodeur : certains se disent capables puis échouent. */
-async function essayer(config) {
+async function essayer(config, toile, ips) {
   try { if (!(await VideoEncoder.isConfigSupported(config)).supported) return false; } catch { return false; }
   return new Promise((ok) => {
-    let recu = 0, fini = false; const c = new OffscreenCanvas(config.width, config.height), x = c.getContext('2d');
+    let recu = 0, fini = false, e; const x = toile.getContext('2d');
     const clore = (r) => { if (fini) return; fini = true; clearTimeout(garde); try { e.close(); } catch {} ok(r); };
-    const garde = setTimeout(() => clore(false), 15000);
-    const e = new VideoEncoder({ output: () => { recu++; }, error: () => clore(false) });
+    const garde = setTimeout(() => clore(false), 10000);
     try {
-      e.configure(config);
-      for (let i = 0; i < 3; i++) { x.fillStyle = ['#823', '#283', '#328'][i]; x.fillRect(0, 0, c.width, c.height); const f = new VideoFrame(c, { timestamp: (i * 1e6) / config.framerate }); e.encode(f, { keyFrame: !i }); f.close(); }
+      e = new VideoEncoder({ output: () => { recu++; }, error: () => clore(false) }); e.configure(config);
+      for (let i = 0; i < 3; i++) { x.fillStyle = ['#823', '#283', '#328'][i]; x.fillRect(0, 0, toile.width, toile.height); const f = new VideoFrame(toile, { timestamp: Math.round((i * 1e6) / ips), duration: Math.round(1e6 / ips) }); e.encode(f, { keyFrame: !i }); f.close(); }
       e.flush().then(() => clore(recu === 3), () => clore(false));
     } catch { clore(false); }
   });
 }
+/**
+ * Cherche un encodeur qui marche. `cadence` est la cadence annoncée à la puce : beaucoup refusent « 4K 120 » par principe
+ * mais encodent sans souci 120 images par seconde quand on leur annonce 60 ou 30. La vidéo garde bien toutes ses images.
+ */
 export async function choisirEncodeur(l, h, ips, qualite, voulu = 'auto') {
   if (typeof VideoEncoder === 'undefined') throw new Error('Ce navigateur ne sait pas créer de vidéo. Mets-le à jour, ou utilise Chrome, Edge ou Safari récent.');
   // Au-delà de la 4K 60, les lecteurs décodent bien mieux le HEVC que le H.264
-  const lourd = l * h * ips > 3840 * 2160 * 61;
+  const lourd = l * h * ips > 3840 * 2160 * 61, toile = new OffscreenCanvas(l, h);
   const ordre = voulu === 'auto' ? (lourd ? ['hevc', 'avc', 'av1', 'vp9'] : ['avc', 'hevc', 'av1', 'vp9']) : [voulu];
-  for (const codec of ordre) for (const materiel of ['prefer-hardware', 'no-preference']) for (const chaine of CODECS[codec]) {
-    const bitrate = debit(l, h, ips, qualite, codec);
-    if (await essayer({ codec: chaine, width: l, height: h, framerate: ips, bitrate, hardwareAcceleration: materiel, latencyMode: 'quality' })) return { codec, chaine, bitrate, materiel };
-  }
+  try {
+    for (const codec of ordre) {
+      const bitrate = debit(l, h, ips, qualite, codec);
+      for (const cadence of [ips, 60, 30].filter((c, i, t) => c <= ips && t.indexOf(c) === i)) for (const materiel of ['prefer-hardware', 'no-preference']) for (const chaine of CODECS[codec])
+        if (await essayer({ codec: chaine, width: l, height: h, framerate: cadence, bitrate, hardwareAcceleration: materiel, latencyMode: 'quality' }, toile, ips)) return { codec, chaine, bitrate, materiel, cadence };
+    }
+  } finally { toile.width = toile.height = 1; } // Safari compte la mémoire des toiles tant qu'elles existent
   return null;
+}
+
+/**
+ * Encode par tranches de deux secondes. Une tranche n'est écrite dans la vidéo que complète : si la puce s'arrête
+ * (appli en arrière-plan, mémoire, chauffe), on refait seulement la tranche en cours.
+ */
+class Tranches {
+  constructor(enc, piste) { this.enc = enc; this.piste = piste; this.valide = 0; }
+  async ouvrir() {
+    this.cours = []; this.pretes = [];
+    this.sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: new MB.NullTarget() });
+    const { codec, bitrate, chaine, materiel, cadence } = this.enc;
+    this.source = new MB.VideoSampleSource({ codec, bitrate, fullCodecString: chaine, keyFrameInterval: 2, latencyMode: 'quality', hardwareAcceleration: materiel, onEncoderConfig: (c) => { c.framerate = cadence; },
+      onEncodedPacket: (paquet, meta) => { if (paquet.type === 'key' && this.cours.length) { this.pretes.push(...this.cours); this.cours = []; } this.cours.push([paquet, meta]); } });
+    this.sortie.addVideoTrack(this.source); await this.sortie.start();
+  }
+  async ajouter(image) { await this.source.add(image); await this.ecrire(); }
+  async ecrire() {
+    while (this.pretes.length) { const [p, meta] = this.pretes.shift(); await this.piste.add(p, this.commence ? undefined : meta); this.commence = true; this.fait = Math.max(this.fait ?? 0, p.timestamp + p.duration); }
+    if (this.commence) this.valide = Math.min(...this.cours.map(([p]) => p.timestamp), this.cours.length ? Infinity : this.fait);
+  }
+  async finir() { await this.sortie.finalize(); this.pretes.push(...this.cours); this.cours = []; await this.ecrire(); }
+  async abandonner() { this.cours = []; this.pretes = []; if (this.sortie?.state !== 'finalized') await this.sortie?.cancel().catch(() => {}); }
 }
 
 let aac;
 async function codecSon() {
-  if (await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: CADENCE, bitrate: 192000 })) return 'aac';
+  // Sur téléphone, l'encodeur de son du système s'arrête quand l'appli passe en arrière-plan : le nôtre tient
+  if (!TACTILE && await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: CADENCE, bitrate: 192000 })) return 'aac';
   aac ??= import('../vendor/aac.js').then((m) => m.registerAacEncoder());
   await aac; return 'aac';
 }
 
 /** Fichier de sortie écrit au fur et à mesure sur l'appareil, ou en mémoire si ce n'est pas possible. */
 async function destination() {
+  const nom = `export-${Date.now()}.mp4`, options = { chunked: true, chunkSize: 8 << 20 };
   try {
     const d = await navigator.storage.getDirectory();
     for await (const n of d.keys()) if (n.startsWith('export-')) await d.removeEntry(n).catch(() => {});
-    const f = await d.getFileHandle(`export-${Date.now()}.mp4`, { create: true }), w = await f.createWritable();
-    return { cible: new MB.StreamTarget(w, { chunked: true, chunkSize: 8 << 20 }), fichier: () => f.getFile() };
-  } catch {
-    const c = new MB.BufferTarget();
-    return { cible: c, fichier: async () => new Blob([c.buffer], { type: 'video/mp4' }) };
-  }
+    if ('createWritable' in FileSystemFileHandle.prototype) {
+      const f = await d.getFileHandle(nom, { create: true });
+      return { cible: new MB.StreamTarget(await f.createWritable(), options), fichier: () => f.getFile() };
+    }
+    const w = new Worker(new URL('ecriture.js', import.meta.url)), envoi = (m, transfert = []) => new Promise((ok, non) => { w.onmessage = ({ data: r }) => (r.ok ? ok() : non(new DOMException(r.message, r.nom))); w.onerror = () => non(new Error('Écriture impossible')); w.postMessage(m, transfert); });
+    await envoi({ ouvrir: nom });
+    const flux = new WritableStream({ write: ({ data, position }) => { const c = data.slice(); return envoi({ data: c, position }, [c.buffer]); }, close: async () => { await envoi({ fermer: true }); w.terminate(); }, abort: async () => { await envoi({ fermer: true }).catch(() => {}); w.terminate(); } });
+    return { cible: new MB.StreamTarget(flux, options), fichier: async () => (await d.getFileHandle(nom)).getFile() };
+  } catch (e) { console.warn('Écriture directe impossible, on garde la vidéo en mémoire', e); }
+  // En morceaux : un seul bloc de plusieurs centaines de Mo ferait fermer la page sur un téléphone
+  let vue = new Blob([]);
+  const flux = new WritableStream({ write: ({ data, position }) => { const c = data.slice(); vue = position >= vue.size ? new Blob([vue, c]) : new Blob([vue.slice(0, position), c, vue.slice(position + c.byteLength)]); } });
+  return { cible: new MB.StreamTarget(flux, options), fichier: async () => new Blob([vue], { type: 'video/mp4' }) };
 }
+const auPremierPlan = () => (TACTILE && document.hidden ? new Promise((ok) => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); ok(); } }; document.addEventListener('visibilitychange', f); }) : null);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Exporte le projet. options : { l, h, ips, qualite, codec, fluide, nettete }.
@@ -126,56 +168,77 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
   if (!enc) throw new Error(`Ton appareil ne sait pas encoder en ${l} × ${h} à ${ips} images par seconde${codec === 'auto' ? '' : ` avec ${NOMS_CODECS[codec]}`}. Choisis 60 images par seconde ou une définition plus basse.`);
   const visuels = [...p.principale, ...p.calques].filter((c) => medias.has(c.media));
   if (visuels.some((c) => c.detourage)) { suivi({ etape: 'Chargement du détourage', avance: 0 }); await chargerDetourage(); }
-  const toile = document.createElement('canvas'), moteur = new Moteur(toile);
-  if (Math.max(l, h) > moteur.maxTexture) throw new Error('La puce graphique de ton appareil est limitée à une définition plus basse. Choisis 1080p.');
-  moteur.taille(l, h);
   const { cible, fichier } = await destination();
-  const sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: cible instanceof MB.BufferTarget ? 'in-memory' : false }), target: cible });
-  const piste = new MB.VideoSampleSource({ codec: enc.codec, bitrate: enc.bitrate, fullCodecString: enc.chaine, keyFrameInterval: 2, latencyMode: 'quality', hardwareAcceleration: enc.materiel });
+  const sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: cible });
+  const piste = new MB.EncodedVideoPacketSource(enc.codec), tranches = new Tranches(enc, piste);
   sortie.addVideoTrack(piste, { frameRate: ips });
   const avecSon = [...p.principale, ...p.calques, ...p.sons].some((c) => c.volume > 0 && medias.get(c.media)?.son);
   const son = avecSon ? new MB.AudioBufferSource({ codec: await codecSon(), bitrate: 256000 }) : null;
   if (son) sortie.addAudioTrack(son);
 
   const lecteurs = new Map(), photos = new Map(), n = Math.max(1, Math.round(total * ips)), MORCEAU = 4;
-  let ecran, creees = 0;
+  let ecran, creees = 0, toile, moteur;
+  const ouvrirMoteur = () => {
+    toile = document.createElement('canvas'); moteur = new Moteur(toile); moteur.taille(l, h);
+    if (Math.max(l, h) > moteur.maxTexture || moteur.gl.drawingBufferWidth < l || moteur.gl.drawingBufferHeight < h) throw new Definitif('La puce graphique de ton appareil est limitée à une définition plus basse. Choisis 1080p.');
+  };
   const veille = async () => { try { ecran = await navigator.wakeLock?.request('screen'); } catch {} };
   const retour = () => { if (document.visibilityState === 'visible') veille(); };
-  const fermer = async (id) => { const x = lecteurs.get(id); creees += x.creees ?? 0; lecteurs.delete(id); await x.fermer(); };
+  const fermer = async (id) => { const x = lecteurs.get(id); creees += x.creees ?? 0; lecteurs.delete(id); await x.fermer().catch(() => {}); };
   const fournir = (clip) => (medias.get(clip.media)?.genre === 'image' ? photos.get(clip.id) : lecteurs.get(clip.id)?.image) ?? null;
+  let sonFait = 0;
+  const etapeSon = async (jusqua) => {
+    while (son && sonFait < Math.min(jusqua, n / ips) - 1e-6) { const b = Math.min(n / ips, sonFait + MORCEAU); await son.add(await melanger(p, sonFait, b)); sonFait = b; verifier(); }
+  };
+  const rendre = async (i) => {
+    if (moteur.gl.isContextLost()) throw new Error('WebGL perdu');
+    const t = i / ips, milieu = Math.min(t + 0.5 / ips, total - 1e-4);
+    for (const c of visuels) {
+      const av = p.principale[p.principale.indexOf(c) - 1]?.transition, ap = c.transition;
+      const a = c.debut - (av ? av.duree / 2 : 0), b = finClip(c) + (ap ? ap.duree / 2 : 0), m = medias.get(c.media);
+      if (milieu < a - 1e-6 || milieu >= b) { if (lecteurs.has(c.id) && milieu >= b) await fermer(c.id); continue; }
+      if (m.genre === 'image') {
+        if (!photos.has(c.id)) { const x = { tex: moteur.envoyer(null, m.image, true), l: m.largeur, h: m.hauteur }; if (c.detourage) x.masque = moteur.envoyer(null, masquePersonne(m.image)); photos.set(c.id, x); }
+        continue;
+      }
+      let x = lecteurs.get(c.id);
+      if (!x) { lecteurs.set(c.id, x = new Images(moteur, c, 1 / ips)); x.fluide = fluide || c.fluide; }
+      const local = t - c.debut; // exactement sur la grille de la source quand les cadences sont égales
+      await x.preparer(tempsSource(c, local), Math.max(0.01, vitesseA(c, local)));
+    }
+    moteur.rendre(p, milieu, fournir, { nettete });
+    const image = new MB.VideoSample(toile, { timestamp: t, duration: 1 / ips });
+    try { await tranches.ajouter(image); } finally { image.close(); }
+  };
   try {
     await veille(); document.addEventListener('visibilitychange', retour);
     await sortie.start();
-    const debutReel = performance.now(); let dernier = 0, sonFait = 0;
-    const etapeSon = async (jusqua) => {
-      while (son && sonFait < Math.min(jusqua, n / ips) - 1e-6) { const b = Math.min(n / ips, sonFait + MORCEAU); await son.add(await melanger(p, sonFait, b)); sonFait = b; verifier(); }
-    };
-    for (let i = 0; i < n; i++) {
-      verifier();
-      if (moteur.gl.isContextLost()) throw new Error('La puce graphique a manqué de mémoire. Ferme les autres applis, ou choisis une définition plus basse.');
-      const t = i / ips, milieu = Math.min(t + 0.5 / ips, total - 1e-4);
-      if (i % Math.round(ips) === 0) await etapeSon(t + 1);
-      for (const c of visuels) {
-        const av = p.principale[p.principale.indexOf(c) - 1]?.transition, ap = c.transition;
-        const a = c.debut - (av ? av.duree / 2 : 0), b = finClip(c) + (ap ? ap.duree / 2 : 0), m = medias.get(c.media);
-        if (milieu < a - 1e-6 || milieu >= b) { if (lecteurs.has(c.id) && milieu >= b) await fermer(c.id); continue; }
-        if (m.genre === 'image') {
-          if (!photos.has(c.id)) { const x = { tex: moteur.envoyer(null, m.image, true), l: m.largeur, h: m.hauteur }; if (c.detourage) x.masque = moteur.envoyer(null, masquePersonne(m.image)); photos.set(c.id, x); }
-          continue;
+    const debutReel = performance.now(); let dernier = 0, i = 0, pannes = 0, plusLoin = 0;
+    for (;;) {
+      try {
+        if (!moteur) ouvrirMoteur();
+        await tranches.ouvrir();
+        for (; i < n; i++) {
+          verifier(); await auPremierPlan();
+          if (i % Math.round(ips) === 0) await etapeSon(i / ips + 1);
+          await rendre(i);
+          const ici = performance.now();
+          if (ici - dernier > 400 || i === n - 1) {
+            dernier = ici; const ecoule = (ici - debutReel) / 1000, fait = (i + 1) / n;
+            suivi({ etape: 'Création de la vidéo', avance: fait, reste: i > 5 ? (ecoule / fait) * (1 - fait) : null, toile, image: i + 1, images: n });
+            await pause(0);
+          }
         }
-        let x = lecteurs.get(c.id);
-        if (!x) { lecteurs.set(c.id, x = new Images(moteur, c, 1 / ips)); x.fluide = fluide || c.fluide; }
-        const local = t - c.debut; // exactement sur la grille de la source quand les cadences sont égales
-        await x.preparer(tempsSource(c, local), Math.max(0.01, vitesseA(c, local)));
-      }
-      moteur.rendre(p, milieu, fournir, { nettete });
-      const image = new MB.VideoSample(toile, { timestamp: t, duration: 1 / ips });
-      try { await piste.add(image); } finally { image.close(); }
-      const ici = performance.now();
-      if (ici - dernier > 400 || i === n - 1) {
-        dernier = ici; const ecoule = (ici - debutReel) / 1000, fait = (i + 1) / n;
-        suivi({ etape: 'Création de la vidéo', avance: fait, reste: i > 5 ? (ecoule / fait) * (1 - fait) : null, toile, image: i + 1, images: n });
-        await new Promise((r) => setTimeout(r));
+        await tranches.finir(); break;
+      } catch (e) {
+        if (e instanceof Annule || e instanceof Definitif || e?.name === 'QuotaExceededError') throw e;
+        // Panne de la puce : on repart du début de la tranche qui n'a pas été écrite
+        const reprise = Math.min(i, Math.max(0, Math.round(tranches.valide * ips))); console.warn(`Export interrompu à l'image ${i}, reprise à ${reprise}`, e);
+        if (reprise > plusLoin) { plusLoin = reprise; pannes = 0; }
+        if (++pannes > 4) throw Object.assign(new Error(moteur?.gl.isContextLost() ? 'La puce graphique a manqué de mémoire. Ferme les autres applis, ou choisis un réglage plus léger.' : 'La puce vidéo de ton appareil s’est arrêtée plusieurs fois au même endroit. Ferme les autres applis, ou choisis un réglage plus léger.'), { detail: `${e.name} ${e.message}, image ${i} sur ${n}, ${enc.chaine}, ${enc.materiel}, ${enc.cadence} i/s annoncées` });
+        await tranches.abandonner(); for (const id of [...lecteurs.keys()]) await fermer(id);
+        photos.clear(); moteur?.detruire(); moteur = null; i = reprise;
+        suivi({ etape: 'Petite reprise', avance: i / n }); await pause(400 * pannes); await auPremierPlan();
       }
     }
     await etapeSon(Infinity);
@@ -184,13 +247,14 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
     await sortie.finalize();
     return { fichier: await fichier(), codec: enc.codec, l, h, ips, images: n, creees };
   } catch (e) {
-    for (const x of lecteurs.values()) await x.fermer().catch(() => {});
+    for (const id of [...lecteurs.keys()]) await fermer(id);
+    await tranches.abandonner();
     if (sortie.state !== 'finalized') await sortie.cancel().catch(() => {});
     if (e?.name === 'QuotaExceededError') throw new Error('Il n’y a plus assez de place sur ton appareil pour cette vidéo. Libère de l’espace ou baisse la qualité.');
     throw e;
   } finally {
     document.removeEventListener('visibilitychange', retour); ecran?.release?.().catch(() => {});
-    moteur.detruire();
+    moteur?.detruire();
   }
 }
 
@@ -200,7 +264,7 @@ export async function inverser(m, de, a, suivi = () => {}) {
   const k = Math.min(1, 1080 / Math.min(m.largeur, m.hauteur)), l = Math.round((m.largeur * k) / 2) * 2, h = Math.round((m.hauteur * k) / 2) * 2, ips = borner(m.ips || 30, 1, 120);
   const enc = await choisirEncodeur(l, h, Math.round(ips), 2); if (!enc) throw new Error('Ton appareil ne sait pas créer cette vidéo.');
   const cible = new MB.BufferTarget(), sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: cible });
-  const piste = new MB.VideoSampleSource({ codec: enc.codec, bitrate: enc.bitrate, fullCodecString: enc.chaine, keyFrameInterval: 0.5 });
+  const piste = new MB.VideoSampleSource({ codec: enc.codec, bitrate: enc.bitrate, fullCodecString: enc.chaine, keyFrameInterval: 0.5, onEncoderConfig: (c) => { c.framerate = enc.cadence; } });
   sortie.addVideoTrack(piste);
   const son = m.son ? new MB.AudioBufferSource({ codec: await codecSon(), bitrate: 256000 }) : null; if (son) sortie.addAudioTrack(son);
   await sortie.start();

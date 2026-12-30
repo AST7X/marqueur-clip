@@ -1,6 +1,6 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const racine = path.join(__dirname, '../public');
-const types = { html: 'text/html', js: 'text/javascript', wasm: 'application/wasm', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
+const types = { html: 'text/html', js: 'text/javascript', wasm: 'application/wasm', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
 
 /** Sert public/ ; remplacements : { '/config.js': 'contenu' } */
 module.exports = (remplacements = {}) => http.createServer((q, r) => {

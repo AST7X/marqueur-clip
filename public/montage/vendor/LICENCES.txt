@@ -2224,3 +2224,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+Photos d'exemple des filtres, effets et transitions (exemples/*.webp)
+
+Kodak Lossless True Color Image Suite, images released by the Eastman Kodak
+Company for unrestricted usage. Recadrées, réduites et légèrement recolorées.
