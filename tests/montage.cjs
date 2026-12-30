@@ -1,4 +1,4 @@
-// Parcours de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/montage.cjs [montage|son|4k|iphone|pannes]
+// Parcours de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/montage.cjs [montage|son|vitesse|4k|iphone|pannes]
 const { assert, fs, path, ok, proche } = require('./commun.cjs');
 
 require('./commun.cjs')({
@@ -49,6 +49,23 @@ require('./commun.cjs')({
     await page.click('.fenetre .actions .principal'); await page.waitForSelector('button:has-text("Enregistrer la vidéo")', { timeout: 60000 });
     const r = await analyser([0, 0.2, 0.62, 1.5, 1.8]); assert.deepEqual([r.l, r.h], [1920, 1080]); proche(r.duree, 2, 0.08, 'durée export'); assert.ok(r.son);
     bleu(r.coul[0]); bleu(r.coul[1]); rouge(r.coul[2]); bleu(r.coul[4]); ok('clip à l’envers, export 1080p avec son');
+  },
+
+  async vitesse({ page, app, importer, ouvrir, essai }) {
+    // Le son de l'iPhone peut tomber en panne de trois façons : figé pour de bon, figé jusqu'à ce qu'on le relance, ou trop lent. L'image garde sa vitesse, et un lecteur de secours prend le relais.
+    await page.addInitScript(() => {
+      const d = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'currentTime'), arret = AudioContext.prototype.suspend, jouer = HTMLMediaElement.prototype.play; Object.assign(window, { panne: null, relances: 0, secours: [] });
+      Object.defineProperty(AudioContext.prototype, 'currentTime', { get() { const v = d.get.call(this); return panne === 'lent' ? v * 0.8 : panne === 'fige' || (panne === 'endormi' && !relances) ? 0.01 : v; } });
+      AudioContext.prototype.suspend = function () { relances++; return arret.call(this); }; HTMLMediaElement.prototype.play = function () { if (this instanceof HTMLAudioElement) secours.push(this); return jouer.call(this); };
+    });
+    for (const [panne, nom] of [[null, 'son normal'], ['fige', 'son figé'], ['endormi', 'son à relancer'], ['lent', 'son trop lent']]) {
+      await ouvrir(); await app((p) => { panne = p; }, panne); await importer('#nouveau', [essai, essai, essai, essai, essai]); await page.click('#jouer'); await page.waitForFunction(() => app.t > 0.2);
+      const mesurer = () => app(async () => { const t0 = performance.now(), a = app.t; await new Promise((r) => setTimeout(r, 2800)); return { v: ((app.t - a) * 1000) / (performance.now() - t0), secours: secours.some((x) => !x.muted && x.currentTime > 0.2) }; });
+      let r = await mesurer(); proche(r.v, 1, 0.035, `${nom}, vitesse`); assert.equal(r.secours, panne === 'fige' || panne === 'endormi', nom);
+      await page.click('#jouer'); assert.ok(await app(() => secours.every((x) => x.paused)), 'secours arrêté à la pause');
+      if (panne === 'endormi') { await app(() => app.aller(0)); await page.click('#jouer'); await page.waitForFunction(() => app.t > 0.2); r = await mesurer(); proche(r.v, 1, 0.035, 'vitesse après relance'); assert.equal(r.secours, false, 'le son principal est revenu'); }
+      ok(`vitesse normale avec un ${nom}`);
+    }
   },
 
   async son({ page, ctx, app, outil, importer, ouvrir, essai, dossier, analyser, rouge, bleu, clarte }) {

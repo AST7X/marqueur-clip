@@ -1,8 +1,8 @@
 // Aperçu : images prises dans des éléments <video>, son planifié par morceaux.
-// L'horloge avance toujours : elle suit le son quand il tourne, sinon la montre de l'appareil.
+// L'horloge avance toujours à la vitesse de la montre de l'appareil. Le son la retouche à peine (2 % au plus) : un son en panne ne ralentit jamais l'image.
 import * as MB from '../vendor/mediabunny.js';
 import { medias, relire, adresse, ouvrirEntree } from './medias.js';
-import { melanger, CADENCE } from './son.js';
+import { melanger, wav, CADENCE } from './son.js';
 import { tempsSource, vitesseA, finClip, dureeProjet, principaleA, borner } from './projet.js';
 import { masquePersonne } from './detourage.js';
 import { masqueDecoupe } from './decoupe.js';
@@ -205,6 +205,7 @@ export class Lecteur {
       if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     } catch (e) { console.warn('Son indisponible', e); this.ctx = null; }
     this.joue = true; this.attente = performance.now(); for (const x of this.videos.values()) { x.essai = undefined; x.refus = false; }
+    this.hp ??= [new Audio(), new Audio()]; for (const a of this.hp) a.load(); // l'appui les autorise à jouer plus tard, si le son principal est en panne
     while (this.libres.length < 2) this.libres.push(this.creer());
     for (const el of this.libres) el.load(); // autorise aussi les lecteurs des clips suivants
     this.dessiner(); this.relancerSon();
@@ -221,10 +222,10 @@ export class Lecteur {
   avancer() {
     const ici = performance.now();
     if (this.attente !== null) { if (!this.parti(ici)) return true; this.attente = null; this.horloge = ici; }
-    let t = this.t + Math.min(0.5, (ici - this.horloge) / 1000); this.horloge = ici;
+    const passe = (ici - this.horloge) / 1000, dt = Math.min(0.5, passe); let t = this.t + dt; this.horloge = ici;
     if (this.origine !== undefined) {
       const c = this.ctx.currentTime; if (c !== this.dernierSon) { this.dernierSon = c; this.sonVu = ici; }
-      if (this.ctx.state === 'running' && ici - this.sonVu < 250) { const e = c - this.origine - this.latence - t; if (e > 0.25) t += e; else if (e > -0.25) t += e * 0.15; else this.relancerSon(); }
+      if (this.ctx.state === 'running' && ici - this.sonVu < 250) { const e = c - this.origine - this.latence - t; if (e > 0.25 && passe > 0.3) t += e; else if (Math.abs(e) <= 0.25) t += borner(e * 0.15, -0.02 * dt, 0.02 * dt); else this.relancerSon(); } // le son dérive : c'est lui qu'on recale
       else if (ici - this.sonVu > 700) this.relancerSon(); // son interrompu (appel, autre appli) : la vidéo continue, le son reviendra
     }
     this.t = Math.max(this.t, t);
@@ -234,7 +235,7 @@ export class Lecteur {
   }
   pause() {
     if (!this.joue) return;
-    this.joue = false; this.attente = null; this.couperSon();
+    this.joue = false; this.attente = null; this.couperSon(); this.ctx?.suspend().catch(() => {}); // un son laissé en marche se fige quand on passe par une autre appli
     for (const x of this.videos.values()) { x.el.pause(); x.demande = undefined; }
   }
 
@@ -248,7 +249,21 @@ export class Lecteur {
   }
   couperSon() {
     this.jeton = null; this.origine = undefined; this.gain?.disconnect();
-    for (const s of this.sources ?? []) { try { s.stop(); } catch {} } this.sources = null;
+    for (const s of this.sources ?? []) { try { s.stop(); } catch {} } this.sources = null; for (const a of this.hp ?? []) a.pause();
+  }
+  /** L'horloge du son avance-t-elle vraiment ? Safari annonce parfois « running » avec un son figé (bug WebKit 263627). */
+  async tourne(ctx) { const c = ctx.currentTime, fin = performance.now() + 400; while (performance.now() < fin) { if (ctx.currentTime !== c) return true; await dodo(15); } return false; }
+  /** Son de secours : deux lecteurs ordinaires se relaient, par morceaux calculés d'avance. */
+  async sonDeSecours(jeton) {
+    const vivant = () => this.jeton === jeton && this.joue, fin = dureeProjet(this.p);
+    const charger = async (a, d, dur) => { const f = Math.min(fin, d + dur), url = URL.createObjectURL(new Blob([wav(await this.morceau(d, f))], { type: 'audio/wav' })); if (a.src) URL.revokeObjectURL(a.src); a.src = url; a.load(); return { a, d, f }; };
+    let n = 0, pret = charger(this.hp[0], this.t + 0.3, 4);
+    while (pret && vivant()) {
+      const { a, d, f } = await pret; if (!vivant()) return; pret = f < fin - 0.05 ? charger(this.hp[++n % 2], f, 12) : null;
+      if (this.t < d) await dodo((d - this.t) * 1000); if (!vivant()) return;
+      const caler = () => { const e = this.t - d - a.currentTime; if (Math.abs(e) > 0.08 && !a.seeking) a.currentTime = borner(this.t - d, 0, f - d); }; caler(); await a.play().catch((e) => console.warn('Son de secours', e));
+      for (let k = 0; vivant() && this.t < f - 0.01; k++) { await dodo(Math.min(400, Math.max(5, (f - this.t) * 1000))); if (k % 5 === 0 && this.t < f - 0.5) caler(); }
+    }
   }
   relancerSon() { this.couperSon(); if (this.ctx) this.sonoriser(this.jeton = {}).catch((e) => console.warn('Son', e)); }
   planifier(buf, quand) {
@@ -263,8 +278,9 @@ export class Lecteur {
       if (n % 25 === 24 && ctx.state !== 'running') { ctx.resume().catch(() => {}); if (n > 60) this.ctxMort = true; } // un nouveau moteur audio sera créé au prochain appui
       await dodo(20);
     }
-    if (!vivant()) return;
-    this.ctxMort = false; this.sources = new Set(); this.gain = ctx.createGain(); this.gain.connect(ctx.destination);
+    if (!vivant()) return; const bon = await this.tourne(ctx); if (!vivant()) return;
+    if (!bon) { if (this.fige) this.ctxMort = true; this.fige = true; return this.sonDeSecours(jeton); } // la prochaine pause l'arrête et la prochaine lecture le relance ; s'il reste figé, on en crée un neuf
+    this.ctxMort = this.fige = false; this.sources = new Set(); this.gain = ctx.createGain(); this.gain.connect(ctx.destination);
     const ici = this.t + (performance.now() - this.horloge) / 1000; this.latence = borner(ctx.outputLatency || 0, 0, 0.5);
     this.sonVu = performance.now(); this.dernierSon = ctx.currentTime; this.origine = ctx.currentTime - this.latence - ici;
     this.planifier(buf, this.origine + t); t = suite;
