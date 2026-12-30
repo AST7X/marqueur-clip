@@ -1,0 +1,4 @@
+# Autorise le calcul sur plusieurs cœurs (sous-titres automatiques de l'éditeur)
+/montage/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

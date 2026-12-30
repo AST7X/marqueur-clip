@@ -1,6 +1,6 @@
 // Hors ligne : tous les fichiers sont mis en cache à l'installation.
 // Après toute modification de l'appli, change VERSION pour que les téléphones la récupèrent.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `marqueur-clip-${VERSION}`;
 const FICHIERS = [
   './', 'style.css', 'appli.js', 'logique.js', 'twitch.js', 'config.js', 'orbe.js', 'hanken.woff2', 'manifest.webmanifest',
@@ -20,7 +20,9 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.startsWith(new URL('montage', self.registration.scope).pathname)) return; // l'éditeur vidéo a son propre cache
   const cible = e.request.mode === 'navigate' ? './' : e.request;
   e.respondWith(caches.open(CACHE)
     .then((c) => c.match(cible, { ignoreSearch: true }))
