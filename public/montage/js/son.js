@@ -1,6 +1,6 @@
 // Son : un seul mélangeur, utilisé par la lecture et par l'export. Ce qu'on entend est ce qui est exporté.
 import * as MB from '../vendor/mediabunny.js';
-import { medias, ouvrirEntree } from './medias.js';
+import { medias, ouvrirEntree, pisteSon } from './medias.js';
 import { tempsSource, vitesseA, dureeClip, finClip, borner, volumeA } from './projet.js';
 
 export const CADENCE = 48000;
@@ -20,7 +20,7 @@ const entrees = new Map();
 async function piste(m) {
   let x = entrees.get(m.id);
   if (!x) {
-    x = (async () => { const e = ouvrirEntree(m), a = await e.getPrimaryAudioTrack(); return a && { sink: new MB.AudioBufferSink(a), cadence: await a.getSampleRate() }; })();
+    x = (async () => { const e = ouvrirEntree(m), a = await pisteSon(e); return a && { sink: new MB.AudioBufferSink(a), cadence: await a.getSampleRate() }; })();
     entrees.set(m.id, x);
     x.catch(() => entrees.delete(m.id));
   }

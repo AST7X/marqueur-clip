@@ -67,6 +67,12 @@ async function preparer(m) {
   if (m.planche && !m.vignettes) await lirePlanche(m).catch((e) => { m.planche = null; m.apercusFaits = false; console.warn('Vignettes à refaire', e); });
 }
 
+/** Piste audio à lire. Certaines vidéos d'iPhone en ont plusieurs (son spatial) : on prend la première que l'appareil sait lire. */
+export async function pisteSon(e) {
+  const p = await e.getPrimaryAudioTrack(); if (!p) return null;
+  for (const a of [p, ...(await e.getAudioTracks()).filter((x) => x !== p)]) if (await a.canDecode()) return a;
+  return null;
+}
 /** Importe un fichier. Rejette avec un message clair s'il est illisible. */
 export async function importer(fichier, { temporaire = false, nom = fichier.name } = {}) {
   const m = { id: nouvelId(), nom: nom || 'Sans nom', fichier, genre: null, duree: 0, son: false, temporaire };
@@ -92,7 +98,7 @@ export async function importer(fichier, { temporaire = false, nom = fichier.name
       m.ips = Math.round((await v.computePacketStats(200)).averagePacketRate * 100) / 100;
       m.duree = Math.min(m.duree, await v.computeDuration());
     } else m.genre = 'son';
-    m.son = !!a && await a.canDecode();
+    m.son = !!a && !!await pisteSon(e); m.sonPerdu = !!a && !m.son;
     if (!v && !m.son) throw new Error(`« ${m.nom} » : ton navigateur ne sait pas lire ce type de son.`);
     e.dispose();
     await preparer(m);
@@ -140,7 +146,7 @@ export function apercus(m, pret = () => {}, suivi = () => {}) {
       if (!m.son) return; const e = ouvrirEntree(m);
       try {
         const PAR_S = 50, o = new Float32Array(Math.ceil(m.duree * PAR_S) + 1); m.ondes = { parS: PAR_S, o, version: 0 }; let derniere = 0;
-        for await (const { buffer: b, timestamp: t0 } of new MB.AudioBufferSink(await e.getPrimaryAudioTrack()).buffers()) {
+        for await (const { buffer: b, timestamp: t0 } of new MB.AudioBufferSink(await pisteSon(e)).buffers()) {
           const d = b.getChannelData(0), pasE = b.sampleRate / PAR_S;
           for (let i = 0; i < d.length; i += 4) { const k = Math.floor(t0 * PAR_S + i / pasE); if (k >= 0 && k < o.length) o[k] = Math.max(o[k], Math.abs(d[i])); }
           if (t0 - derniere > 20) { derniere = t0; m.ondes.version++; avance(1 - part + (part * t0) / m.duree); dire(); }

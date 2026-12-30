@@ -59,6 +59,12 @@ require('./commun.cjs')({
       return { hz: z / ((i1 - i0) / 48000), niveau: Math.sqrt(e / (i1 - i0)), duree: D };
     }, [[...fs.readFileSync(essai)], plus]);
     const n = await mesure({}); proche(n.hz, 440, 8, 'normal'); proche(n.niveau, 0.283, 0.03, 'niveau');
+    // Ce qui sort vraiment du haut-parleur pendant la lecture, et l'appli déclarée comme lecteur (sinon l'iPhone en silencieux coupe tout)
+    await ouvrir(); await page.evaluate(() => {
+      const session = { type: 'auto' }; Object.defineProperty(navigator, 'audioSession', { value: session, configurable: true }); window.sortie = { niveau: 0, session: null };
+      const vrai = AudioNode.prototype.connect; AudioNode.prototype.connect = function (vers, ...r) { if (vers instanceof AudioDestinationNode && this.context instanceof AudioContext) { sortie.session = session.type; const a = this.context.createAnalyser(), d = new Float32Array(a.fftSize); vrai.call(this, a); setInterval(() => { a.getFloatTimeDomainData(d); sortie.niveau = Math.max(sortie.niveau, ...d); }, 40); } return vrai.call(this, vers, ...r); };
+    });
+    await importer('#nouveau', [essai]); await page.click('#jouer'); await page.waitForFunction(() => sortie.niveau > 0.3, null, { timeout: 6000 }); assert.equal(await page.evaluate(() => sortie.session), 'playback'); ok('le son du clip s’entend pendant la lecture, même en mode silencieux');
     const x2 = await mesure({ vitesse: 2 }); proche(x2.hz, 440, 15, 'x2 voix gardée'); proche(x2.duree, 0.5, 0.05); proche(x2.niveau, 0.283, 0.06, 'niveau x2');
     const lent = await mesure({ vitesse: 0.5 }); proche(lent.hz, 440, 15, 'x0,5'); proche((await mesure({ vitesse: 2, garderTon: false })).hz, 880, 20, 'x2 aigu');
     proche((await mesure({ voix: 'aigu' })).hz, 550, 20, 'voix aiguë'); proche((await mesure({ volume: 0.5 })).niveau, 0.141, 0.02, 'volume'); ok('vitesse, hauteur de voix et volume');
@@ -66,7 +72,7 @@ require('./commun.cjs')({
     assert.ok(deb < 1e-3, `reconstruction ${deb}`);
     const rythme = await app(async () => { const { wav, trouverRythme } = await import('./js/son.js'), { lireFichier } = app.outilsTests, b = new AudioBuffer({ length: 48000 * 4, numberOfChannels: 1, sampleRate: 48000 }), d = b.getChannelData(0); for (let k = 0; k < 8; k++) for (let i = 0; i < 6000; i++) d[k * 24000 + 4800 + i] = 0.8 * Math.sin(i * 0.009) * Math.exp(-i / 1500); const m = await lireFichier(new File([wav(b)], 'r.wav'), { temporaire: true }); return trouverRythme(m, 0, 4); });
     assert.equal(rythme.length, 8); rythme.forEach((t, i) => proche(t, 0.1 + i * 0.5, 0.04, 'temps')); ok('débruitage sans perte, rythme trouvé');
-    await importer('#nouveau', [essai]); await page.waitForSelector('.r-principale .clip');
+    await ouvrir(); await importer('#nouveau', [essai]); await page.waitForSelector('.r-principale .clip');
     await outil('Son'); for (const [f, b] of [['Passages', 'Woosh'], ['Interface', 'Pop']]) { await page.evaluate(() => app.selectionner(null)); if (await app(() => app.ouvert !== 'audio')) await outil('Son'); await page.click(`.familles button:text-is("${f}")`); await page.click(`#panneau button:has(span:text-is("${b}"))`); await page.waitForFunction((b) => app.p.sons.some((c) => app.outilsTests.medias.get(c.media).nom === b), b); }
     ok('bruitages ajoutés');
   },

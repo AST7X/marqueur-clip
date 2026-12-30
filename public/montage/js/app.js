@@ -251,8 +251,10 @@ async function lireTout(fichiers, e = null) {
   if (!fichiers.length) return [];
   const pr = e ? { avance: (v, nom) => e.avance(v * 0.01, `Ouverture de ${nom}`), fermer() {} } : progression(fichiers.length > 1 ? 'Ouverture de tes fichiers' : 'Ouverture de ton fichier', { annulable: false }), l = [], rates = [];
   for (const [i, f] of fichiers.entries()) { pr.avance(i / fichiers.length, f.name); try { l.push(await lireFichier(f)); } catch (e) { rates.push(e.message); } }
-  pr.fermer(); if (rates.length) message(rates.join(' '), { erreur: true });
-  else if (l.some((m) => m.nonEnregistre)) message(`${l.some((m) => m.nonEnregistre === 'place') ? 'Plus assez de place pour garder ce fichier' : 'Ton navigateur ne garde pas ce fichier (navigation privée ?)'} : exporte ta vidéo avant de fermer la page.`, { erreur: true });
+  const pasGarde = l.find((m) => m.nonEnregistre), muet = l.find((m) => m.sonPerdu), avis = rates.length ? rates.join(' ')
+    : pasGarde ? `${l.some((m) => m.nonEnregistre === 'place') ? 'Plus assez de place pour garder ce fichier' : 'Ton navigateur ne garde pas ce fichier (navigation privée ?)'} : exporte ta vidéo avant de fermer la page.`
+      : muet && `Le son de « ${muet.nom} » n’est pas lisible par ton navigateur. Mets ton appareil à jour, ou ajoute le son avec l’outil Son.`;
+  pr.fermer(); if (avis) { if (e) l.avis = avis; else message(avis, { erreur: true }); }
   return l;
 }
 function sauver() {
@@ -291,12 +293,12 @@ async function reprendre(p) {
 }
 /** Nouveau montage : tout est lu et préparé avant d'entrer dans l'atelier. */
 async function commencer(fichiers) {
-  if (!fichiers.length) return; navigator.storage?.persist?.(); const e = ecran('Préparation de ton montage');
+  if (!fichiers.length) return; navigator.storage?.persist?.(); const e = ecran('Préparation de ton montage'); let l;
   try {
-    const l = await lireTout(fichiers, e); if (!l.length) return; await preparerMedias(l, e);
+    l = await lireTout(fichiers, e); if (!l.length) return; await preparerMedias(l, e);
     await ouvrirAtelier(P.nouveauProjet(`Montage du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`)); app.ajouter(l, 'principale'); app.selectionner(null); app.aller(0); frise.toutVoir();
     e.avance(0.97, 'Première image'); await lecteur.pret(5000); e.avance(1);
-  } finally { e.fermer(); }
+  } finally { e.fermer(); if (l?.avis) message(l.avis, { erreur: true }); } // après l'écran de préparation, qui le cacherait
 }
 
 // ---------- Export ----------
