@@ -1,4 +1,4 @@
-// Outils de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/outils.cjs [preparation|texte|couleur|flou|suivi|son]
+// Outils de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/outils.cjs [preparation|texte|couleur|rendu|flou|suivi|son]
 const { assert, fs, path, ok, proche } = require('./commun.cjs');
 
 /** Fabrique une vidéo : décor texturé et, au choix, une cible qui traverse l'image ou une caméra qui tremble. */
@@ -62,6 +62,29 @@ require('./commun.cjs')({
     await page.keyboard.press('Escape'); await page.waitForTimeout(900); await page.click('#quitter'); await page.waitForSelector('.projet'); await ouvrir(); await page.click('.projet'); await page.waitForSelector('#atelier:not([hidden])'); await page.waitForSelector('.preparation', { state: 'detached' }); await poser(page, 0.2); assert.ok((await point(app, 0.1, 0.1))[0] < 110, 'LUT retrouvée'); ok('LUT importée, appliquée et retrouvée à la réouverture');
     await page.click('.r-principale .clip >> nth=0'); await app(() => { app.clip.etalon.lut = null; app.panneau('reglagesclip'); }); await page.click('#panneau button:has-text("Automatique")'); await page.click('summary:has-text("Instruments")'); for (const i of ['Niveaux', 'Parade RVB', 'Vecteurs', 'Histogramme']) { await clicChoix(page, i); await page.waitForTimeout(300); assert.ok(await app(() => { const c = document.querySelector('.mesure'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let k = 0; k < d.length; k += 4) s += d[k] > 40 || d[k + 1] > 40 || d[k + 2] > 40; return s > 60; }), i); }
     await page.click('#panneau button:has-text("Mettre partout")'); assert.deepEqual(await app(() => [app.p.principale[1].reglages, app.p.principale[0].reglages].map((x) => JSON.stringify(x)).reduce((a, b) => a === b)), true); ok('réglage automatique, instruments de mesure, copie sur tous les clips');
+  },
+
+  async rendu(o) {
+    const { page, app, outil, importer } = o;
+    // Le réseau de neurones : plus proche de l'original qu'un agrandissement lisse, et aucune couture entre les morceaux
+    const r = await app(async () => {
+      const { Moteur } = await import('./js/moteur.js'), R = await import('./js/rendu.js'); await R.chargerReseau(); const mo = new Moteur(document.createElement('canvas')), gl = mo.gl, toile = (l, h, fn) => { const c = new OffscreenCanvas(l, h), x = c.getContext('2d', { willReadFrequently: true }); fn(x); return c; }, lire = (c) => { const q = new Uint8Array(c.l * c.h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbo); gl.readPixels(0, 0, c.l, c.h, gl.RGBA, gl.UNSIGNED_BYTE, q); return q; };
+      const im = new Image(); im.src = 'exemples/maisons.webp'; await im.decode(); const net = toile(240, 240, (x) => x.drawImage(im, 0, 0, 240, 240)), ref = net.getContext('2d').getImageData(0, 0, 240, 240).data;
+      const petit = toile(120, 120, (x) => { const d = x.createImageData(120, 120); for (let j = 0; j < 120; j++) for (let i = 0; i < 120; i++) for (let k = 0; k < 4; k++) { const o = (j * 480 + i * 2) * 4 + k; d.data[(j * 120 + i) * 4 + k] = (ref[o] + ref[o + 4] + ref[o + 960] + ref[o + 964]) / 4; } x.putImageData(d, 0, 0); }), lisse = toile(240, 240, (x) => { x.imageSmoothingQuality = 'high'; x.drawImage(petit, 0, 0, 240, 240); }).getContext('2d').getImageData(0, 0, 240, 240).data;
+      const ecart = (q) => { let s = 0; for (let j = 8; j < 232; j++) for (let i = 8; i < 232; i++) for (let k = 0; k < 3; k++) { const o = (j * 240 + i) * 4 + k; s += (q[o] - ref[o]) ** 2; } return s / 1e6; };
+      const image = (c) => ({ tex: mo.envoyer(null, c, true), l: c.width, h: c.height }), ia = ecart(lire(R.reconstruire(mo, 'a', image(petit))));
+      const large = toile(600, 60, (x) => { for (let i = 0; i < 3; i++) x.drawImage(im, i * 200, -90); }), bout = toile(400, 60, (x) => x.drawImage(large, -100, 0)), A = lire(R.reconstruire(mo, 'b', image(large))), B = lire(R.reconstruire(mo, 'c', image(bout))); let couture = 0;
+      for (let y = 24; y < 96; y++) for (let x = 40; x < 760; x++) for (let k = 0; k < 3; k++) couture = Math.max(couture, Math.abs(A[(y * 1200 + x + 200) * 4 + k] - B[(y * 800 + x) * 4 + k]));
+      const e = gl.getError(); mo.detruire(); return { ia, lisse: ecart(lisse), couture, e };
+    });
+    assert.equal(r.e, 0); assert.ok(r.ia < r.lisse * 0.85, `écart à l'original : réseau ${r.ia}, lisse ${r.lisse}`); assert.ok(r.couture <= 3, `couture de ${r.couture}`); ok('agrandissement par réseau de neurones, sans couture');
+    const film = await fabriquer(o, 'decor.mp4', { duree: 0.4 }); await importer('#nouveau', [film, film]); await poser(page, 0.2);
+    const relief = () => app(() => { const c = app.capture(480), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 4; i < d.length; i += 4) s += Math.abs(d[i] - d[i - 4]); return s / d.length; }), avant = await relief();
+    await outil('Rendu IA'); await page.click('#panneau .interrupteur >> nth=0'); await clicChoix(page, 'Extrême'); await page.waitForTimeout(400); const fort = await relief(); assert.ok(fort > avant * 1.15, `relief ${avant} puis ${fort}`);
+    await page.locator('#panneau .comparer').scrollIntoViewIfNeeded(); const b = await page.locator('#panneau .comparer').boundingBox(); await page.mouse.move(b.x + 20, b.y + 10); await page.mouse.down(); await page.waitForTimeout(300); proche(await relief(), avant, avant * 0.03, 'avant'); await page.mouse.up(); await page.waitForTimeout(300); proche(await relief(), fort, fort * 0.03, 'après');
+    await page.click('#panneau button:has-text("Mettre partout")'); assert.deepEqual(await app(() => app.p.principale.map((c) => c.rendu.details)), [1, 1]); ok('lumière et matières refaites, avant et après, sur tous les clips');
+    const x = await app(async () => { const { exporter, P } = app.outilsTests, MB = await import('./vendor/mediabunny.js'), mesure = async (rendu) => { const p = structuredClone(app.p); p.principale.length = 1; p.principale[0].a = 0.1; p.principale[0].rendu = null; P.enchainer(p); const e = await exporter(p, { l: 1280, h: 720, ips: 30, fluide: false, rendu }), i = new MB.Input({ source: new MB.BlobSource(e.fichier), formats: MB.ALL_FORMATS }), s = await new MB.VideoSampleSink(await i.getPrimaryVideoTrack()).getSample(0.03), c = new OffscreenCanvas(1280, 720), g = c.getContext('2d'); s.draw(g, 0, 0, 1280, 720); s.close(); const d = g.getImageData(0, 0, 1280, 720).data; let n = 0; for (let k = 4; k < d.length; k += 4) n += Math.abs(d[k] - d[k - 4]) > 12 ? Math.abs(d[k] - d[k - 4]) : 0; return n; }; return [await mesure(null), await mesure({ details: 0, lumiere: 0, agrandir: true }), await mesure({ details: 0.6, lumiere: 0.65, agrandir: true })]; });
+    assert.ok(x[1] > x[0] * 1.05, `réseau dans l'export : ${x}`); assert.ok(x[2] > x[1], `lumière dans l'export : ${x}`); ok('rendu IA présent dans la vidéo exportée');
   },
 
   async flou(o) {

@@ -15,10 +15,10 @@ function partout(app, c) {
   for (const x of app.p.principale) if (x !== c) for (const k of COULEUR) x[k] = structuredClone(c[k]);
   app.change(); message('Ces couleurs sont sur tous les clips.', { action: ['Annuler', () => app.voyager(-1)] });
 }
-/** Bouton à maintenir : montre l'image sans les couleurs. */
-function comparer(app, c) {
+/** Bouton à maintenir : montre l'image sans les couleurs (ou sans les réglages donnés). */
+export function comparer(app, c, neutres = { reglages: { ...P.REGLAGES_NEUTRES }, filtre: null, etalon: null }) {
   const b = h('button', { type: 'button', class: 'comparer' }, h('span', {}, 'Maintenir pour voir l’avant')); let garde;
-  const voir = (e) => { e.preventDefault(); if (garde) return; garde = {}; for (const k of COULEUR) garde[k] = c[k]; Object.assign(c, { reglages: { ...P.REGLAGES_NEUTRES }, filtre: null, etalon: null }); app.rendreBientot(); addEventListener('pointerup', rendre); addEventListener('pointercancel', rendre); }, rendre = () => { removeEventListener('pointerup', rendre); removeEventListener('pointercancel', rendre); if (!garde) return; Object.assign(c, garde); garde = null; app.rendreBientot(); };
+  const voir = (e) => { e.preventDefault(); if (garde) return; garde = {}; for (const k of Object.keys(neutres)) garde[k] = c[k]; Object.assign(c, neutres); app.rendreBientot(); addEventListener('pointerup', rendre); addEventListener('pointercancel', rendre); }, rendre = () => { removeEventListener('pointerup', rendre); removeEventListener('pointercancel', rendre); if (!garde) return; Object.assign(c, garde); garde = null; app.rendreBientot(); };
   b.addEventListener('pointerdown', voir); b.addEventListener('contextmenu', (e) => e.preventDefault()); return b;
 }
 const pied = (app, c) => h('div.actions', {}, comparer(app, c), app.p.principale.includes(c) && app.p.principale.length > 1 && bouton('Mettre partout', () => partout(app, c)));

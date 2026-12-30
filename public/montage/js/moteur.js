@@ -5,6 +5,7 @@ import { dessinerTexte, cleTexte, etatTexte } from './texte.js';
 import { valeursRoues, rouesUtiles, courbesUtiles, tableCourbes } from './etalonnage.js';
 import { correction } from './stabilisation.js';
 import { medias } from './medias.js';
+import { rendreIA } from './rendu.js';
 
 export const FUSIONS = { normal: 0, produit: 1, ecran: 2, ajout: 3, incrustation: 4, sombre: 5, clair: 6, difference: 7, douce: 8, eclat: 9, brulage: 10, dure: 11, exclusion: 12, retrait: 13, teinte: 14 };
 const FORMES = { cercle: 1, rectangle: 2, lineaire: 3, bande: 4, coeur: 5, etoile: 6, triangle: 7, losange: 8, hexagone: 9 };
@@ -21,7 +22,7 @@ export class Moteur {
     this.flottant = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
     this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     gl.bindVertexArray(gl.createVertexArray());
-    this.progs = new Map(); this.cibles = new Map(); this.textes = new Map(); this.couples = new Map(); this.traces = new Map(); this.luts = new Map(); this.courbes = new Map(); this.coteFlux = 512;
+    this.progs = new Map(); this.cibles = new Map(); this.textes = new Map(); this.couples = new Map(); this.traces = new Map(); this.luts = new Map(); this.courbes = new Map(); this.lots = new Map(); this.rendus = new Map(); this.coteFlux = 512;
     this.vide = this.creerTexture(1, 1, new Uint8Array(4)); // créée d'avance : la créer pendant une passe écraserait l'unité 0
   }
   detruire() { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); this.toile.width = this.toile.height = 1; }
@@ -50,12 +51,12 @@ export class Moteur {
     return p;
   }
   /** Exécute un shader plein cadre vers une cible (null = écran). */
-  passe(source, cible, valeurs) {
+  passe(source, cible, valeurs, vue = null) {
     const gl = this.gl, p = this.prog(source);
     gl.useProgram(p.id);
     let unite = 0;
     for (const [nom, v] of Object.entries(valeurs)) {
-      const u = p.u[nom]; if (!u) continue;
+      const u = p.u[nom]; if (!u?.ou) continue;
       switch (u.type) {
         case gl.SAMPLER_2D: gl.activeTexture(gl.TEXTURE0 + unite); gl.bindTexture(gl.TEXTURE_2D, v?.tex ?? v ?? this.vide); gl.uniform1i(u.ou, unite++); break;
         case gl.SAMPLER_3D: gl.activeTexture(gl.TEXTURE0 + unite); gl.bindTexture(gl.TEXTURE_3D, v); gl.uniform1i(u.ou, unite++); break;
@@ -63,11 +64,12 @@ export class Moteur {
         case gl.FLOAT_VEC2: gl.uniform2fv(u.ou, v); break;
         case gl.FLOAT_VEC3: gl.uniform3fv(u.ou, v); break;
         case gl.FLOAT_VEC4: gl.uniform4fv(u.ou, v); break;
+        case gl.FLOAT_MAT4: gl.uniformMatrix4fv(u.ou, false, v); break;
         default: u.tableau ? gl.uniform1iv(u.ou, v) : gl.uniform1i(u.ou, v);
       }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, cible?.fbo ?? null);
-    gl.viewport(0, 0, cible?.l ?? this.l, cible?.h ?? this.h);
+    if (vue) gl.viewport(...vue); else gl.viewport(0, 0, cible?.l ?? this.l, cible?.h ?? this.h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   creerTexture(l, h, donnees = null, format = 'RGBA8', mip = false) {
@@ -252,7 +254,9 @@ export class Moteur {
     const gl = this.gl, texte = clip.genre === 'texte' || clip.genre === 'autocollant';
     const b = this.boite(clip, t, img.l, img.h), G = this.gestes(clip, t, img, b);
     if (!G && (b.opacite <= 0 || b.l < 0.5 || b.h < 0.5)) return;
-    let im = this.traiter(`fx-${nom}`, texte ? img : this.flouMouvement(`fx-${nom}`, img, clip, t), clip, t);
+    let im = texte ? img : this.flouMouvement(`fx-${nom}`, img, clip, t); const rendu = !texte && (clip.rendu ?? this.renduPartout);
+    if (rendu) im = rendreIA(this, `ia-${nom}`, im, rendu, b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), clip.genre === 'image' ? clip.media : null);
+    im = this.traiter(`fx-${nom}`, im, clip, t);
     if (!texte) im = this.trainee(im, clip, t);
     if (b.flou > 0.01) im = this.flouter(`anim-${nom}`, im, b.flou * (texte ? 0.22 : 0.05));
     this.coller(cible, clip, im, G ?? [b], texte, texte ? null : correction(clip, t), b, t);
@@ -289,7 +293,8 @@ export class Moteur {
   }
 
   /** Dessine le projet à l'instant t. `images(clip, temps)` fournit {tex, l, h, masque} ou null. */
-  rendre(p, t, images, { nettete = 0 } = {}) {
+  rendre(p, t, images, { nettete = 0, rendu = null } = {}) {
+    this.renduPartout = rendu;
     this.numero = (this.numero ?? 0) + 1; this.plein = p.fond.type === 'remplir' ? new Set(p.principale.map((c) => c.id)) : null;
     const W = this.l, H = this.h, scene = this.cible('scene', W, H), fond = [...rvb(p.fond.couleur), 1];
     const principal = (cible, clip, nom) => {

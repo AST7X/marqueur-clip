@@ -34,3 +34,9 @@ test('lissage : garde une trajectoire droite, réduit les secousses', () => {
   const droite = Float32Array.from({ length: 50 }, (_, i) => i * 0.1), l = S.lisser(droite, 4); for (let i = 0; i < 50; i++) proche(l[i], droite[i], 1e-3);
   const tremble = S.lisser(Float32Array.from({ length: 60 }, (_, i) => (i % 2 ? 1 : -1)), 4); assert.ok(Math.max(...tremble.map(Math.abs)) < 0.3); assert.ok(Math.max(...tremble.slice(8, -8).map(Math.abs)) < 0.03);
 });
+
+test('réseau de reconstruction : fichier de poids complet, erreur claire sinon', async () => {
+  const { lirePoids } = await import('../public/montage/js/rendu.js'), { readFileSync } = await import('node:fs'), b = readFileSync(new URL('../public/montage/vendor/reconstruction/x2.bin', import.meta.url)), w = lirePoids(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+  assert.equal(Object.keys(w).length, 17); assert.equal(w.conv2d_tf.poids.length, 144); assert.equal(w.conv2d_6_tf1.poids.length, 576); assert.equal(w.conv2d_last_tf2.poids.length, 448);
+  for (const x of Object.values(w)) assert.ok(x.biais.length === 4 && x.poids.every(Number.isFinite)); assert.throws(() => lirePoids(new ArrayBuffer(40)), /illisible/);
+});

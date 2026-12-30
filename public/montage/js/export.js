@@ -7,6 +7,7 @@ import { masquePersonne, chargerDetourage } from './detourage.js';
 import { tempsSource, vitesseA, dureeProjet, finClip, borner, debit } from './projet.js';
 import * as S from './shaders.js';
 import { chargerPolicesDe } from './polices.js';
+import { chargerReseau } from './rendu.js';
 import { TACTILE } from './ui.js';
 
 export class Annule extends Error {}
@@ -159,10 +160,10 @@ const auPremierPlan = () => (TACTILE && document.hidden ? new Promise((ok) => { 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Exporte le projet. options : { l, h, ips, qualite, codec, fluide, nettete }.
+ * Exporte le projet. options : { l, h, ips, qualite, codec, fluide, nettete, rendu }.
  * suivi({ avance, reste, toile }) est appelé régulièrement ; signal permet d'annuler.
  */
-export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true, nettete = 0 }, suivi = () => {}, signal) {
+export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true, nettete = 0, rendu = null }, suivi = () => {}, signal) {
   const total = dureeProjet(p); if (!total) throw new Error('Ajoute au moins une vidéo ou une photo avant d’exporter.');
   const verifier = () => { if (signal?.aborted) throw new Annule('Export annulé'); };
   suivi({ etape: 'Recherche du meilleur encodeur', avance: 0 });
@@ -171,6 +172,7 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
   const visuels = [...p.principale, ...p.calques].filter((c) => medias.has(c.media));
   await chargerPolicesDe(p);
   if (visuels.some((c) => c.detourage)) { suivi({ etape: 'Chargement du détourage', avance: 0 }); await chargerDetourage(); }
+  if (visuels.some((c) => (c.rendu ?? rendu)?.agrandir)) { suivi({ etape: 'Chargement du rendu IA', avance: 0 }); try { await chargerReseau(); } catch (e) { console.warn(e); throw new Error('Le rendu IA n’a pas pu se charger. Vérifie ta connexion et réessaie.'); } }
   const { cible, fichier } = await destination();
   const sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: cible });
   const piste = new MB.EncodedVideoPacketSource(enc.codec), tranches = new Tranches(enc, piste);
@@ -209,7 +211,7 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
       const local = t - c.debut; // exactement sur la grille de la source quand les cadences sont égales
       await x.preparer(tempsSource(c, local), Math.max(0.01, vitesseA(c, local)));
     }
-    moteur.rendre(p, milieu, fournir, { nettete });
+    moteur.rendre(p, milieu, fournir, { nettete, rendu });
     const image = new MB.VideoSample(toile, { timestamp: t, duration: 1 / ips });
     try { await tranches.ajouter(image); } finally { image.close(); }
   };

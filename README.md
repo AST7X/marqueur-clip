@@ -53,6 +53,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | --- | --- |
 | `projet.js` | Modèle et calculs : durées, courbes de vitesse, images clés |
 | `moteur.js`, `shaders.js` | Rendu WebGL 2 : effets, filtres, transitions, flou de mouvement, images intermédiaires |
+| `rendu.js`, `panneau-rendu.js` | Rendu IA : agrandissement ×2 par réseau de neurones (WebGL 2, par morceaux) puis lumière et matières |
 | `texte.js`, `polices.js` | Textes, effets, bulles, modèles animés, 161 polices chargées à la demande |
 | `etalonnage.js` | Couleur : roues, courbes, teintes, LUT, réglage automatique, accord entre deux clips |
 | `analyse.js`, `stabilisation.js` | Stabilisation, suivi d'un objet ou d'une personne, changements de plan |

@@ -14,6 +14,7 @@ import * as T from './panneau-texte.js';
 import * as C from './panneau-couleur.js';
 import * as I from './panneau-image.js';
 import * as S from './panneau-son.js';
+import { renduia } from './panneau-rendu.js';
 
 // ---------- Barre d'outils ----------
 export function outils(app) {
@@ -28,6 +29,7 @@ export function outils(app) {
     o('effets', 'Effets', 'effets'),
     o('filtres', 'Filtres', 'filtres'),
     o('reglages', 'Couleurs', 'reglages', () => app.couleurs()),
+    o('renduia', 'Rendu IA', 'renduia', () => { const x = P.principaleA(app.p, app.t)?.a ?? app.p.principale[0]; if (!x) return message('Ajoute d’abord une vidéo.'); app.selectionner(x.id); app.panneau('renduia'); }, { titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
     o('cacher', 'Cacher', 'visage', null, { titre: 'Floute un visage ou une plaque et le suit' }),
     o('format', 'Format', 'format', null),
     o('repere', 'Repère', app.repere() ? 'repereoui' : 'repere', () => app.basculerRepere(), { titre: 'Pose ou enlève un repère sur la frise (M). Les clips s’y accrochent.' }),
@@ -41,7 +43,7 @@ export function outils(app) {
     son && o('volume', 'Volume', 'volume', null, k), son && o('voix', 'Voix', 'micro', null, k), son && o('egaliseur', 'Égaliseur', 'egaliseur', null, k),
     dessine && o('animations', 'Animation', 'animations', null, k),
     piste === 'principale' && o('transition', 'Transition', 'transition', null, { ...k, non: c === app.p.principale.at(-1), titre: c === app.p.principale.at(-1) ? 'Il faut un clip après celui-ci' : undefined }),
-    (visuel || effet) && o('effetsclip', 'Effets', 'effets', null, k), (visuel || effet) && o('filtreclip', 'Filtre', 'filtres', null, k), (visuel || effet) && o('reglagesclip', 'Couleurs', 'reglages', null, k),
+    (visuel || effet) && o('effetsclip', 'Effets', 'effets', null, k), (visuel || effet) && o('filtreclip', 'Filtre', 'filtres', null, k), (visuel || effet) && o('reglagesclip', 'Couleurs', 'reglages', null, k), visuel && o('renduia', 'Rendu IA', 'renduia', null, { ...k, titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
     dessine && o('floumouv', 'Flou de mouv.', 'floumouv', null, { ...k, titre: 'Flou de mouvement' }), visuel && o('zooms', 'Zooms', 'zooms', null, k),
     dessine && o('position', 'Position', 'position', null, k), visuel && o('recadrer', 'Recadrer', 'recadrer', null, k), (visuel || effet) && o('masque', 'Masque', 'masque', null, k), visuel && o('disposition', 'Disposition', 'disposition', null, k), visuel && o('bords', 'Bords', 'bords', null, k),
     piste === 'calques' && o('suivre', 'Suivre', 'suivre', null, { ...k, titre: 'Suit un objet de la vidéo' }),
@@ -65,7 +67,7 @@ export function outils(app) {
 }
 
 // ---------- Copier un style ----------
-const VISUEL = ['filtre', 'reglages', 'etalon', 'effets', 'flouMouv', 'melange', 'coins', 'bord', 'bordCouleur', 'animE', 'animS', 'animB'], PAS_STYLE = new Set(['id', 'genre', 'texte', 'mots', 'debut', 'de', 'a', 'cles', 'suivi', 'x', 'y', 'rot', 'echelle', 'media', 'forme', 'auto', 'transition', 'volumes']);
+const VISUEL = ['filtre', 'reglages', 'etalon', 'rendu', 'effets', 'flouMouv', 'melange', 'coins', 'bord', 'bordCouleur', 'animE', 'animS', 'animB'], PAS_STYLE = new Set(['id', 'genre', 'texte', 'mots', 'debut', 'de', 'a', 'cles', 'suivi', 'x', 'y', 'rot', 'echelle', 'media', 'forme', 'auto', 'transition', 'volumes']);
 function copierStyle(app, c) {
   const t = c.genre === 'texte', s = {}; for (const [k, v] of Object.entries(c)) if (t ? !PAS_STYLE.has(k) : VISUEL.includes(k)) s[k] = v;
   app.styleCopie = { texte: t, s: structuredClone(s) }; app.majOutils(); message('Style copié. Choisis un autre clip, puis « Coller le style ».');
@@ -144,7 +146,7 @@ export const ongletsDe = (app, id) => { const c = app.clip, g = GROUPES.find((l)
 const reglagesOutil = { langue: 'french', precis: false, style: 'contour', mots: 4 };
 
 // ---------- Panneaux ----------
-export const PANNEAUX = {
+export const PANNEAUX = { renduia,
   texte: T.texte, ecrire: T.ecrire, polices: T.polices, style: T.style, effetstexte: T.effetstexte, bulles: T.bulles, autocollants: T.autocollants, forme: T.forme,
   reglagesclip: C.reglagesclip, roues: C.roues, courbes: C.courbes, hsl: C.hsl, isoler: C.isoler, lut: C.lut, filtres: C.filtres, filtreclip: C.filtreclip,
   position: I.position, recadrer: I.recadrer, masque: I.masque, disposition: I.disposition, bords: I.bords, animations: I.animations, floumouv: I.floumouv, zooms: I.zooms, stabiliser: I.stabiliser, suivre: I.suivre, cacher: I.cacher, suivrepersonne: I.suivrepersonne, detourer: I.detourer, fondvert: I.fondvert,

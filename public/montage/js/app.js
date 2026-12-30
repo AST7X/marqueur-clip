@@ -5,6 +5,7 @@ import { Lecteur } from './lecture.js';
 import { Frise } from './frise.js';
 import { TEXTE_BASE } from './texte.js';
 import { chargerPolicesDe } from './polices.js';
+import { RENDU_NEUTRE } from './rendu.js';
 import { ecran, preparerMedias, mediasDe } from './preparation.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
 import { exporter, choisirEncodeur, NOMS_CODECS, Annule } from './export.js';
@@ -306,7 +307,7 @@ const CHOIX = 'braise-export';
 /** Réglages plus légers à proposer quand un export échoue. */
 const secours = ({ petit, ips }) => [ips > 60 && [petit, 60, `${petit === 2160 ? '4K' : `${petit}p`} 60`], petit > 1080 && [1080, ips, `1080p ${ips}`], petit <= 1080 && ips > 30 && ips <= 60 && [petit, 30, `${petit}p 30`]].filter(Boolean);
 function dialogueExport(p, { direct = false } = {}) {
-  const o = { petit: 2160, ips: 120, qualite: 1, codec: 'auto', fluide: true, nettete: 0.35, ...(direct ? {} : JSON.parse(localStorage.getItem(CHOIX) ?? '{}')) };
+  const o = { petit: 2160, ips: 120, qualite: 1, codec: 'auto', fluide: true, nettete: 0.35, rendu: false, ...(direct ? {} : JSON.parse(localStorage.getItem(CHOIX) ?? '{}')) };
   const total = P.dureeProjet(p), r = P.rapport(p, medias), source = P.tousLesClips(p).map((c) => medias.get(c.media)).filter((m) => m?.genre === 'video'), ipsSource = Math.max(0, ...source.map((m) => m.ips));
   const resume = h('p.resume', { 'aria-live': 'polite' });
   const maj = () => {
@@ -322,6 +323,7 @@ function dialogueExport(p, { direct = false } = {}) {
     h('h3', {}, 'Images par seconde'), choix([[120, '120'], [60, '60'], [50, '50'], [30, '30'], [25, '25'], [24, '24']], o.ips, regle('ips')),
     interrupteur('Mouvement fluide', o.fluide, regle('fluide'), ipsSource ? `Crée les images manquantes entre celles de ta vidéo (${Math.round(ipsSource)} i/s au départ).` : 'Crée les images manquantes entre celles de ta vidéo.'),
     interrupteur('Netteté renforcée', o.nettete > 0, (v) => { o.nettete = v ? 0.35 : 0; maj(); }, 'Utile quand la vidéo est agrandie en 4K.'),
+    [...p.principale, ...p.calques].some((c) => medias.has(c.media) && !c.rendu) && interrupteur('Rendu IA', o.rendu, regle('rendu'), 'Refait la lumière et les détails de toute la vidéo, dans l’esprit du DLSS 5. L’export est plus long.'),
     h('h3', {}, 'Qualité'), choix([[0.6, 'Légère'], [1, 'Haute'], [1.7, 'Maximale']], o.qualite, regle('qualite')),
     h('details', {}, h('summary', {}, 'Format vidéo'), choix([['auto', 'Automatique'], ['avc', 'H.264'], ['hevc', 'HEVC'], ['av1', 'AV1']], o.codec, regle('codec')), h('p.aide', {}, 'Laisse sur automatique, sauf si un site refuse ta vidéo : essaie alors H.264.')));
   const lancer = async () => {
@@ -331,7 +333,7 @@ function dialogueExport(p, { direct = false } = {}) {
     const garde = (e) => e.preventDefault(); addEventListener('beforeunload', garde);
     lecteur?.toutOublier();
     try {
-      const x = await exporter(p, { l, h: H, ips: o.ips, qualite: o.qualite, codec: o.codec, fluide: o.fluide, nettete: o.nettete }, (s) => {
+      const x = await exporter(p, { l, h: H, ips: o.ips, qualite: o.qualite, codec: o.codec, fluide: o.fluide, nettete: o.rendu ? o.nettete / 3 : o.nettete, rendu: o.rendu ? RENDU_NEUTRE() : null }, (s) => {
         if (s.avance && s.etape !== 'Finalisation du fichier') barre.value = s.avance; else barre.removeAttribute('value');
         detail.textContent = s.images ? `${Math.floor(s.avance * 100)} %, ${reste(s.reste)}` : s.etape;
         if (s.toile) { const k = 220 / Math.max(s.toile.width, s.toile.height), w = Math.round(s.toile.width * k), hh = Math.round(s.toile.height * k); if (mini.width !== w) { mini.width = w; mini.height = hh; } mini.getContext('2d').drawImage(s.toile, 0, 0, w, hh); }
@@ -370,7 +372,7 @@ for (const [id, ic] of [['quitter', 'retour'], ['annuler', 'annuler'], ['refaire
 $('#exporter').append(icone('telecharger'), h('span', {}, 'Exporter'));
 $('#outils').addEventListener('wheel', (e) => { if (e.deltaY) { e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 const lire = () => { if (lecteur.joue) app.pause(); else { lecteur.jouer(); majTransport(); } };
-$('#jouer').onclick = lire; addEventListener('police', () => app.rendreBientot()); // un texte se redessine quand sa police arrive
+$('#jouer').onclick = lire; for (const e of ['police', 'reseau']) addEventListener(e, () => app.rendreBientot()); // un texte se redessine quand sa police arrive
 $('#glisse').oninput = (e) => { app.pause(); app.aller(e.target.value * P.dureeProjet(app.p)); };
 $('#debut').onclick = () => { app.pause(); app.aller(0); };
 $('#annuler').onclick = () => app.voyager(-1); $('#refaire').onclick = () => app.voyager(1); $('#quitter').onclick = accueil;

@@ -23,7 +23,7 @@ export const nouveauClip = (genre, plus = {}) => ({
   x: 0, y: 0, echelle: 1, rot: 0, opacite: 1, miroirH: false, miroirV: false,
   recadrage: { g: 0, d: 0, h: 0, b: 0 }, melange: 'normal', masque: null,
   reglages: { ...REGLAGES_NEUTRES }, filtre: null, effets: [], fondVert: null, detourage: false,
-  animE: null, animS: null, animB: null, cles: [], transition: null, flouMouv: null, etalon: null, stab: 0, ...plus,
+  animE: null, animS: null, animB: null, cles: [], transition: null, flouMouv: null, etalon: null, rendu: null, stab: 0, ...plus,
 });
 
 // ---------- Vitesse ----------
