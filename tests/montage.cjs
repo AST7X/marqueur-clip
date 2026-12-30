@@ -103,6 +103,7 @@ const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) =
     const court = path.join(dossier, 'court.mp4');
     fs.writeFileSync(court, Buffer.from(await app(async (o) => { const { P, lireFichier, exporter } = app.outilsTests, m = await lireFichier(new File([new Uint8Array(o)], 'e.mp4'), { temporaire: true }), p = P.nouveauProjet(); p.principale = [P.nouveauClip('video', { media: m.id, de: 0.4, a: 0.6 })]; P.enchainer(p); return [...new Uint8Array(await (await exporter(p, { l: 320, h: 180, ips: 30 })).fichier.arrayBuffer())]; }, [...fs.readFileSync(essai)])));
     await importer('#convertir', [court]); await page.click('.fenetre .actions .principal'); await page.waitForSelector('button:has-text("Enregistrer la vidéo")', { timeout: 110000 });
+    assert.doesNotMatch(await page.innerText('dialog'), /undefined|false|null/);
     const [t] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Enregistrer la vidéo")')]); assert.match(t.suggestedFilename(), /4K 120ips\.mp4$/);
     const r = await analyser([0, 0.19]); assert.deepEqual([r.l, r.h], [3840, 2160]); proche(r.ips, 120, 1, 'i/s'); assert.equal(r.images, 24); rouge(r.coul[0]); bleu(r.coul[1]);
     ok('conversion directe en 4K 120, première image comprise');

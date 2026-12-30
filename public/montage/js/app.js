@@ -251,7 +251,7 @@ function dialogueExport(p, { direct = false } = {}) {
       app.dernierExport = { ...x, nom };
       d.replaceChildren(h('h2', {}, 'Ta vidéo est prête'), mini, h('p', {}, `${x.l} × ${x.h}, ${x.ips} images par seconde, ${NOMS_CODECS[x.codec]}, ${poids(f.size)}.`),
         h('div.actions', {}, bouton('Enregistrer la vidéo', () => enregistrerFichier(f, nom), { ic: 'telecharger', classe: 'principal' }), partage && bouton('Partager', () => navigator.share({ files: [f] }).catch(() => {}), { ic: 'partager' })),
-        partage && h('p.aide', {}, 'Sur iPhone, « Partager » puis « Enregistrer la vidéo » la met dans Photos.'), bouton('Fermer', () => d.close(), { classe: 'discret' }));
+        partage ? h('p.aide', {}, 'Sur iPhone, « Partager » puis « Enregistrer la vidéo » la met dans Photos.') : '', bouton('Fermer', () => d.close(), { classe: 'discret' }));
     } catch (e) {
       fini = true; if (e instanceof Annule) { d.close(); message('Export annulé.'); }
       else { console.error(e); d.replaceChildren(h('h2', {}, 'La vidéo n’a pas pu être créée'), h('p', {}, e.message), h('div.actions', {}, bouton('Changer les réglages', () => { d.close(); dialogueExport(p, { direct }); }, { classe: 'principal' }), bouton('Fermer', () => d.close(), { classe: 'discret' }))); }
