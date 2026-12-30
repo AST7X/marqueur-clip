@@ -79,10 +79,10 @@ export class Frise {
     const nom = c.genre === 'texte' || c.genre === 'autocollant' ? c.texte : c.genre === 'effet' ? c.nom : m?.nom ?? '';
     const e = h(`div.clip${choisi ? '.choisi' : ''}`, { tabindex: '0', role: 'button', 'aria-label': `${nom}, ${P.duree(P.dureeClip(c))}`, 'aria-pressed': String(choisi), 'data-id': c.id, style: `left:${this.marge + c.debut * this.zoom}px;width:${Math.max(6, P.dureeClip(c) * this.zoom)}px;--c:${COULEURS[genre]}` });
     if (m) { e.append(h('canvas')); if (!m.vignettes && !m.ondes) apercus(m, () => { this.peindreBientot(); this.app.rendreBientot(); }); }
-    if (genre !== 'video') e.append(h('span.titre', {}, nom));
-    const marques = [c.vitesse !== 1 && `${String(+c.vitesse.toFixed(2)).replace('.', ',')}×`, c.courbe && 'courbe', c.detourage && 'détouré', c.filtre && 'filtre', c.effets.length && c.genre !== 'effet' && 'effet', c.volume === 0 && m?.son && 'muet'].filter(Boolean);
+    if (genre !== 'video') e.append(h('span.titre', {}, c.suivi || c.masque?.cles ? icone('suivre') : null, nom));
+    const marques = [c.vitesse !== 1 && `${String(+c.vitesse.toFixed(2)).replace('.', ',')}×`, c.courbe && 'courbe', c.detourage && 'détouré', c.stab > 0 && 'stable', c.flouMouv && 'flou de mouvement', c.filtre && 'filtre', c.effets.length && c.genre !== 'effet' && 'effet', c.volume === 0 && m?.son && 'muet'].filter(Boolean);
     if (genre === 'video' && marques.length) e.append(h('span.marques', {}, marques.join(', ')));
-    for (const k of c.cles) e.append(h('i.cle', { style: `left:${k.t * this.zoom}px` }));
+    if (!c.suivi) for (const k of c.cles) e.append(h('i.cle', { style: `left:${k.t * this.zoom}px` }));
     for (const s of c.rythme ?? []) { if (s < c.de || s > c.a) continue; e.append(h('i.temps', { style: `left:${((s - c.de) / c.vitesse) * this.zoom}px` })); }
     if (choisi) e.append(h('span.poignee.gauche', { 'data-bord': 'g' }), h('span.poignee.droite', { 'data-bord': 'd' }), h('span.duree', {}, `${P.dureeClip(c).toFixed(1).replace('.', ',')} s`));
     e.addEventListener('pointerdown', (ev) => this.saisir(ev, c, e));
@@ -92,7 +92,7 @@ export class Frise {
 
   // ---------- Glisser ----------
   aimants(c) {
-    const l = [0, this.app.t];
+    const l = [0, this.app.t, ...(this.p.reperes ?? [])];
     for (const x of P.tousLesClips(this.p)) { if (x.id === c.id) continue; l.push(x.debut, P.finClip(x)); for (const s of x.rythme ?? []) if (s >= x.de && s <= x.a) l.push(x.debut + (s - x.de) / x.vitesse); }
     return l;
   }
@@ -150,6 +150,8 @@ export class Frise {
       if (piste !== 'principale') { dd = Math.max(dd, -o.debut); c.debut = o.debut + dd; }
       if (temporel) c.de = o.de + dd * v; else c.a = o.a - dd * v;
       c.cles = o.cles.map((k) => ({ ...k, t: Math.max(0, k.t - dd) }));
+      if (o.volumes?.length) c.volumes = o.volumes.map((q) => ({ ...q, t: Math.max(0, q.t - dd) }));
+      if (o.masque?.cles) c.masque = { ...c.masque, cles: o.masque.cles.map((q) => ({ ...q, t: q.t - dd })) };
       if (o.mots) c.mots = o.mots.map((w) => ({ ...w, t0: w.t0 - dd, t1: w.t1 - dd }));
     }
   }
@@ -163,11 +165,11 @@ export class Frise {
       const x0 = parseFloat(e.style.left), w = parseFloat(e.style.width);
       // Le nom et la durée restent visibles quand le clip dépasse de l'écran, à côté de l'icône de la piste
       e.style.setProperty('--dg', `${P.borner(vue + 30 - x0, 0, Math.max(0, w - 90))}px`); e.style.setProperty('--dd', `${P.borner(x0 + w - vue - large, 0, Math.max(0, w - 90))}px`);
-      const toile = e.querySelector('canvas'), c = toile && P.trouver(p, e.dataset.id); if (!c) continue;
+      const toile = e.querySelector('canvas'), c = toile && P.trouver(p, e.dataset.id), choisi = e.dataset.id === this.app.sel; if (!c) continue;
       // Une largeur d'écran d'avance de chaque côté ; on ne repeint que si on en sort ou si le clip change
       const m = medias.get(c.media), marge = large * 0.75, g = Math.max(0, Math.floor(vue - x0 - marge)), d = Math.min(w, Math.ceil(vue + large - x0 + marge));
       if (d <= g) { if (toile.width) toile.width = 0; e.peint = null; continue; }
-      const cle = [this.zoom, w, c.de, c.a, c.vitesse, c.volume, m?.vignettes?.liste.length, m?.ondes?.version, JSON.stringify(c.courbe)].join('|');
+      const cle = [this.zoom, w, c.de, c.a, c.vitesse, c.volume, m?.vignettes?.liste.length, m?.ondes?.version, JSON.stringify([c.courbe, c.volumes, choisi, c.fonduE, c.fonduS])].join('|');
       if (e.peint?.cle === cle && e.peint.g <= Math.max(0, vue - x0 - 40) && e.peint.d >= Math.min(w, vue + large - x0 + 40)) continue;
       e.peint = { cle, g, d };
       const H = e.clientHeight, W = d - g;
@@ -186,8 +188,14 @@ export class Frise {
         for (let i = 0; i < W; i += 2) {
           const s = P.tempsSource(c, (g + i) / this.zoom), k = Math.floor(s * parS), n = Math.max(1, Math.floor((2 / this.zoom) * parS * c.vitesse)); let a = 0;
           for (let j = 0; j < Math.min(n, 60); j++) a = Math.max(a, o[k + j] ?? 0);
-          const hh = Math.max(1, Math.min(1, a * c.volume) * (ho - (visuel ? 3 : 18))); x.fillRect(i, H - hh - (visuel ? 0 : 2), 1.3, hh);
+          const hh = Math.max(1, Math.min(1, a * P.volumeA(c, (g + i) / this.zoom)) * (ho - (visuel ? 3 : 18))); x.fillRect(i, H - hh - (visuel ? 0 : 2), 1.3, hh);
         }
+      }
+      // Volume : la ligne montre les points posés et les fondus
+      if (m?.son && (c.volumes?.length || c.fonduE || c.fonduS)) {
+        const n = P.dureeClip(c), y = (t) => H - 3 - Math.min(1, (P.volumeA({ ...c, volume: 1 }, t) / 1.5) * Math.min(1, c.fonduE ? t / c.fonduE : 1, c.fonduS ? (n - t) / c.fonduS : 1)) * (ho - 8);
+        x.strokeStyle = '#fffaf4'; x.lineWidth = 1.5; x.beginPath(); for (let i = 0; i <= W; i += 3) x.lineTo(i, y(P.borner((g + i) / this.zoom, 0, n))); x.stroke();
+        x.fillStyle = '#ffb26b'; for (const q of c.volumes ?? []) { x.beginPath(); x.arc(q.t * this.zoom - g, y(q.t), 3.2, 0, 7); x.fill(); }
       }
     }
     // Règle
@@ -199,5 +207,6 @@ export class Frise {
       x.fillStyle = '#a79d92'; x.fillText(pas < 1 ? `${t.toFixed(pas < 0.5 && pas !== 0.1 ? 2 : 1).replace('.', ',')} s` : P.duree(t), px + 5, 8);
       x.fillStyle = '#4a433c'; x.fillRect(px, 3, 1, 19); for (let i = 1; i < 5; i++) x.fillRect(px + (i * pas * this.zoom) / 5, 18, 1, 4);
     }
+    x.fillStyle = '#ffb26b'; for (const t of p.reperes ?? []) { const px = this.marge + t * this.zoom - vue; if (px < -8 || px > large + 8) continue; x.beginPath(); x.moveTo(px - 5, 10); x.lineTo(px + 5, 10); x.lineTo(px + 5, 16); x.lineTo(px, 22); x.lineTo(px - 5, 16); x.fill(); }
   }
 }

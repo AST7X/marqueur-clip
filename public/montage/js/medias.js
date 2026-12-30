@@ -15,6 +15,14 @@ const requete = async (magasin, mode, fn) => {
   const tr = (await ouvrir()).transaction(magasin, mode), r = fn(tr.objectStore(magasin));
   return new Promise((ok, non) => { tr.oncomplete = () => ok(r?.result); tr.onerror = tr.onabort = () => non(tr.error ?? r?.error); });
 };
+// Ce qui est calculé pour le montage va dans une base à part : réécrire le fichier d'origine à chaque fois serait trop lourd
+let base2;
+const preparations = async (mode, fn) => {
+  const b = await (base2 ??= new Promise((ok, non) => { const r = indexedDB.open('braise-preparations', 1); r.onupgradeneeded = () => r.result.createObjectStore('m', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => non(r.error); }));
+  const tr = b.transaction('m', mode), r = fn(tr.objectStore('m')); return new Promise((ok, non) => { tr.oncomplete = () => ok(r?.result); tr.onerror = tr.onabort = () => non(tr.error ?? r?.error); });
+};
+/** Garde ce qui a été préparé : version légère, vignettes, forme d'onde, mesure des tremblements. */
+export const garder = (m) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ id: m.id, legere: m.legere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab })).catch((e) => console.warn('Préparation non gardée', e)));
 export const lireProjets = () => requete('projets', 'readonly', (m) => m.getAll());
 export const ecrireProjet = (p) => requete('projets', 'readwrite', (m) => m.put(p));
 export async function supprimerProjet(id) {
@@ -25,6 +33,7 @@ export async function supprimerProjet(id) {
 export async function nettoyer() {
   const utiles = new Set((await lireProjets()).flatMap((p) => p.medias ?? []));
   for (const id of await requete('medias', 'readonly', (m) => m.getAllKeys())) if (!utiles.has(id)) await requete('medias', 'readwrite', (m) => m.delete(id));
+  for (const id of await preparations('readonly', (m) => m.getAllKeys())) if (!utiles.has(id)) await preparations('readwrite', (m) => m.delete(id));
 }
 /** Reprend la copie gardée sur l'appareil quand le fichier d'origine n'est plus lisible. */
 export async function relire(m) {
@@ -32,8 +41,9 @@ export async function relire(m) {
   if (copie?.fichier) m.fichier = copie.fichier;
   m.url = URL.createObjectURL(m.fichier); // l'ancienne adresse peut encore servir à un autre lecteur : on ne la ferme pas
 }
-async function enregistrer(m) {
-  const { url, vignettes, ondes, image, entree, ...reste } = m;
+/** Garde le fichier sur l'appareil. */
+export async function enregistrer(m) {
+  const { url, urlLegere, vignettes, image, nonEnregistre, legere, planche, ondes, stab, apercusFaits, ...reste } = m;
   await requete('medias', 'readwrite', (s) => s.put(reste));
 }
 export async function chargerMedias(ids) {
@@ -41,22 +51,25 @@ export async function chargerMedias(ids) {
   for (const id of ids) {
     if (medias.has(id)) continue;
     const m = await requete('medias', 'readonly', (s) => s.get(id));
-    if (m) { medias.set(id, m); await preparer(m); } else manquants.push(id);
+    if (m) { for (const [k, v] of Object.entries(await preparations('readonly', (s) => s.get(id)).catch(() => null) ?? {})) if (v) m[k] = v; medias.set(id, m); await preparer(m); } else manquants.push(id);
   }
   return manquants;
 }
 
 // ---------- Lecture ----------
-export const ouvrirEntree = (m) => new MB.Input({ source: new MB.BlobSource(m.fichier), formats: MB.ALL_FORMATS });
+export const ouvrirEntree = (m, legere = false) => new MB.Input({ source: new MB.BlobSource(legere && m.legere ? m.legere : m.fichier), formats: MB.ALL_FORMATS });
+/** Adresse à lire dans l'aperçu : la version légère si elle existe. */
+export const adresse = (m) => (m.legere ? (m.urlLegere ??= URL.createObjectURL(m.legere)) : m.url);
 
 async function preparer(m) {
   m.url ??= URL.createObjectURL(m.fichier);
   if (m.genre === 'image' && !m.image) m.image = await createImageBitmap(m.fichier);
+  if (m.planche && !m.vignettes) await lirePlanche(m).catch((e) => { m.planche = null; m.apercusFaits = false; console.warn('Vignettes à refaire', e); });
 }
 
 /** Importe un fichier. Rejette avec un message clair s'il est illisible. */
 export async function importer(fichier, { temporaire = false, nom = fichier.name } = {}) {
-  const m = { id: nouvelId(), nom: nom || 'Sans nom', fichier, genre: null, duree: 0, son: false };
+  const m = { id: nouvelId(), nom: nom || 'Sans nom', fichier, genre: null, duree: 0, son: false, temporaire };
   if (fichier.type.startsWith('image/') && !/gif/.test(fichier.type)) {
     m.genre = 'image'; m.duree = 3;
     try { await preparer(m); } catch { throw new Error(`« ${m.nom} » : ce format d'image n'est pas lu par ton navigateur. Essaie en JPG ou PNG.`); }
@@ -91,39 +104,52 @@ export async function importer(fichier, { temporaire = false, nom = fichier.name
   return m;
 }
 
-/** Vignettes de la frise et forme d'onde, calculées en arrière-plan. */
+// Les vignettes sont gardées en une seule image, pour rouvrir un montage sans rien recalculer
+const COLONNES = 10;
+async function rangerPlanche(m) {
+  const { pas, l, h, liste } = m.vignettes, c = document.createElement('canvas'); c.width = l * Math.min(COLONNES, liste.length); c.height = h * Math.ceil(liste.length / COLONNES); const x = c.getContext('2d');
+  liste.forEach((v, i) => x.drawImage(v, (i % COLONNES) * l, Math.floor(i / COLONNES) * h)); const image = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82)); c.width = 1;
+  if (image) m.planche = { image, pas, l, h, n: liste.length };
+}
+async function lirePlanche(m) {
+  const { image, pas, l, h, n } = m.planche, im = await createImageBitmap(image);
+  m.vignettes = { pas, l, h, liste: Array.from({ length: n }, (_, i) => { const c = document.createElement('canvas'); c.width = l; c.height = h; c.getContext('2d').drawImage(im, -(i % COLONNES) * l, -Math.floor(i / COLONNES) * h); return c; }) }; im.close?.();
+}
 const enCours = new Map();
-export function apercus(m, pret) {
-  if (enCours.has(m.id)) return;
-  enCours.set(m.id, true);
-  (async () => {
-    if (m.genre === 'image') { m.vignettes = { pas: Infinity, l: m.largeur, h: m.hauteur, liste: [m.image] }; pret(); return; }
-    const e = ouvrirEntree(m);
-    try {
-      if (m.genre === 'video') {
-        const v = await e.getPrimaryVideoTrack(), n = Math.max(1, Math.min(80, Math.ceil(m.duree))), pas = m.duree / n, h = 144, l = Math.round((h * m.largeur) / m.hauteur);
-        m.vignettes = { pas, l, h, liste: [] };
-        const debut = await v.getFirstTimestamp();
-        let i = 0;
+/** Vignettes de la frise et forme d'onde. pret() prévient quand il y a du nouveau, suivi(0 à 1) donne l'avancement. */
+export function apercus(m, pret = () => {}, suivi = () => {}) {
+  if (m.genre === 'image') { m.vignettes ??= { pas: Infinity, l: m.largeur, h: m.hauteur, liste: [m.image] }; pret(); return Promise.resolve(); }
+  if (m.apercusFaits || !['video', 'son'].includes(m.genre)) return Promise.resolve();
+  let x = enCours.get(m.id); if (x) { x.prets.add(pret); x.suivis.add(suivi); return x.promesse; }
+  x = { prets: new Set([pret]), suivis: new Set([suivi]) }; enCours.set(m.id, x); const dire = () => { for (const f of x.prets) f(); }, avance = (v) => { for (const f of x.suivis) f(v); };
+  x.promesse = (async () => {
+    const part = m.genre === 'video' && m.son ? 0.6 : 1;
+    const images = async () => {
+      if (m.genre !== 'video') return; const e = ouvrirEntree(m);
+      try {
+        const v = await e.getPrimaryVideoTrack(), n = Math.max(1, Math.min(80, Math.ceil(m.duree))), pas = m.duree / n, h = 144, l = Math.round((h * m.largeur) / m.hauteur); m.vignettes = { pas, l, h, liste: [] };
+        const debut = await v.getFirstTimestamp(); let i = 0;
         for await (const s of new MB.VideoSampleSink(v).samplesAtTimestamps(Array.from({ length: n }, (_, k) => debut + k * pas))) {
-          const c = document.createElement('canvas'); c.width = l; c.height = h;
-          if (s) { s.draw(c.getContext('2d'), 0, 0, l, h); s.close(); }
-          m.vignettes.liste.push(c);
-          if (++i % 6 === 1) pret();
+          const c = document.createElement('canvas'); c.width = l; c.height = h; if (s) { s.draw(c.getContext('2d'), 0, 0, l, h); s.close(); }
+          m.vignettes.liste.push(c); avance((part * i) / n); if (++i % 6 === 1) dire();
         }
-        pret();
-      }
-      if (m.son) {
-        const PAR_S = 50, o = new Float32Array(Math.ceil(m.duree * PAR_S) + 1); m.ondes = { parS: PAR_S, o, version: 0 };
-        let derniere = 0;
+        await rangerPlanche(m);
+      } finally { e.dispose(); }
+    };
+    const son = async () => {
+      if (!m.son) return; const e = ouvrirEntree(m);
+      try {
+        const PAR_S = 50, o = new Float32Array(Math.ceil(m.duree * PAR_S) + 1); m.ondes = { parS: PAR_S, o, version: 0 }; let derniere = 0;
         for await (const { buffer: b, timestamp: t0 } of new MB.AudioBufferSink(await e.getPrimaryAudioTrack()).buffers()) {
           const d = b.getChannelData(0), pasE = b.sampleRate / PAR_S;
           for (let i = 0; i < d.length; i += 4) { const k = Math.floor(t0 * PAR_S + i / pasE); if (k >= 0 && k < o.length) o[k] = Math.max(o[k], Math.abs(d[i])); }
-          if (t0 - derniere > 20) { derniere = t0; m.ondes.version++; pret(); }
+          if (t0 - derniere > 20) { derniere = t0; m.ondes.version++; avance(1 - part + (part * t0) / m.duree); dire(); }
         }
-        m.ondes.version++; pret();
-      }
-    } catch (x) { console.warn('Aperçu incomplet', m.nom, x); }
-    e.dispose();
+        m.ondes.version++;
+      } finally { e.dispose(); }
+    };
+    let complet = true; for (const etape of [images, son]) await etape().catch((e) => { complet = false; console.warn('Aperçu incomplet', m.nom, e); });
+    m.apercusFaits = complet; dire(); avance(1); enCours.delete(m.id); if (complet) garder(m);
   })();
+  return x.promesse;
 }

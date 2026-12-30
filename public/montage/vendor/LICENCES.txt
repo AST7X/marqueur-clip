@@ -1,4 +1,5 @@
 Bibliothèques et polices incluses dans Braise. Les fichiers sont ceux publiés sur npm ; seuls des chemins d'import ont été adaptés, et la ligne « mistral3 » (modèle non utilisé) a été retirée de transformers.js car GitHub prend ce nom pour une clé secrète.
+Les polices proposées pour les textes ont leur propre liste : ../polices/LICENCES.txt
 
 
 ======================================================================

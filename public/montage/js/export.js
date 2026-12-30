@@ -6,6 +6,7 @@ import { melanger, lirePassage, CADENCE } from './son.js';
 import { masquePersonne, chargerDetourage } from './detourage.js';
 import { tempsSource, vitesseA, dureeProjet, finClip, borner, debit } from './projet.js';
 import * as S from './shaders.js';
+import { chargerPolicesDe } from './polices.js';
 import { TACTILE } from './ui.js';
 
 export class Annule extends Error {}
@@ -44,16 +45,17 @@ class Images {
     s = borner(s, 0, this.m.duree);
     if (!this.suite) await this.ouvrir(s);
     while (this.apres && (!this.cour || this.apres.t <= s + 1e-4)) { this.libre = this.cour; this.cour = this.apres; this.apres = await this.lire(); }
-    this.image = this.cour;
+    this.image = this.cour; if (this.cour) this.cour.voisin = null;
     const { cour: a, apres: b } = this;
     if (this.fluide && a && b) {
       const ecart = b.t - a.t, u = (s - a.t) / ecart;
       // Utile seulement si la source a moins d'images que la sortie, et hors trous dans la vidéo
       if (ecart > this.pas * vitesse * 1.05 && ecart < 0.25 && u > 0.03) {
         if (u > 0.97) this.image = b;
-        else { const r = this.moteur.interpoler(`flux-${this.clip.id}`, a, b, u, `${this.clip.id}|${b.numero}`); this.image = { tex: r.tex, l: r.l, h: r.h, masque: (u < 0.5 ? a : b).masque }; this.creees = (this.creees ?? 0) + 1; }
+        else { const r = this.moteur.interpoler(`flux-${this.clip.id}`, a, b, u, `${this.clip.id}|${b.numero}`); this.image = { tex: r.tex, l: r.l, h: r.h, masque: (u < 0.5 ? a : b).masque }; this.creees = (this.creees ?? 0) + 1; if (this.clip.flouMouv?.force) { const v = u < 0.5 ? b : a; this.image.voisin = { tex: v.tex, l: v.l, h: v.h, dt: v.t - s, cle: `${a.numero}-${s.toFixed(5)}` }; } return; }
       }
     }
+    if (this.clip.flouMouv?.force && a) { const v = b ?? null, i = this.image; if (v && i === a) i.voisin = { tex: v.tex, l: v.l, h: v.h, dt: v.t - a.t, cle: `${a.numero}` }; else if (i === b) i.voisin = { tex: a.tex, l: a.l, h: a.h, dt: a.t - b.t, cle: `${b.numero}r` }; }
   }
   async fermer() {
     await this.suite?.return?.(); this.entree?.dispose();
@@ -167,6 +169,7 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
   const enc = await choisirEncodeur(l, h, ips, qualite, codec); verifier();
   if (!enc) throw new Error(`Ton appareil ne sait pas encoder en ${l} × ${h} à ${ips} images par seconde${codec === 'auto' ? '' : ` avec ${NOMS_CODECS[codec]}`}. Choisis 60 images par seconde ou une définition plus basse.`);
   const visuels = [...p.principale, ...p.calques].filter((c) => medias.has(c.media));
+  await chargerPolicesDe(p);
   if (visuels.some((c) => c.detourage)) { suivi({ etape: 'Chargement du détourage', avance: 0 }); await chargerDetourage(); }
   const { cible, fichier } = await destination();
   const sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: cible });

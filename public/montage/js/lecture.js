@@ -1,6 +1,7 @@
 // Aperçu : images prises dans des éléments <video>, son planifié par morceaux.
 // L'horloge avance toujours : elle suit le son quand il tourne, sinon la montre de l'appareil.
-import { medias, relire } from './medias.js';
+import * as MB from '../vendor/mediabunny.js';
+import { medias, relire, adresse, ouvrirEntree } from './medias.js';
 import { melanger, CADENCE } from './son.js';
 import { tempsSource, vitesseA, finClip, dureeProjet, principaleA, borner } from './projet.js';
 import { masquePersonne } from './detourage.js';
@@ -13,7 +14,7 @@ export class Lecteur {
   constructor(moteur, auChangement, auProbleme = () => {}) {
     this.moteur = moteur; this.auChangement = auChangement; this.auProbleme = auProbleme;
     this.videos = new Map(); this.images = new Map(); this.libres = []; this.visibles = new Set(); this.numero = 0; this.version = 0;
-    this.t = 0; this.joue = false; this.attente = null; this.p = null;
+    this.t = 0; this.numeroPaire = 0; this.joue = false; this.attente = null; this.p = null;
   }
   // ---------- Images ----------
   fournir = (clip, local) => {
@@ -29,14 +30,38 @@ export class Lecteur {
     if (v.readyState < 1 && ici - x.ouvert > 4000) this.reparer(x);
     if (this.joue && !x.fige) this.suivre(x, fin); else { if (!v.paused) v.pause(); if (!this.joue || Math.abs(v.currentTime - s) > 0.1) this.chercher(x, s); }
     if (v.readyState >= 2 && v.videoWidth && !(v.seeking && x.tex) && (x.temps !== v.currentTime || !x.tex)) {
-      x.tex = this.moteur.envoyer(x.tex, v); x.l = v.videoWidth; x.h = v.videoHeight; x.temps = v.currentTime; x.image = v.currentTime;
+      const net = clip.flouMouv?.force > 0, exact = net && this.joue && ici - (x.precisVu ?? -1e9) < 250 ? x.precis : v.currentTime;
+      if (net && x.tex && x.exact !== undefined && Math.abs(exact - x.exact) > 0.004) { [x.tex, x.texAvant] = [x.texAvant ?? null, x.tex]; x.avant = x.exact; } // l'image d'avant sert à mesurer le mouvement
+      if (!net || !x.tex || x.exact !== exact || !this.joue) x.tex = this.moteur.envoyer(x.tex, v);
+      x.exact = net ? exact : undefined; x.l = v.videoWidth; x.h = v.videoHeight; x.temps = v.currentTime; x.image = v.currentTime;
       if (clip.detourage) x.masque = this.masque(clip, x, v, v.currentTime);
     } else if (clip.detourage && x.tex && !x.masque) x.masque = this.masque(clip, x, v, v.currentTime);
     // Tant que la bonne image n'est pas arrivée, la vignette la plus proche vaut mieux que du noir ou une image d'ailleurs
     const pas = m.vignettes?.pas ?? 1;
     if (!clip.detourage && (!x.tex || Math.abs(x.image - s) > Math.max(this.joue ? 1.5 : 0.4, pas * 0.8))) { const r = this.secours(x, m, s); if (r) return r; }
+    if (clip.flouMouv?.force > 0 && x.tex) x.voisin = this.voisin(clip, m, x, s); else x.voisin = null;
     return x.tex ? x : null;
   };
+  /** Image voisine de celle affichée, pour le flou de mouvement : la précédente en lecture, la suivante (décodée à part) en pause. */
+  voisin(clip, m, x, s) {
+    if (this.joue) { const dt = x.avant - x.exact; return x.texAvant && Math.abs(dt) < 0.2 ? { tex: x.texAvant, l: x.l, h: x.h, dt, cle: `${m.id}|${x.exact}|${x.avant}` } : null; }
+    const p = x.paire; if (p && Math.abs(p.s - s) < 0.002) return p.dt ? { tex: p.tex, l: p.l, h: p.h, dt: p.dt, cle: `${m.id}|p${p.n}` } : null;
+    if (!x.cherche) { x.cherche = true; this.decoderPaire(m, x, s).catch((e) => { console.warn('Flou de mouvement', e); x.paire = { s, tex: x.paire?.tex, dt: 0 }; }).finally(() => { x.cherche = false; this.auChangement(); }); }
+    return null;
+  }
+  async decoderPaire(m, x, s) {
+    this.puits ??= new Map(); let z = this.puits.get(m.id);
+    if (!z) { if (this.puits.size > 1) { const [id, vieux] = this.puits.entries().next().value; this.puits.delete(id); vieux.e.dispose(); } const e = ouvrirEntree(m, true); this.puits.set(m.id, z = { e, sink: new MB.VideoSampleSink(await e.getPrimaryVideoTrack()) }); }
+    const l = []; for await (const q of z.sink.samples(Math.max(0, s), Math.min(m.duree + 1, s + 0.3))) { l.push([q.timestamp, l.length === 1 ? q : (q.close(), null)]); if (l.length === 2) break; }
+    const p = { s, tex: x.paire?.tex ?? null, dt: 0, n: ++this.numeroPaire }; if (l.length === 2) { const [t1, q] = l[1], f = document.createElement('canvas'), k = Math.min(1, 1280 / Math.max(q.displayWidth, q.displayHeight)); f.width = Math.round(q.displayWidth * k); f.height = Math.round(q.displayHeight * k); q.draw(f.getContext('2d'), 0, 0, f.width, f.height); q.close(); p.tex = this.moteur.envoyer(p.tex, f); p.l = f.width; p.h = f.height; p.dt = t1 - l[0][0]; f.width = 1; }
+    x.paire = p;
+  }
+  /** Se résout quand la première image est affichée et le son prêt, au plus tard après `max` millisecondes. */
+  async pret(max = 5000) {
+    const fin = performance.now() + max, visible = () => [...this.videos].filter(([id]) => this.visibles.has(id)).every(([, x]) => x.tex && !x.el.seeking && x.el.readyState >= 3);
+    this.preparer(); while (performance.now() < fin && !visible()) await dodo(40);
+    await Promise.race([this.prep?.buf, dodo(Math.max(0, fin - performance.now()))]);
+  }
   secours(x, m, s) {
     const v = m.vignettes, i = v && Math.min(Math.round(m.duree / v.pas) - 1, Math.floor(s / v.pas)); if (!v?.liste[i]) return null;
     x.sec ??= {}; if (x.sec.i !== i || x.sec.media !== m.id) { x.sec.tex = this.moteur.envoyer(x.sec.tex, v.liste[i]); Object.assign(x.sec, { i, media: m.id, l: v.l, h: v.h }); }
@@ -89,7 +114,7 @@ export class Lecteur {
     }
     const el = this.libres.pop() ?? this.creer(), ici = performance.now();
     x = el.braise = { el, media: m.id, vu: ici, ouvert: ici, voulu: s, image: NaN, pannes: 0 };
-    el.src = m.url; el.load(); this.videos.set(clip.id, x);
+    el.src = adresse(m); el.load(); this.videos.set(clip.id, x); this.suivreImages(el);
     return x;
   }
   /** Les éléments <video> resservent : sur iPhone, seuls ceux touchés par un appui sur Lire ont le droit de démarrer. */
@@ -107,20 +132,26 @@ export class Lecteur {
     el.addEventListener('error', () => el.braise && el.error && this.reparer(el.braise));
     return el;
   }
+  /** Note l'instant exact de chaque image montrée par l'élément vidéo. */
+  suivreImages(el) {
+    if (el.suivi || !el.requestVideoFrameCallback) return; el.suivi = true;
+    const tic = (_, i) => { if (el.braise) { el.braise.precis = i.mediaTime; el.braise.precisVu = performance.now(); } el.requestVideoFrameCallback(tic); }; el.requestVideoFrameCallback(tic);
+  }
   /** iOS peut perdre l'accès au fichier quand l'appli passe en arrière-plan : on le rouvre. */
   async reparer(x) {
     const m = medias.get(x.media), { el } = x; if (!m || x.repare) return;
     x.repare = true; x.ouvert = performance.now();
     if (++x.pannes > 4) { if (x.pannes === 5) this.auProbleme(m); x.repare = false; return; }
     await dodo(120 * x.pannes);
-    try { if (x.pannes > 1) await relire(m); else m.url = URL.createObjectURL(m.fichier); } catch (e) { console.warn('Relecture du fichier', e); }
+    try { if (x.pannes > 1) { await relire(m); m.legere = null; } else { m.url = URL.createObjectURL(m.fichier); m.urlLegere = null; } } // la version légère est abandonnée si elle pose problème
+    catch (e) { console.warn('Relecture du fichier', e); }
     x.repare = false; x.ouvert = performance.now(); x.demande = undefined;
-    if (el.braise === x) { el.src = m.url; el.load(); if (this.joue) x.essai = undefined; }
+    if (el.braise === x) { el.src = adresse(m); el.load(); if (this.joue) x.essai = undefined; }
   }
   oublier(id) {
     const x = this.videos.get(id); if (!x) return; const { el } = x, gl = this.moteur.gl;
     this.videos.delete(id); el.braise = null; el.pause(); el.removeAttribute('src'); el.load(); this.libres.push(el);
-    for (const t of [x.tex, x.texMasque, x.sec?.tex]) if (t) gl.deleteTexture(t);
+    for (const t of [x.tex, x.texMasque, x.sec?.tex, x.texAvant, x.paire?.tex]) if (t) gl.deleteTexture(t);
   }
   /** Ouvre d'avance les clips qui arrivent et arrête ceux qui ne sont plus à l'écran. */
   entretenir() {
@@ -133,9 +164,9 @@ export class Lecteur {
     }));
     for (const [id, x] of this.videos) if (!this.visibles.has(id) && !x.el.paused) x.el.pause();
   }
-  toutOublier() { this.pause(); for (const id of [...this.videos.keys()]) this.oublier(id); for (const x of this.images.values()) this.moteur.gl.deleteTexture(x.tex); this.images.clear(); this.prep = null; }
+  toutOublier() { this.pause(); for (const id of [...this.videos.keys()]) this.oublier(id); for (const x of this.images.values()) this.moteur.gl.deleteTexture(x.tex); this.images.clear(); this.prep = null; for (const z of this.puits?.values() ?? []) z.e.dispose(); this.puits = null; }
   /** Après une perte de la puce graphique : toutes les images sont à renvoyer. */
-  changerMoteur(moteur) { this.moteur = moteur; this.images.clear(); for (const x of this.videos.values()) Object.assign(x, { tex: null, texMasque: null, masque: null, cleMasque: null, sec: null, image: NaN, temps: NaN }); this.auChangement(); }
+  changerMoteur(moteur) { this.moteur = moteur; this.images.clear(); for (const x of this.videos.values()) Object.assign(x, { tex: null, texMasque: null, masque: null, cleMasque: null, sec: null, image: NaN, temps: NaN, texAvant: null, exact: undefined, paire: null, voisin: null }); this.auChangement(); }
   /** Au retour dans l'appli : redemande les images, Safari les a parfois vidées. */
   reveiller() { for (const x of this.videos.values()) Object.assign(x, { demande: undefined, temps: NaN }); this.auChangement(); }
   dessiner() {

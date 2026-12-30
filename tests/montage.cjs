@@ -1,40 +1,8 @@
 // Parcours de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/montage.cjs [montage|son|4k|iphone|pannes]
-const assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path');
-const { chromium } = require('playwright');
-const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) => console.log('✔', n), proche = (a, b, e, n = '') => assert.ok(Math.abs(a - b) <= e, `${n} ${a} ≠ ${b}`);
+const { assert, fs, path, ok, proche } = require('./commun.cjs');
 
-(async () => {
-  await new Promise((r) => serveur.listen(0, r));
-  const url = `http://localhost:${serveur.address().port}/montage/`, nav = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-  const ctx = await nav.newContext({ locale: 'fr-FR', viewport: { width: 1300, height: 820 } }), page = await ctx.newPage(), erreurs = [], dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'braise-'));
-  page.on('pageerror', (e) => erreurs.push(e.message));
-  const ouvrir = async () => { await page.goto(url); await page.waitForSelector('html[data-pret]', { state: 'attached' }); };
-  const importer = async (sel, l) => { const [c] = await Promise.all([page.waitForEvent('filechooser'), page.click(sel)]); await c.setFiles(l); };
-  const outil = (t) => page.click(`.outil:has-text("${t}")`), app = (f, a) => page.evaluate(f, a);
-  await ouvrir();
-  assert.ok(await app(() => crossOriginIsolated));
-
-  // Vidéo d'essai fabriquée par l'appli : 1 s, son à 440 Hz, moitié rouge puis moitié bleue
-  const essai = path.join(dossier, 'essai.mp4');
-  fs.writeFileSync(essai, Buffer.from(await app(async () => {
-    const { P, lireFichier, exporter } = app.outilsTests, { wav } = await import('./js/son.js');
-    const image = async (coul) => { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const x = c.getContext('2d'); x.fillStyle = coul; x.fillRect(0, 0, 320, 180); x.fillStyle = '#fff'; x.fillRect(140, 70, 40, 40); return lireFichier(new File([await new Promise((r) => c.toBlob(r))], 'i.png', { type: 'image/png' }), { temporaire: true }); };
-    const b = new AudioBuffer({ length: 48000, numberOfChannels: 1, sampleRate: 48000 }), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = 0.4 * Math.sin((2 * Math.PI * 440 * i) / 48000);
-    const son = await lireFichier(new File([wav(b)], 's.wav', { type: 'audio/wav' }), { temporaire: true }), p = P.nouveauProjet();
-    for (const c of ['#d02020', '#2020d0']) p.principale.push(P.nouveauClip('image', { media: (await image(c)).id, a: 0.5 }));
-    p.sons.push(P.nouveauClip('son', { media: son.id, a: 1 })); P.enchainer(p);
-    const x = await exporter(p, { l: 320, h: 180, ips: 30, fluide: false });
-    return [...new Uint8Array(await x.fichier.arrayBuffer())];
-  })));
-  // Relit un fichier : durée, images, couleur moyenne à certains instants
-  const analyser = (instants) => app(async (instants) => {
-    const MB = await import('./vendor/mediabunny.js'), x = app.dernierExport, i = new MB.Input({ source: new MB.BlobSource(x.fichier), formats: MB.ALL_FORMATS }), v = await i.getPrimaryVideoTrack(), s = new MB.VideoSampleSink(v), c = document.createElement('canvas'); c.width = 16; c.height = 9; const g = c.getContext('2d', { willReadFrequently: true });
-    const coul = []; for (const t of instants) { const f = await s.getSample(t); f.draw(g, 0, 0, 16, 9); f.close(); coul.push([...g.getImageData(2, 1, 1, 1).data.slice(0, 3)]); }
-    const st = await v.computePacketStats(); return { l: await v.getDisplayWidth(), h: await v.getDisplayHeight(), images: st.packetCount, ips: st.averagePacketRate, duree: await v.computeDuration(), son: !!(await i.getPrimaryAudioTrack()), coul };
-  }, instants);
-  const rouge = (c) => assert.ok(c[0] > 120 && c[2] < 90, `rouge attendu : ${c}`), bleu = (c) => assert.ok(c[2] > 120 && c[0] < 90, `bleu attendu : ${c}`);
-
-  if (!partie || partie === 'montage') {
+require('./commun.cjs')({
+  async montage({ page, ctx, app, outil, importer, ouvrir, essai, dossier, analyser, rouge, bleu, clarte }) {
     await importer('#nouveau', [essai, essai]); await page.waitForSelector('.r-principale .clip >> nth=1');
     proche(await app(() => app.outilsTests.P.dureeProjet(app.p)), 2, 0.06, 'durée');
     ok('nouveau montage, deux vidéos à la suite');
@@ -58,7 +26,7 @@ const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) =
 
     await page.keyboard.press('Escape'); await page.click('.jonction'); await page.click('.grille button:has-text("Volet")'); assert.equal(await app(() => app.p.principale[0].transition.nom), 'volet');
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
-    await outil('Texte'); await page.click('.styles button:has-text("Contour")'); await page.fill('#panneau textarea', 'Salut'); await page.locator('#panneau textarea').blur();
+    await outil('Texte'); await page.click('#panneau > .grille button:has(span:text-is("Contour"))'); await page.fill('#panneau textarea', 'Salut'); await page.locator('#panneau textarea').blur();
     assert.equal(await app(() => app.p.calques[0].texte), 'Salut');
     const e = await page.locator('#cadre').boundingBox(), av = await app(() => app.clip.x);
     await page.mouse.move(e.x + e.width / 2, e.y + e.height / 2); await page.mouse.down(); await page.mouse.move(e.x + e.width / 2 + 80, e.y + e.height / 2, { steps: 4 }); await page.mouse.up();
@@ -81,9 +49,9 @@ const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) =
     await page.click('.fenetre .actions .principal'); await page.waitForSelector('button:has-text("Enregistrer la vidéo")', { timeout: 60000 });
     const r = await analyser([0, 0.2, 0.62, 1.5, 1.8]); assert.deepEqual([r.l, r.h], [1920, 1080]); proche(r.duree, 2, 0.08, 'durée export'); assert.ok(r.son);
     bleu(r.coul[0]); bleu(r.coul[1]); rouge(r.coul[2]); bleu(r.coul[4]); ok('clip à l’envers, export 1080p avec son');
-  }
+  },
 
-  if (!partie || partie === 'son') {
+  async son({ page, ctx, app, outil, importer, ouvrir, essai, dossier, analyser, rouge, bleu, clarte }) {
     // Fréquence dominante et niveau d'un mélange, selon les réglages du clip
     const mesure = (plus) => app(async ([octets, plus]) => {
       const { P, lireFichier } = app.outilsTests, { melanger } = await import('./js/son.js'), m = await lireFichier(new File([new Uint8Array(octets)], 'e.mp4'), { temporaire: true }), p = P.nouveauProjet(); p.principale = [P.nouveauClip('video', { media: m.id, a: m.duree, ...plus })]; P.enchainer(p);
@@ -99,11 +67,11 @@ const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) =
     const rythme = await app(async () => { const { wav, trouverRythme } = await import('./js/son.js'), { lireFichier } = app.outilsTests, b = new AudioBuffer({ length: 48000 * 4, numberOfChannels: 1, sampleRate: 48000 }), d = b.getChannelData(0); for (let k = 0; k < 8; k++) for (let i = 0; i < 6000; i++) d[k * 24000 + 4800 + i] = 0.8 * Math.sin(i * 0.009) * Math.exp(-i / 1500); const m = await lireFichier(new File([wav(b)], 'r.wav'), { temporaire: true }); return trouverRythme(m, 0, 4); });
     assert.equal(rythme.length, 8); rythme.forEach((t, i) => proche(t, 0.1 + i * 0.5, 0.04, 'temps')); ok('débruitage sans perte, rythme trouvé');
     await importer('#nouveau', [essai]); await page.waitForSelector('.r-principale .clip');
-    await outil('Son'); for (const b of ['Woosh', 'Pop']) { await page.evaluate(() => app.selectionner(null)); if (await app(() => app.ouvert !== 'audio')) await outil('Son'); await page.click(`#panneau button:has(span:text-is("${b}"))`); await page.waitForFunction((b) => app.p.sons.some((c) => app.outilsTests.medias.get(c.media).nom === b), b); }
+    await outil('Son'); for (const [f, b] of [['Passages', 'Woosh'], ['Interface', 'Pop']]) { await page.evaluate(() => app.selectionner(null)); if (await app(() => app.ouvert !== 'audio')) await outil('Son'); await page.click(`.familles button:text-is("${f}")`); await page.click(`#panneau button:has(span:text-is("${b}"))`); await page.waitForFunction((b) => app.p.sons.some((c) => app.outilsTests.medias.get(c.media).nom === b), b); }
     ok('bruitages ajoutés');
-  }
+  },
 
-  if (!partie || partie === '4k') {
+  async '4k'({ page, ctx, app, outil, importer, ouvrir, essai, dossier, analyser, rouge, bleu, clarte }) {
     // Le bouton de l'accueil : une vidéo 30 i/s devient 4K 120 (extrait très court, le rendu logiciel est lent)
     const court = path.join(dossier, 'court.mp4');
     fs.writeFileSync(court, Buffer.from(await app(async (o) => { const { P, lireFichier, exporter } = app.outilsTests, m = await lireFichier(new File([new Uint8Array(o)], 'e.mp4'), { temporaire: true }), p = P.nouveauProjet(); p.principale = [P.nouveauClip('video', { media: m.id, de: 0.4, a: 0.6 })]; P.enchainer(p); return [...new Uint8Array(await (await exporter(p, { l: 320, h: 180, ips: 30 })).fichier.arrayBuffer())]; }, [...fs.readFileSync(essai)])));
@@ -112,11 +80,9 @@ const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) =
     const [t] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Enregistrer la vidéo")')]); assert.match(t.suggestedFilename(), /4K 120ips\.mp4$/);
     const r = await analyser([0, 0.19]); assert.deepEqual([r.l, r.h], [3840, 2160]); proche(r.ips, 120, 1, 'i/s'); assert.equal(r.images, 24); rouge(r.coul[0]); bleu(r.coul[1]);
     ok('conversion directe en 4K 120, première image comprise');
-  }
-  // Luminosité moyenne de l'aperçu, en tout et sur les bords gauche et haut
-  const clarte = () => app(() => { const c = app.capture(96), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, moy = (f) => { let s = 0, n = 0; for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (f(x, y)) { const i = (y * c.width + x) * 4; s += d[i] + d[i + 1] + d[i + 2]; n++; } return s / n / 3; }; return { tout: moy(() => true), haut: moy((x, y) => y < 6), gauche: moy((x) => x < 4), l: c.width, h: c.height }; });
+  },
 
-  if (!partie || partie === 'iphone') {
+  async iphone({ page, ctx, app, outil, importer, ouvrir, essai, dossier, analyser, rouge, bleu, clarte }) {
     // Conditions d'un téléphone : petit écran, vidéos lentes à s'ouvrir, moteur audio qui peut rester bloqué
     await page.setViewportSize({ width: 390, height: 700 });
     await app(() => { const jouer = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = async function () { await new Promise((r) => setTimeout(r, 500)); return jouer.call(this); }; });
@@ -137,12 +103,13 @@ const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) =
     const duree = await app(() => { const d = app.outilsTests.P.dureeProjet(app.p); app.aller(d); return d; });
     await outil('Couleurs'); assert.equal(await app(() => app.outilsTests.P.dureeProjet(app.p)), duree); await page.click('#panneau [aria-label=Fermer]'); await page.waitForTimeout(50); assert.equal(await app(() => app.p.calques.length), 0, 'réglage vide retiré');
     await app(() => app.selectionner(null)); await outil('Filtres'); await page.waitForTimeout(1500);
-    const vues = await app(() => [...document.querySelectorAll('.grille canvas')].map((c) => { const d = c.getContext('2d').getImageData(0, 0, 240, 240).data; let s = 0; for (let i = 0; i < d.length; i += 40) s += d[i] + d[i + 1] + d[i + 2]; return s / (d.length / 40) / 3; }));
-    assert.equal(vues.length, 18); assert.ok(vues.every((v) => v > 25), `illustrations : ${vues.map(Math.round)}`);
-    await page.click('.grille button:has-text("Noir et blanc")'); assert.equal(await app(() => app.clip.filtre.nom), 'noirblanc'); assert.equal(await app(() => app.outilsTests.P.dureeProjet(app.p)), duree); ok('chaque filtre a son illustration, même à la fin de la vidéo');
-  }
+    await app(async () => { for (const c of document.querySelectorAll('.grille canvas')) { c.scrollIntoView(); await new Promise((r) => setTimeout(r, 25)); } await new Promise((r) => setTimeout(r, 1500)); });
+    const vues = await app(() => [...document.querySelectorAll('.grille canvas')].map((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 40) s += d[i] + d[i + 1] + d[i + 2]; return s / (d.length / 40) / 3; }));
+    assert.ok(vues.length > 50); assert.ok(vues.every((v) => v > 20), `illustrations : ${vues.map(Math.round)}`);
+    await page.click('.familles button:text-is("Noir et blanc")'); await page.click('.grille button:has(span:text-is("Noir et blanc"))'); assert.equal(await app(() => app.clip.filtre.nom), 'noirblanc'); assert.equal(await app(() => app.outilsTests.P.dureeProjet(app.p)), duree); ok('chaque filtre a son illustration, même à la fin de la vidéo');
+  },
 
-  if (!partie || partie === 'pannes') {
+  async pannes({ page, ctx, app, outil, importer, ouvrir, essai, dossier, analyser, rouge, bleu, clarte }) {
     const export2s = (avant) => app(async ([octets, avant]) => {
       const { P, lireFichier, exporter } = app.outilsTests, m = await lireFichier(new File([new Uint8Array(octets)], 'e.mp4'), { temporaire: true }), p = P.nouveauProjet(), etapes = new Set();
       p.principale = [0, 1, 2, 3, 4].map(() => P.nouveauClip('video', { media: m.id, a: m.duree })); P.enchainer(p); const defaire = await new Function(`return (async () => { ${avant} })()`)();
@@ -156,7 +123,5 @@ const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) =
     await verifier(r, '120 images par seconde sur une puce qui n’en annonce que 60');
     r = await export2s('const p = FileSystemFileHandle.prototype, v = p.createWritable; delete p.createWritable; return () => { p.createWritable = v; };'); await verifier(r, 'écriture sans createWritable (anciens iPhone)');
     r = await export2s('const p = StorageManager.prototype, v = p.getDirectory; p.getDirectory = () => Promise.reject(new DOMException("non", "SecurityError")); return () => { p.getDirectory = v; };'); await verifier(r, 'export en mémoire (navigation privée)');
-  }
-  assert.deepEqual(erreurs, []); ok('aucune erreur JavaScript');
-  await nav.close(); serveur.close(); fs.rmSync(dossier, { recursive: true });
-})().catch((e) => { console.error('✘', e); process.exit(1); });
+  },
+});

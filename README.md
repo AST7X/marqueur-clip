@@ -52,19 +52,24 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | Fichier (`public/montage/js/`) | Rôle |
 | --- | --- |
 | `projet.js` | Modèle et calculs : durées, courbes de vitesse, images clés |
-| `moteur.js`, `shaders.js`, `texte.js` | Rendu WebGL 2, effets, transitions, images intermédiaires |
-| `son.js` | Mélange, étirement sans changer la voix, débruitage, bruitages |
+| `moteur.js`, `shaders.js` | Rendu WebGL 2 : effets, filtres, transitions, flou de mouvement, images intermédiaires |
+| `texte.js`, `polices.js` | Textes, effets, bulles, modèles animés, 161 polices chargées à la demande |
+| `etalonnage.js` | Couleur : roues, courbes, teintes, LUT, réglage automatique, accord entre deux clips |
+| `analyse.js`, `stabilisation.js` | Stabilisation, suivi d'un objet ou d'une personne, changements de plan |
+| `son.js` | Mélange, étirement sans changer la voix, débruitage, égaliseur, volume automatique, bruitages |
+| `medias.js`, `preparation.js` | Fichiers importés et préparation avant le montage : vignettes, forme d'onde, version légère |
 | `lecture.js` | Aperçu : lecture des vidéos et du son |
 | `export.js`, `ecriture.js` | Création du fichier (WebCodecs), par tranches de 2 s |
 | `detourage.js`, `soustitres.js` | IA sur l'appareil : MediaPipe et Whisper |
-| `app.js`, `frise.js`, `panneaux.js`, `ui.js` | Interface |
+| `app.js`, `frise.js`, `panneaux.js`, `panneau-*.js`, `vignettes.js`, `ui.js` | Interface |
 | `plaque.js` | Le dessin animé de l'accueil |
 
 - Export 4K 120 : HEVC si l'appareil sait l'encoder, sinon H.264, AV1 ou VP9. Chrome, Edge ou Safari récent. Si la puce s'arrête en route, seule la tranche en cours est refaite.
+- Avant d'entrer dans le montage, les vidéos lourdes (4K, 60 images par seconde et plus, images complètes trop rares) sont copiées en 720p pour l'aperçu. L'export part toujours de l'original.
 - Les sous-titres téléchargent le modèle Whisper depuis huggingface.co à la première utilisation (80 ou 250 Mo).
 - `public/_headers` active le calcul sur plusieurs cœurs, utilisé par les sous-titres.
 - L'éditeur se met à jour tout seul. Change `CACHE` dans `public/montage/sw.js` seulement si tu remplaces un fichier de `vendor/`, `polices/` ou `exemples/`.
 - Bibliothèques incluses et licences : `public/montage/vendor/LICENCES.txt`.
 - Design : noir, ivoire pour ce qui vient de l'utilisateur, ambre pour ce que l'appli crée ou règle. Chaque type de contenu a sa teinte sur la frise (`COULEURS` dans `frise.js`).
-- Images d'exemple des filtres, effets et transitions : `public/montage/exemples/` (correspondance dans `panneaux.js`).
-- Police : Mona Sans, licence SIL OFL (`public/montage/polices/mona-sans-licence.txt`). Icônes : Phosphor, licence MIT.
+- Images d'exemple des filtres, effets et transitions : `public/montage/exemples/` (correspondance dans `vignettes.js`).
+- Police de l'interface : Mona Sans, licence SIL OFL (`public/montage/polices/mona-sans-licence.txt`). Polices des textes : `public/montage/polices/LICENCES.txt`. Icônes : Phosphor, licence MIT.

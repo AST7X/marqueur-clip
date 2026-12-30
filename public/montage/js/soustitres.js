@@ -5,16 +5,18 @@ env.allowLocalModels = false;
 env.backends.onnx.wasm.wasmPaths = { mjs: `${ici}ort-wasm.js`, wasm: `${ici}ort-wasm.wasm` };
 env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
 let modele, nomModele;
+/** Le site qui fournit le modèle refuse parfois une demande quand il est très sollicité : on réessaie un peu plus tard. Les fichiers déjà reçus sont gardés. */
+async function insister(fn) { for (let i = 0; ; i++) try { return await fn(); } catch (e) { if (i === 3) throw e; await new Promise((r) => setTimeout(r, 2000 * 2 ** i)); } }
 onmessage = async ({ data: { son, langue, precis } }) => {
   try {
     const nom = precis ? 'onnx-community/whisper-small_timestamped' : 'onnx-community/whisper-base_timestamped';
     if (nomModele !== nom) {
       const poids = new Map();
-      modele = await pipeline('automatic-speech-recognition', nom, { dtype: 'q8', device: 'wasm', progress_callback: (e) => {
+      modele = await insister(() => pipeline('automatic-speech-recognition', nom, { dtype: 'q8', device: 'wasm', progress_callback: (e) => {
         if (e.status !== 'progress') return;
         poids.set(e.file, [e.loaded, e.total]); let a = 0, b = 0; for (const [x, y] of poids.values()) { a += x; b += y; }
         postMessage({ etape: 'telechargement', avance: b ? a / b : 0, total: b });
-      } });
+      } }));
       nomModele = nom;
     }
     const mots = [], R = 16000, L = 28 * R;

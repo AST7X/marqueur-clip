@@ -15,7 +15,9 @@ export function h(sel, attrs = {}, ...enfants) {
     else if (k in e && typeof v !== 'string') e[k] = v;
     else e.setAttribute(k, v === true ? '' : v);
   }
-  e.append(...enfants.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
+  // Dans les phrases, la ponctuation double ne passe jamais seule à la ligne
+  const phrase = (x) => (typeof x === 'string' && (tag === 'p' || tag === 'small') ? x.replace(/ ([:;!?»])/g, '\u00a0$1').replace(/« /g, '«\u00a0') : x);
+  e.append(...enfants.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false).map(phrase));
   return e;
 }
 export function icone(nom) {
@@ -46,7 +48,21 @@ export function choix(options, valeur, change, { classe = '' } = {}) {
   for (const [v, t, s] of options) d.append(h('button', { type: 'button', 'aria-pressed': String(v === valeur), onclick: (e) => { for (const b of d.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); change(v); } }, h('span', {}, t), s && h('small', {}, s)));
   return d;
 }
-export const couleur = (nom, valeur, change, fin) => h('label.couleur', {}, h('span', {}, nom), h('input', { type: 'color', value: valeur, oninput: (e) => change(e.target.value), onchange: () => fin?.() }));
+const NUANCES = ['#ffffff', '#000000', '#ff3b30', '#ff7a1a', '#ffc21a', '#ffe94a', '#8ee04e', '#22c55e', '#1fd6c1', '#33b8ff', '#2f6bff', '#7a4dff', '#c04bff', '#ff4fb0', '#ff9ac8', '#a0683c', '#8a8a8a', '#e8dcc8'];
+/** Couleur : une rangée de nuances toutes prêtes, et le choix libre au bout. */
+export function couleur(nom, valeur, change, fin) {
+  const libre = h('input', { type: 'color', value: (valeur ?? '#ffffff').slice(0, 7), 'aria-label': `${nom}, autre couleur`, oninput: () => { marquer(libre.value); change(libre.value); }, onchange: () => fin?.() });
+  const rang = h('div.nuances', { role: 'group', 'aria-label': nom }, h('span.libre', {}, libre), NUANCES.map((c) => h('button', { type: 'button', 'aria-label': c, 'data-c': c, style: `--c:${c}`, onclick: () => { libre.value = c; marquer(c); change(c); fin?.(); } })));
+  const marquer = (v) => { for (const b of rang.querySelectorAll('button')) b.classList.toggle('choisie', b.dataset.c === v); }; marquer(valeur);
+  return h('div.couleur', {}, h('span', {}, nom), rang);
+}
+const ouverts = new Set();
+/** Bloc repliable qui se souvient de son état. */
+export function bloc(titre, contenu, { cle = titre, ouvert = false, actif = false } = {}) {
+  const d = h('details.bloc', { open: ouvert || ouverts.has(cle), ontoggle: () => (d.open ? ouverts.add(cle) : ouverts.delete(cle)) }, h(`summary${actif ? '.actif' : ''}`, {}, titre), h('div', {}, contenu)); return d;
+}
+/** Boutons ronds à bascule : [[actif, icone, nom, fait]]. */
+export const bascules = (l) => h('div.bascules', { role: 'group' }, l.map(([actif, ic, nom, fait]) => h('button', { type: 'button', 'aria-pressed': String(!!actif), 'aria-label': nom, title: nom, onclick: fait }, typeof ic === 'string' && ICONES[ic] ? icone(ic) : h('span', {}, ic))));
 
 let minuteur;
 export function message(texte, { erreur = false, action } = {}) {

@@ -1,0 +1,104 @@
+// Vignettes des grilles de choix : filtres, effets, transitions, textes et animations montrés pour de vrai.
+import * as P from './projet.js';
+import { h, icone } from './ui.js';
+import { Moteur } from './moteur.js';
+import { TEXTE_BASE, dessinerTexte, etatTexte } from './texte.js';
+import { chargerPolice } from './polices.js';
+
+/** Appelle fn une seule fois, quand l'élément approche de l'écran. */
+const attentes = new WeakMap(), oeil = new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting) { oeil.unobserve(e.target); attentes.get(e.target)?.(); attentes.delete(e.target); } }, { rootMargin: '250px' });
+export function quandVu(el, fn) { attentes.set(el, fn); oeil.observe(el); return el; }
+// Une vignette à la fois entre deux images, pour que le panneau reste fluide
+const file = []; let tourne = false;
+function tour() { const fin = performance.now() + 9; while (file.length && performance.now() < fin) file.shift()(); if (file.length) requestAnimationFrame(tour); else tourne = false; }
+const plusTard = (fn) => { file.push(fn); if (!tourne) { tourne = true; requestAnimationFrame(tour); } };
+
+// Une photo choisie pour chaque filtre et chaque effet : on voit ce que ça donne, même sur une image noire.
+const PHOTO_FILTRE = { soleil: 'voilier', miel: 'ferme', cinema: 'epave', nuit: 'ile', argentique: 'phare', annees90: 'casquettes', pastel: 'fenetre', vif: 'perroquets', net: 'cote', noirblanc: 'statue', noir: 'avion', sepia: 'maisons', foret: 'riviere', rose: 'regates', cyber: 'motos', desert: 'plage', glace: 'voiles', plat: 'pierre', peche: 'casquettes', porcelaine: 'fenetre', matin: 'phare', cafe: 'pierre', gourmand: 'perroquets', blockbuster: 'motos', thriller: 'statue', matrice: 'fenetre', western: 'plage', drame: 'epave', scifi: 'avion', romance: 'regates', dore: 'ferme', portrait: 'casquettes', verte: 'maisons', tungstene: 'ile', jetable: 'casquettes', instantane: 'voilier', lagon: 'plage', automne: 'riviere', printemps: 'fenetre', orage: 'cote', crepuscule: 'voiles', neonville: 'motos', lampadaire: 'maisons', club: 'casquettes', argent: 'phare', encre: 'cote', charbon: 'epave', selenium: 'riviere', decolore: 'pierre', acide: 'perroquets', lavande: 'regates', menthe: 'plage', rouille: 'ferme' };
+const PHOTO_EFFET = { secousse: 'motos', pulse: 'motos', glitch: 'casquettes', rvb: 'cote', vhs: 'casquettes', miroir: 'phare', kaleido: 'fenetre', onde: 'ile', oeil: 'pierre', flash: 'avion', strobe: 'avion', vieux: 'maisons', neon: 'motos', bd: 'casquettes', lueur: 'cote', radial: 'motos', fuite: 'ferme', neige: 'maisons', etincelles: 'ile', cinema: 'epave', negatif: 'voilier', pluie: 'ile', super8: 'casquettes', camescope: 'casquettes', nocturne: 'ile', thermique: 'statue', croquis: 'statue', gravure: 'phare', journal: 'casquettes', popart: 'casquettes', duo: 'statue', pochoir: 'statue', miroirv: 'voilier', brume: 'riviere', petales: 'fenetre', feu: 'motos', projecteur: 'statue', rayons: 'riviere', halation: 'cote', miniature: 'maisons', rouge: 'fenetre' };
+const photos = new Map(), rendus = new Map();
+export const photo = (nom) => { if (!photos.has(nom)) photos.set(nom, (async () => { const i = new Image(); i.src = new URL(`../exemples/${nom}.webp`, import.meta.url).href; await i.decode(); const c = h('canvas', { width: 240, height: 240 }); c.getContext('2d').drawImage(i, 0, 0, 240, 240); return c; })().catch((e) => { photos.delete(nom); throw e; })); return photos.get(nom); };
+/** Vignette d'un filtre, d'un effet ou d'une transition. Calculée une fois, quand elle devient visible, puis gardée. */
+function illustration(cle, nom, clip, transition, vers, bouge) {
+  let c = rendus.get(cle); if (c) return c;
+  c = h('canvas', { width: 180, height: 180 }); rendus.set(cle, c);
+  return quandVu(c, () => Promise.all([photo(nom), vers && photo(vers)]).then(([a, b]) => plusTard(() => { try { c.getContext('2d').drawImage(exemple(a, clip, transition, b, bouge ? meilleurInstant(a, clip) : undefined), 0, 0, 180, 180); } catch (e) { console.warn('Illustration', cle, e); } })).catch((e) => { rendus.delete(cle); console.warn('Illustration', nom, e); }));
+}
+export const vignetteFiltre = (v) => v && illustration(`f-${v}`, PHOTO_FILTRE[v] ?? 'cote', { filtre: { nom: v, force: 1 } });
+export const vignetteEffet = (v) => v && illustration(`e-${v}`, PHOTO_EFFET[v] ?? 'perroquets', { effets: [{ nom: v, force: 0.8 }] }, undefined, undefined, QUI_BOUGENT.has(v));
+// Ces effets vont et viennent : leur vignette montre l'instant où on les voit le mieux
+const QUI_BOUGENT = new Set(['secousse', 'pulse', 'epaule', 'zoomlent', 'bascule', 'rebondit', 'flash', 'strobe', 'fuite', 'glitch', 'double']);
+function meilleurInstant(image, clip) {
+  const p = h('canvas', { width: 32, height: 32 }), x = p.getContext('2d', { willReadFrequently: true }), lire = (s) => { x.drawImage(s, 0, 0, 32, 32); return x.getImageData(0, 0, 32, 32).data; }, base = lire(image); let mieux = 0.3, max = 0;
+  for (const t of [0.02, 0.09, 0.17, 0.26, 0.4, 0.55, 0.75, 0.95]) { const d = lire(exemple(image, clip, null, null, t)); let s = 0; for (let i = 0; i < d.length; i += 4) s += Math.abs(d[i] - base[i]) + Math.abs(d[i + 1] - base[i + 1]); if (s > max) { max = s; mieux = t; } }
+  return mieux;
+}
+export const vignetteTransition = (v) => v && illustration(`t-${v}`, 'perroquets', {}, v, 'cote');
+let mini, miniToile;
+/** Rend une petite image avec un traitement donné, pour voir l'effet avant de choisir. */
+export function exemple(image, clip, transition, vers = image, t = transition ? 0.96 : 0.3) {
+  if (!mini || mini.gl.isContextLost()) { miniToile = document.createElement('canvas'); mini = new Moteur(miniToile); }
+  mini.taille(image.width, image.height); mini.source = mini.envoyer(mini.source, image); mini.source2 = mini.envoyer(mini.source2, vers ?? image);
+  const img = { tex: mini.source, l: image.width, h: image.height }, img2 = { ...img, tex: mini.source2 }, p = P.nouveauProjet();
+  p.principale = [P.nouveauClip('image', { a: 1, ...clip })];
+  if (transition) { p.principale[0].transition = { nom: transition, duree: 0.8 }; p.principale.push(P.nouveauClip('image', { a: 1 })); }
+  P.enchainer(p); mini.rendre(p, t, (c) => (c === p.principale[1] ? img2 : img));
+  return miniToile;
+}
+
+// ---------- Textes ----------
+/** Petite image d'un ou plusieurs textes, avec leurs polices. calques : [texte, style, x, y, taille]. Un seul texte est agrandi pour remplir. */
+export function vignetteTexte(calques, { l = 200, h: H = 120, remplir = false } = {}) {
+  const c = h('canvas', { width: l, height: H });
+  return quandVu(c, async () => {
+    await Promise.all(calques.map(([, s]) => chargerPolice(s.police ?? TEXTE_BASE.police)));
+    plusTard(() => {
+      const x = c.getContext('2d'), u = H * 1.4, l0 = calques.map(([texte, s, px = 0, py = 0, taille = 0.11]) => ({ t: dessinerTexte({ ...TEXTE_BASE, taille: remplir ? 0.5 : taille, ...s, texte }, remplir ? H : u, remplir ? 4000 : u * 1.78, remplir ? H : u), x: remplir ? 0 : px * u * 1.78, y: remplir ? 0 : py * u }));
+      // Tout le groupe de textes remplit la vignette, en gardant ses proportions
+      const bord = (f, k, i, s) => f(...l0.map((q) => q[k] + (s * (q.t.visible ?? q.t.utile)[i]) / 2)), g = bord(Math.min, 'x', 0, -1), d = bord(Math.max, 'x', 0, 1), h0 = bord(Math.min, 'y', 1, -1), b = bord(Math.max, 'y', 1, 1), k = Math.min((l * 0.88) / (d - g), (H * 0.82) / (b - h0), 1.6);
+      for (const { t, x: tx, y: ty } of l0) { x.drawImage(t, l / 2 + (tx - (g + d) / 2) * k - (t.width * k) / 2, H / 2 + (ty - (h0 + b) / 2) * k - (t.height * k) / 2, t.width * k, t.height * k); t.width = 1; }
+    });
+  });
+}
+
+// ---------- Vignettes animées ----------
+const vivantes = new Set(); let horloge = 0;
+function battre() {
+  horloge = 0; if (!vivantes.size) return; const t = performance.now() / 1000;
+  for (const v of vivantes) { if (!v.c.isConnected) { if (v.vu) vivantes.delete(v); continue; } v.vu = true; if (v.visible && !document.hidden) dessinerVivante(v, t); }
+  horloge = setTimeout(() => requestAnimationFrame(battre), 55);
+}
+const oeil2 = new IntersectionObserver((l) => { for (const e of l) if (e.target.vivante) e.target.vivante.visible = e.isIntersecting; }, { rootMargin: '40px' });
+function dessinerVivante(v, t) {
+  const { c, clip } = v, x = c.getContext('2d'), l = c.width, H = c.height, d = P.dureeClip(clip), local = (t - v.t0) % d, e = P.apparence(clip, local); let im = v.image;
+  if (clip.genre === 'texte') im = v.tmp = dessinerTexte(clip, H, l * 3, H, etatTexte(clip, local), v.tmp);
+  x.clearRect(0, 0, l, H); if (!im || e.opacite <= 0) return; const q = clip.genre === 'texte' ? 1 : (H * 0.62) / im.height, w = im.width * q, hh = im.height * q;
+  x.save(); x.translate(l * (0.5 + e.x * 0.8), H * (0.5 + e.y * 0.8)); x.rotate((e.rot * Math.PI) / 180); x.globalAlpha = Math.min(1, e.opacite) * (1 - 0.6 * Math.min(1, e.flou)); x.scale(e.echelle * e.ex, e.echelle * e.ey);
+  if (e.volet[0] < 1 || e.volet[1] < 1) { x.beginPath(); x.rect(-w / 2, -hh / 2, w * e.volet[0], hh * e.volet[1]); x.clip(); }
+  x.drawImage(im, -w / 2, -hh / 2, w, hh); x.restore();
+}
+/** Vignette qui joue une animation en boucle. k : 'animE', 'animS' ou 'animB'. */
+export function vignetteAnimation(k, nom, modele) {
+  if (!nom) return null; const texte = modele.genre === 'texte', c = h('canvas', { width: 150, height: 96 }), duree = k === 'animB' ? 1.2 : 0.8, { animE, animS, animB, cles, forme, ...style } = modele;
+  const clip = P.nouveauClip(texte ? 'texte' : 'image', { ...(texte ? { ...style, id: undefined, texte: 'Texte', taille: Math.min(0.36, 0.36), mots: undefined, espacement: 0, courbure: 0, bulle: null, boite: null } : {}), de: 0, a: k === 'animB' ? 4.8 : 1.7, vitesse: 1, courbe: null, x: 0, y: 0, echelle: 1, rot: 0, opacite: 1, [k]: { nom, duree } });
+  const v = { c, clip, t0: performance.now() / 1000, visible: false }; c.vivante = v; if (!texte) photo('casquettes').then((i) => { v.image = i; }); else chargerPolice(clip.police);
+  vivantes.add(v); oeil2.observe(c); horloge ||= setTimeout(() => requestAnimationFrame(battre), 30); return c;
+}
+
+// ---------- Grilles ----------
+export function grille(options, choisi, change, dessin, classe = '') {
+  const d = h(`div.grille${classe ? `.${classe}` : ''}`);
+  for (const [v, nom] of options) d.append(h('button', { type: 'button', 'aria-pressed': String(v === choisi), onclick: (e) => { for (const b of d.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); change(v); } }, dessin?.(v) || h('span.rien', {}, icone('fermer')), h('span', {}, nom)));
+  return d;
+}
+const derniere = new Map();
+/** Grille rangée par familles : une rangée de familles, puis les choix. liste : [id, nom, famille]. */
+export function parFamille(cle, liste, choisi, change, dessin, { aucun, classe } = {}) {
+  const noms = [...new Set(liste.map((x) => x[2]))], z = h('div'), montrer = (f) => { derniere.set(cle, f); z.replaceChildren(grille([...(aucun ? [[null, aucun]] : []), ...(f === 'Tout' ? liste : liste.filter((x) => x[2] === f))], choisi, (v) => { choisi = v; change(v); }, dessin, classe)); };
+  const f0 = derniere.get(cle) ?? 'Tout'; montrer(noms.includes(f0) ? f0 : 'Tout'); return h('div.par-famille', {}, familles(['Tout', ...noms], derniere.get(cle), montrer), z);
+}
+/** Rangée de familles qui défile. */
+export function familles(noms, choisie, change) {
+  const d = h('div.familles', { role: 'tablist' }); for (const n of noms) d.append(h('button', { type: 'button', role: 'tab', 'aria-selected': String(n === choisie), onclick: (e) => { for (const b of d.children) b.setAttribute('aria-selected', String(b === e.currentTarget)); change(n); } }, n));
+  requestAnimationFrame(() => { const b = d.querySelector('[aria-selected=true]'); if (b) d.scrollLeft = b.offsetLeft - 40; }); return d;
+}

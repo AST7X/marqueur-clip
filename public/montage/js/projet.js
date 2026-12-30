@@ -9,7 +9,7 @@ const lisse = (x) => x * x * (3 - 2 * x);
 
 export const REGLAGES_NEUTRES = {
   exposition: 0, contraste: 0, saturation: 0, temperature: 0, teinte: 0,
-  lumieres: 0, ombres: 0, nettete: 0, delave: 0, vignette: 0, grain: 0, flou: 0, peau: 0,
+  lumieres: 0, ombres: 0, nettete: 0, delave: 0, vignette: 0, grain: 0, flou: 0, peau: 0, bruit: 0,
 };
 
 export const nouveauProjet = (nom = 'Mon montage') => ({
@@ -23,7 +23,7 @@ export const nouveauClip = (genre, plus = {}) => ({
   x: 0, y: 0, echelle: 1, rot: 0, opacite: 1, miroirH: false, miroirV: false,
   recadrage: { g: 0, d: 0, h: 0, b: 0 }, melange: 'normal', masque: null,
   reglages: { ...REGLAGES_NEUTRES }, filtre: null, effets: [], fondVert: null, detourage: false,
-  animE: null, animS: null, animB: null, cles: [], transition: null, ...plus,
+  animE: null, animS: null, animB: null, cles: [], transition: null, flouMouv: null, etalon: null, stab: 0, ...plus,
 });
 
 // ---------- Vitesse ----------
@@ -137,10 +137,15 @@ export function diviser(p, id, t) {
   droite.debut = c.debut + local;
   if (c.cles.length) {
     const au = etatA(c, local);
-    const cle = (temps) => ({ t: temps, x: au.x, y: au.y, echelle: au.echelle, rot: au.rot, opacite: au.opacite });
+    const cle = (temps) => ({ t: temps, e: c.cles.findLast((q) => q.t <= local)?.e, x: au.x, y: au.y, echelle: au.echelle, rot: au.rot, opacite: au.opacite });
     droite.cles = [cle(0), ...c.cles.filter((q) => q.t > local).map((q) => ({ ...q, t: q.t - local }))];
     c.cles = [...c.cles.filter((q) => q.t < local), cle(local)];
   }
+  if (c.volumes?.length) {
+    const v = volumeA({ ...c, volume: 1 }, local);
+    droite.volumes = [{ t: 0, v }, ...c.volumes.filter((q) => q.t > local).map((q) => ({ t: q.t - local, v: q.v }))]; c.volumes = [...c.volumes.filter((q) => q.t < local), { t: local, v }];
+  }
+  if (c.masque?.cles) { droite.masque.cles = droite.masque.cles.map((k) => ({ ...k, t: k.t - local })).filter((k, i, l) => k.t >= 0 || l[i + 1]?.t > 0); c.masque.cles = c.masque.cles.filter((k, i, l) => k.t <= local || l[i - 1]?.t < local); }
   if (c.mots) {
     droite.mots = c.mots.filter((m) => m.t0 >= local).map((m) => ({ ...m, t0: m.t0 - local, t1: m.t1 - local }));
     c.mots = c.mots.filter((m) => m.t0 < local);
@@ -157,6 +162,27 @@ export function diviser(p, id, t) {
 
 // ---------- Images clés et animations ----------
 export const PROPS_CLES = ['x', 'y', 'echelle', 'rot', 'opacite'];
+/** Allures du mouvement entre deux images clés : nom affiché. */
+export const ALLURES = { doux: 'Douce', lineaire: 'Constante', entree: 'Démarre lentement', sortie: 'Freine', vive: 'Très vive', depasse: 'Dépasse', rebond: 'Rebondit', elastique: 'Élastique', saut: 'D’un coup' };
+export function allure(nom, u) {
+  switch (nom) {
+    case 'lineaire': return u;
+    case 'entree': return u ** 3;
+    case 'sortie': return 1 - (1 - u) ** 3;
+    case 'vive': return u < 0.5 ? 16 * u ** 5 : 1 - (2 - 2 * u) ** 5 / 2;
+    case 'depasse': return 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2;
+    case 'rebond': { const n = 7.5625; if (u < 1 / 2.75) return n * u * u; if (u < 2 / 2.75) return n * (u -= 1.5 / 2.75) * u + 0.75; if (u < 2.5 / 2.75) return n * (u -= 2.25 / 2.75) * u + 0.9375; return n * (u -= 2.625 / 2.75) * u + 0.984375; }
+    case 'elastique': return u <= 0 ? 0 : u >= 1 ? 1 : 1 + 2 ** (-10 * u) * Math.sin((u * 10 - 0.75) * ((2 * Math.PI) / 3));
+    case 'saut': return u >= 1 ? 1 : 0;
+    default: return lisse(u);
+  }
+}
+/** Volume d'un clip à t secondes de son début (points de volume compris, sans les fondus). */
+export function volumeA(c, t) {
+  const l = c.volumes; if (!l?.length) return c.volume;
+  let i = l.findIndex((q) => q.t > t); if (i === 0) return c.volume * l[0].v; if (i < 0) return c.volume * l.at(-1).v;
+  const a = l[i - 1], b = l[i]; return c.volume * (a.v + (b.v - a.v) * ((t - a.t) / (b.t - a.t || 1)));
+}
 export function etatA(c, t) {
   const e = { x: c.x, y: c.y, echelle: c.echelle, rot: c.rot, opacite: c.opacite };
   const k = c.cles;
@@ -164,14 +190,25 @@ export function etatA(c, t) {
   let i = k.findIndex((q) => q.t > t);
   if (i === 0) i = 1;
   if (i < 0 || k.length === 1) { for (const n of PROPS_CLES) e[n] = k.at(-1)[n]; if (i < 0) return e; }
-  const a = k[i - 1], b = k[i] ?? a, u = lisse(borner((t - a.t) / (b.t - a.t || 1), 0, 1));
+  const a = k[i - 1], b = k[i] ?? a, u = allure(a.e, borner((t - a.t) / (b.t - a.t || 1), 0, 1));
   for (const n of PROPS_CLES) e[n] = a[n] + (b[n] - a[n]) * u;
   return e;
+}
+/** Masque à t secondes : fixe, ou en mouvement quand il suit un objet. */
+export function masqueA(m, t) {
+  const k = m?.cles; if (!k?.length) return m;
+  let i = k.findIndex((q) => q.t > t); if (i === 0) i = 1; if (i < 0) i = k.length - 1;
+  const a = k[i - 1] ?? k[0], b = k[i], u = borner((t - a.t) / (b.t - a.t || 1), 0, 1), v = (n) => a[n] + (b[n] - a[n]) * u;
+  return { ...m, x: m.x + v('x'), y: m.y + v('y'), l: m.l * v('echelle'), h: m.h * v('echelle') };
 }
 export const TOLERANCE_CLE = 0.05;
 /** Change une propriété ; si le clip a des images clés, l'enregistre à l'instant t. */
 export function regler(c, valeurs, t) {
   if (!c.cles.length) return Object.assign(c, valeurs);
+  if (c.suivi) { // mouvement suivi : on décale tout le trajet au lieu de casser un seul point
+    const e = etatA(c, t); for (const [n, v] of Object.entries(valeurs)) for (const k of c.cles) k[n] = n === 'echelle' ? (k[n] * v) / (e[n] || 1) : k[n] + v - e[n];
+    return c;
+  }
   let k = c.cles.find((q) => Math.abs(q.t - t) < TOLERANCE_CLE);
   if (!k) { k = { t, ...etatA(c, t) }; c.cles.push(k); c.cles.sort((a, b) => a.t - b.t); }
   Object.assign(k, valeurs);
@@ -189,48 +226,83 @@ export function basculerCle(c, t) {
   return true;
 }
 
+// Animations du clip entier. Celles de ANIMATIONS_LETTRES bougent chaque lettre, mot ou ligne (voir texte.js).
 export const ANIMATIONS = {
-  fondu: 'Fondu', haut: 'Monte', bas: 'Descend', gauche: 'Vers la gauche', droite: 'Vers la droite',
-  zoom: 'Zoom', dezoom: 'Dézoom', rebond: 'Rebond', tourne: 'Tourne', chute: 'Chute', secousse: 'Secousse',
+  fondu: 'Fondu', haut: 'Monte', bas: 'Descend', gauche: 'Vers la gauche', droite: 'Vers la droite', zoom: 'Zoom', dezoom: 'Dézoom', flou: 'Flou',
+  rebond: 'Rebond', elastique: 'Élastique', tourne: 'Tourne', spirale: 'Spirale', chute: 'Chute', pendule: 'Pendule', secousse: 'Secousse', volet: 'Volet', voletH: 'Volet vertical',
+  retourne: 'Retournement', retourneV: 'Bascule', etire: 'Étirement', ecrase: 'Écrasement', fouette: 'Fouetté', zoomflou: 'Zoom flou', clignote: 'Clignotement', carte: 'Lancé de carte',
 };
-export const ANIMATIONS_TEXTE = { machine: 'Machine à écrire', ...ANIMATIONS };
-export const BOUCLES = { battement: 'Battement', balance: 'Balancement', flotte: 'Flottement', clignote: 'Clignote', tourne: 'Rotation', vibre: 'Vibration' };
+export const ANIMATIONS_LETTRES = {
+  machine: 'Machine à écrire', motparmot: 'Mot par mot', lignes: 'Ligne par ligne', leve: 'Lettres montantes', tombe: 'Lettres qui tombent', bond: 'Lettres élastiques', glisse: 'Glissade', tournel: 'Lettres tournantes',
+  eclate: 'Rassemblement', etirel: 'Lettres étirées', pivote: 'Pivot 3D', code: 'Décodage', impact: 'Impact par mot', neon: 'Allumage néon', ecarte: 'Resserrement', vaguel: 'Vague', hasard: 'Au hasard',
+};
+export const ANIMATIONS_TEXTE = { ...ANIMATIONS_LETTRES, ...ANIMATIONS };
+export const BOUCLES = { battement: 'Battement', balance: 'Balancement', flotte: 'Flottement', clignote: 'Clignote', tourne: 'Rotation', vibre: 'Vibration', respire: 'Respiration', derive: 'Dérive', coeur: 'Cœur qui bat', swing: 'Swing', toupie: 'Toupie 3D', zoomlent: 'Zoom lent' };
+export const BOUCLES_LETTRES = { ondule: 'Ondulation', saute: 'Saut des lettres', arcenciel: 'Arc-en-ciel', tremble: 'Tremblement', dandine: 'Dandinement', scintille: 'Scintillement', surligneur: 'Surligneur', karaoke: 'Karaoké' };
 
+const elastique = (u) => (u >= 1 ? 1 : 1 - Math.cos(u * 14) * Math.exp(-u * 6));
 // u va de 0 (absent) à 1 (en place)
 function poser(nom, u, r) {
-  const e = 1 - (1 - u) ** 3, m = 1 - e;
+  const e = 1 - (1 - u) ** 3, m = 1 - e, vite = Math.min(1, u * 2);
   switch (nom) {
     case 'fondu': r.opacite *= u; break;
-    case 'haut': r.y += m * 0.35; r.opacite *= Math.min(1, u * 2); break;
-    case 'bas': r.y -= m * 0.35; r.opacite *= Math.min(1, u * 2); break;
+    case 'haut': r.y += m * 0.35; r.opacite *= vite; break;
+    case 'bas': r.y -= m * 0.35; r.opacite *= vite; break;
     case 'gauche': r.x += m; break;
     case 'droite': r.x -= m; break;
-    case 'zoom': r.echelle *= 0.3 + 0.7 * e; r.opacite *= Math.min(1, u * 2); break;
-    case 'dezoom': r.echelle *= 1 + m; r.opacite *= Math.min(1, u * 2); break;
-    case 'rebond': r.echelle *= u >= 1 ? 1 : Math.max(0, 1 - Math.cos(u * 14) * Math.exp(-u * 6)); break;
-    case 'tourne': r.rot -= m * 180; r.echelle *= 0.2 + 0.8 * e; r.opacite *= Math.min(1, u * 2); break;
+    case 'zoom': r.echelle *= 0.3 + 0.7 * e; r.opacite *= vite; break;
+    case 'dezoom': r.echelle *= 1 + m; r.opacite *= vite; break;
+    case 'flou': r.flou += m; r.opacite *= vite; break;
+    case 'rebond': r.echelle *= u >= 1 ? 1 : Math.max(0, elastique(u)); break;
+    case 'elastique': r.x += (1 - elastique(u)) * 0.6; r.opacite *= Math.min(1, u * 6); break;
+    case 'tourne': r.rot -= m * 180; r.echelle *= 0.2 + 0.8 * e; r.opacite *= vite; break;
+    case 'spirale': r.rot += m * 540; r.echelle *= e; r.x += Math.cos(m * 8) * m * 0.3; r.y += Math.sin(m * 8) * m * 0.2; r.opacite *= vite; break;
     case 'chute': r.y -= (1 - Math.min(1, u * 1.4) ** 2) * 0.8; r.rot += Math.sin(u * 12) * (1 - u) * 6; break;
+    case 'pendule': r.rot += Math.cos(u * 11) * (1 - u) ** 1.5 * 40; r.y -= (1 - Math.min(1, u * 3)) * 0.5; r.opacite *= Math.min(1, u * 4); break;
     case 'secousse': r.x += Math.sin(u * 40) * (1 - u) * 0.05; r.opacite *= Math.min(1, u * 5); break;
-    case 'machine': r.lettres = Math.min(r.lettres, u); break;
+    case 'volet': r.volet[0] = Math.min(r.volet[0], e); break;
+    case 'voletH': r.volet[1] = Math.min(r.volet[1], e); break;
+    case 'retourne': r.ex *= Math.max(0.001, Math.sin((e * Math.PI) / 2)); r.opacite *= Math.min(1, u * 4); break;
+    case 'retourneV': r.ey *= Math.max(0.001, Math.sin((e * Math.PI) / 2)); r.opacite *= Math.min(1, u * 4); break;
+    case 'etire': r.ex *= 1 + m * 2.5; r.ey *= 1 - m * 0.9; r.opacite *= vite; break;
+    case 'ecrase': { const k = u >= 1 ? 1 : elastique(u); r.ey *= Math.max(0.02, k); r.ex *= Math.max(0.3, 2 - k); r.opacite *= Math.min(1, u * 6); break; }
+    case 'fouette': r.x += m * 1.6; r.flou += m * 0.5; break;
+    case 'zoomflou': r.echelle *= 1 + m * 2.2; r.flou += m; r.opacite *= vite; break;
+    case 'clignote': r.opacite *= u >= 1 || Math.floor(u * 8) % 2 ? 1 : 0.05; break;
+    case 'carte': r.x -= m * 1.2; r.y += m * 0.5; r.rot -= m * 120; break;
   }
 }
 /** Position finale d'un clip visuel à `t` secondes de son début, animations comprises. */
 export function apparence(c, t) {
-  const d = dureeClip(c), r = { ...etatA(c, t), lettres: 1 };
+  const d = dureeClip(c), r = { ...etatA(c, t), flou: 0, ex: 1, ey: 1, volet: [1, 1] };
   if (c.animE && t < c.animE.duree) poser(c.animE.nom, borner(t / c.animE.duree, 0, 1), r);
   if (c.animS && t > d - c.animS.duree) poser(c.animS.nom, borner((d - t) / c.animS.duree, 0, 1), r);
   if (c.animB) {
-    const w = (t * 2 * Math.PI) / c.animB.duree;
+    const T = c.animB.duree, w = (t * 2 * Math.PI) / T;
     switch (c.animB.nom) {
       case 'battement': r.echelle *= 1 + 0.08 * Math.max(0, Math.sin(w)); break;
       case 'balance': r.rot += Math.sin(w) * 8; break;
       case 'flotte': r.y += Math.sin(w) * 0.02; break;
       case 'clignote': r.opacite *= Math.sin(w) > -0.3 ? 1 : 0.1; break;
-      case 'tourne': r.rot += (t / c.animB.duree) * 360; break;
+      case 'tourne': r.rot += (t / T) * 360; break;
       case 'vibre': r.x += Math.sin(t * 71) * 0.006; r.y += Math.cos(t * 83) * 0.006; break;
+      case 'respire': r.echelle *= 1 + 0.05 * Math.sin(w); break;
+      case 'derive': r.x += Math.sin(w) * 0.025; r.y += Math.sin(w * 0.73 + 1) * 0.018; r.rot += Math.sin(w * 0.61) * 1.5; break;
+      case 'coeur': { const f = (t / T) % 1; r.echelle *= 1 + 0.13 * Math.exp(-(((f - 0.12) / 0.06) ** 2)) + 0.09 * Math.exp(-(((f - 0.34) / 0.07) ** 2)); break; }
+      case 'swing': r.rot += Math.sin(w) * 14; r.x += Math.sin(w) * 0.03; break;
+      case 'toupie': r.ex *= Math.cos(w) || 0.001; break;
+      case 'zoomlent': r.echelle *= 1 + 0.04 * (t / T); break;
     }
   }
   return r;
+}
+/** État des animations de lettres d'un texte à t, ou null s'il est immobile. */
+export function etatLettres(c, t) {
+  const d = dureeClip(c), l = (k) => c[k] && c[k].nom in ANIMATIONS_LETTRES, r = {};
+  if (l('animE') && t < c.animE.duree) r.e = [c.animE.nom, borner(t / c.animE.duree, 0, 1)];
+  if (l('animS') && t > d - c.animS.duree) r.s = [c.animS.nom, borner((d - t) / c.animS.duree, 0, 1)];
+  if (c.animB?.nom in BOUCLES_LETTRES) r.b = [c.animB.nom, t / c.animB.duree, borner(t / d, 0, 1)];
+  return r.e || r.s || r.b ? r : null;
 }
 
 // ---------- Format de sortie ----------
@@ -274,5 +346,14 @@ export function grouperMots(mots, maxMots = 4, maxDuree = 2.2) {
 export function versSrt(clips) {
   const h = (t) => { const ms = Math.round(t * 1000), p = (v, n = 2) => String(Math.floor(v)).padStart(n, '0'); return `${p(ms / 3600000)}:${p((ms / 60000) % 60)}:${p((ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
   return [...clips].sort((a, b) => a.debut - b.debut).map((c, i) => `${i + 1}\n${h(c.debut)} --> ${h(finClip(c))}\n${c.texte}\n`).join('\n');
+}
+/** Lit un fichier .srt ou .vtt : [{ t0, t1, texte }]. */
+export function lireSrt(texte) {
+  const h = (s) => { const p = s.trim().replace(',', '.').split(':').map(Number); return p.reduce((a, v) => a * 60 + v, 0); };
+  return texte.replace(/\r/g, '').split(/\n\s*\n/).map((bloc) => {
+    const l = bloc.split('\n'), i = l.findIndex((x) => x.includes('-->')); if (i < 0) return null;
+    const [a, b] = l[i].split('-->'), t0 = h(a), t1 = h(b.trim().split(/\s/)[0]), t = l.slice(i + 1).join('\n').replace(/<[^>]+>|\{[^}]+\}/g, '').trim();
+    return t && t1 > t0 ? { t0, t1, texte: t } : null;
+  }).filter(Boolean);
 }
 export const duree = (t) => { const s = Math.max(0, t), m = Math.floor(s / 60); return `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };

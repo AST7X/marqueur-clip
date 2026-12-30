@@ -67,3 +67,27 @@ test('sous-titres groupés et SRT', () => {
   assert.equal(g[0].mots.length, 3); assert.ok(g.every((x, i) => !g[i + 1] || x.t1 <= g[i + 1].t0 + 1e-9));
   assert.match(P.versSrt([P.nouveauClip('texte', { debut: 61.5, a: 1, texte: 'Yo' })]), /00:01:01,500 --> 00:01:02,500\nYo/);
 });
+test('volume : points, fondus entre eux et coupe du clip', () => {
+  const p = projet(video(0, 4, { volume: 0.5, volumes: [{ t: 1, v: 1 }, { t: 3, v: 0 }] })), c = p.principale[0];
+  assert.equal(P.volumeA(c, 0), 0.5); assert.equal(P.volumeA(c, 2), 0.25); assert.equal(P.volumeA(c, 4), 0);
+  const d = P.diviser(p, c.id, 2); proche(P.volumeA(d, 0), 0.25, 0.01); proche(P.volumeA(d, 1), 0, 0.01); proche(P.volumeA(c, 1.99), 0.25, 0.01);
+});
+test('masque suivi : décalage relatif, gardé après une coupe', () => {
+  const masque = { forme: 'cercle', x: 0.1, y: 0, l: 0.2, h: 0.2, cles: [{ t: 0, x: 0, y: 0, echelle: 1 }, { t: 2, x: 0.4, y: 0.2, echelle: 2 }] }, p = projet(video(0, 2, { masque })), c = p.principale[0], m = P.masqueA(c.masque, 1);
+  proche(m.x, 0.3); proche(m.y, 0.1); proche(m.l, 0.3); assert.equal(P.masqueA({ ...masque, cles: undefined }, 1).x, 0.1);
+  const d = P.diviser(p, c.id, 1); proche(P.masqueA(d.masque, 0).x, 0.3, 0.03); proche(P.masqueA(d.masque, 1).x, 0.5, 0.03);
+});
+test('déplacer un clip suivi décale tout son trajet', () => {
+  const c = video(0, 2, { suivi: true, cles: [0, 1, 2].map((t) => ({ t, x: t / 10, y: 0, echelle: 1, rot: 0, opacite: 1, e: 'lineaire' })) });
+  P.regler(c, { x: 0.3 }, 1); proche(P.etatA(c, 0).x, 0.2); proche(P.etatA(c, 2).x, 0.4); assert.equal(c.cles.length, 3);
+});
+test('allures entre deux images clés', () => {
+  const a = (e) => P.etatA(video(0, 2, { cles: [{ t: 0, x: 0, y: 0, echelle: 1, rot: 0, opacite: 1, e }, { t: 1, x: 1, y: 0, echelle: 1, rot: 0, opacite: 1 }] }), 0.5).x;
+  proche(a('lineaire'), 0.5, 1e-6); proche(a('doux'), 0.5, 1e-6); assert.ok(a('entree') < 0.4); assert.ok(a('sortie') > 0.6);
+  for (const e of Object.keys(P.ALLURES)) assert.ok(Number.isFinite(a(e)), e);
+});
+test('sous-titres : lecture des fichiers SRT et VTT', () => {
+  const l = P.lireSrt('\uFEFF1\r\n00:00:01,500 --> 00:00:02,750\r\n<i>Bonjour</i>\r\nà tous\r\n\r\n2\r\n00:01:00,000 --> 00:01:01,000\r\nFin\r\n');
+  assert.equal(l.length, 2); assert.deepEqual([l[0].t0, l[0].t1, l[0].texte.replace(/\s+/g, ' ')], [1.5, 2.75, 'Bonjour à tous']); assert.equal(l[1].t0, 60);
+  assert.equal(P.lireSrt('WEBVTT\n\n00:01.000 --> 00:02.000 align:start\nYo\n')[0].t0, 1); assert.deepEqual(P.lireSrt('rien du tout'), []);
+});

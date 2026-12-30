@@ -1,9 +1,10 @@
 // Hors ligne : l'appli est prise sur le réseau quand il répond, sinon dans le cache.
 // Les grosses bibliothèques (vendor/), les polices et les images d'exemple ne changent pas : cache d'abord. Change CACHE si tu en remplaces une.
-const CACHE = 'braise-v3';
-const BASE = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg', 'vendor/mediabunny.js', 'vendor/aac.js', 'polices/mona-sans.woff2', 'polices/gabarito.woff2',
-  ...['app', 'projet', 'moteur', 'shaders', 'texte', 'lecture', 'frise', 'panneaux', 'medias', 'son', 'export', 'detourage', 'soustitres', 'ui', 'icones', 'plaque', 'ecriture'].map((n) => `js/${n}.js`),
-  ...['anton', 'bangers', 'bebas-neue', 'pacifico', 'permanent-marker', 'press-start-2p', 'poppins', 'playfair'].map((n) => `polices/${n}.woff2`),
+const CACHE = 'braise-v4';
+const BASE = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg', 'vendor/mediabunny.js', 'vendor/aac.js',
+  ...['app', 'analyse', 'detourage', 'ecriture', 'etalonnage', 'export', 'frise', 'icones', 'lecture', 'medias', 'moteur', 'panneau-couleur', 'panneau-image', 'panneau-son', 'panneau-texte', 'panneaux', 'plaque', 'polices', 'preparation', 'projet', 'shaders', 'son', 'soustitres', 'stabilisation', 'texte', 'ui', 'vignettes'].map((n) => `js/${n}.js`),
+  // Les autres polices sont gardées dès qu'elles ont servi une fois
+  ...['mona-sans', 'gabarito', 'anton', 'bangers', 'bebas-neue', 'pacifico', 'permanent-marker', 'press-start-2p', 'poppins', 'playfair'].map((n) => `polices/${n}.woff2`),
   ...['avion', 'casquettes', 'cote', 'epave', 'fenetre', 'ferme', 'ile', 'maisons', 'motos', 'perroquets', 'phare', 'pierre', 'plage', 'regates', 'riviere', 'statue', 'voiles', 'voilier'].map((n) => `exemples/${n}.webp`)];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((l) => Promise.all(l.filter((c) => c.startsWith('braise-') && c !== CACHE).map((c) => caches.delete(c)))).then(() => self.clients.claim())));

@@ -3,13 +3,16 @@ import * as P from './projet.js';
 import { Moteur } from './moteur.js';
 import { Lecteur } from './lecture.js';
 import { Frise } from './frise.js';
-import { TEXTE_BASE, chargerPolices } from './texte.js';
+import { TEXTE_BASE } from './texte.js';
+import { chargerPolicesDe } from './polices.js';
+import { ecran, preparerMedias, mediasDe } from './preparation.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
 import { exporter, choisirEncodeur, NOMS_CODECS, Annule } from './export.js';
-import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, reste, poids, enregistrerFichier, IOS } from './ui.js';
-import { outils, PANNEAUX } from './panneaux.js';
+import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, reste, poids, enregistrerFichier, IOS, TACTILE } from './ui.js';
+import { outils, ongletsDe, PANNEAUX } from './panneaux.js';
 import { melanger, wav } from './son.js';
 import { plaque } from './plaque.js';
+import { ETALON_NEUTRE } from './etalonnage.js';
 
 const $ = (s) => document.querySelector(s);
 const MEDIA = 'video/*,image/*,.mov,.mp4,.mkv,.webm';
@@ -19,17 +22,17 @@ const app = {
   get t() { return lecteur.t; },
   get clip() { return this.sel && this.p ? P.trouver(this.p, this.sel) : null; },
   get local() { const c = this.clip; return c ? P.borner(this.t - c.debut, 0, P.dureeClip(c)) : 0; },
-  pause() { if (lecteur.joue) { lecteur.pause(); majTransport(); frise.placer(); this.rendreBientot(); } },
+  pause() { passage = null; if (lecteur.joue) { lecteur.pause(); majTransport(); frise.placer(); this.rendreBientot(); } },
   aller(t, caler = true) { lecteur.t = P.borner(t, 0, P.dureeProjet(this.p)); if (caler) frise.placer(); majTransport(); this.rendreBientot(); suivrePanneau(); },
   selectionner(id) {
     const avant = this.clip?.genre; this.sel = id; const c = this.clip; if (!c) this.sel = null;
     if (c && (this.t < c.debut || this.t >= P.finClip(c))) this.aller(P.borner(this.t, c.debut, P.finClip(c) - 0.02));
-    if (this.ouvert && (!c || c.genre !== avant || !outils(this).some((o) => o.id === this.ouvert))) this.fermerPanneau(); else if (this.ouvert) this.panneau(this.ouvert);
+    if (this.ouvert && ((!c && SEL.has(this.ouvert)) || (c && c.genre !== avant) || !(outils(this).some((o) => o.id === this.ouvert) || ongletsDe(this, this.ouvert)?.includes(this.ouvert)))) this.fermerPanneau(); else if (this.ouvert) this.panneau(this.ouvert);
     frise.dessiner(); majOutils(); this.rendreBientot();
   },
   /** À appeler après chaque modification terminée : range, enregistre, ajoute à l'historique. */
   change({ histoire = true } = {}) {
-    P.enchainer(this.p); lecteur.version++; lecteur.t = P.borner(lecteur.t, 0, P.dureeProjet(this.p));
+    P.enchainer(this.p); chargerPolicesDe(this.p); lecteur.version++; lecteur.t = P.borner(lecteur.t, 0, P.dureeProjet(this.p));
     if (histoire) {
       const s = JSON.stringify(this.p);
       if (s !== this.histoire[this.rang]) { this.histoire.splice(this.rang + 1); this.histoire.push(s); if (this.histoire.length > 150) this.histoire.shift(); this.rang = this.histoire.length - 1; }
@@ -44,9 +47,12 @@ const app = {
   },
   rendreBientot() { sale = true; },
   panneau(id) {
-    this.ouvert = id; this.pause(); const def = PANNEAUX[id], z = $('#panneau'), haut = z.scrollTop, meme = z.dataset.id === id;
-    z.replaceChildren(h('div.tete-panneau', {}, h('h2', {}, def.titre), h('button.rond', { type: 'button', 'aria-label': 'Fermer', onclick: () => this.fermerPanneau() }, icone('ok'))), def.aide && h('p.aide', {}, def.aide) || '', ...[def.corps(this)].flat(Infinity).filter(Boolean));
+    if (SEL.has(id) && !this.clip) return this.fermerPanneau();
+    this.viseur?.remove(); this.viseur = null; this.ouvert = id; this.pause(); const def = PANNEAUX[id], z = $('#panneau'), haut = z.scrollTop, meme = z.dataset.id === id, onglets = ongletsDe(this, id), avant = z.querySelector('.onglets')?.scrollLeft ?? 0;
+    const tete = onglets?.length > 1 ? h('div.onglets', { role: 'tablist' }, onglets.map((o) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(o === id), onclick: () => this.panneau(o) }, PANNEAUX[o].onglet ?? PANNEAUX[o].titre))) : h('h2', {}, def.titre);
+    z.replaceChildren(h('div.tete-panneau', {}, tete, h('button.rond', { type: 'button', 'aria-label': 'Fermer', onclick: () => this.fermerPanneau() }, icone('ok'))), def.aide && h('p.aide', {}, def.aide) || '', ...[def.corps(this)].flat(Infinity).filter(Boolean));
     z.dataset.id = id; z.classList.add('ouvert'); z.scrollTop = meme ? haut : 0; $('#atelier').classList.add('avec-panneau'); majOutils();
+    if (onglets?.length > 1) { const b = tete.querySelector('[aria-selected=true]'); tete.scrollLeft = avant; if (b.offsetLeft < tete.scrollLeft + 20 || b.offsetLeft + b.offsetWidth > tete.scrollLeft + tete.clientWidth - 20) tete.scrollLeft = b.offsetLeft - 60; }
   },
   /** Réglage « Couleurs » de toute la vidéo : reprend celui qui existe au lieu d'en empiler un nouveau. */
   couleurs() {
@@ -56,12 +62,12 @@ const app = {
   },
   /** Enlève les réglages « Couleurs » refermés sans avoir rien changé. */
   enleverVides() {
-    const vide = (c) => c.genre === 'effet' && c.nom === 'Couleurs' && !c.filtre && !c.effets.length && Object.values(c.reglages).every((v) => !v);
+    const vide = (c) => c.genre === 'effet' && c.nom === 'Couleurs' && !c.filtre && !c.effets.length && Object.values(c.reglages).every((v) => !v) && !c.masque && (!c.etalon || JSON.stringify(c.etalon) === NEUTRE || JSON.stringify(c.etalon) === NEUTRE2);
     if (!this.p?.calques.some(vide)) return; if (this.sel && vide(this.clip ?? {})) this.sel = null;
     this.p.calques = this.p.calques.filter((c) => !vide(c));
     const annule = JSON.stringify(this.p) === this.histoire[this.rang - 1]; if (annule) { this.histoire.splice(this.rang); this.rang--; } this.change({ histoire: !annule });
   },
-  fermerPanneau() { const reglait = this.ouvert === 'reglagesclip'; this.ouvert = null; if (reglait) queueMicrotask(() => { if (!this.ouvert) this.enleverVides(); }); $('#atelier').classList.remove('avec-panneau'); $('#panneau').classList.remove('ouvert'); accueilPanneau(); majOutils(); },
+  fermerPanneau() { const reglait = COULEUR.has(this.ouvert); this.viseur?.remove(); this.viseur = null; this.ouvert = null; if (reglait) queueMicrotask(() => { if (!this.ouvert) this.enleverVides(); }); $('#atelier').classList.remove('avec-panneau'); $('#panneau').classList.remove('ouvert'); accueilPanneau(); majOutils(); },
   /** Durée d'un ajout, limitée à la fin de la vidéo principale pour ne pas la prolonger avec du noir. */
   /** Où poser un ajout de d secondes : sous la tête de lecture, ou sur les dernières secondes si elle est à la fin. */
   placeAjout(d) {
@@ -71,9 +77,10 @@ const app = {
   /** Demande des fichiers puis les ajoute. ou = 'principale' | 'calque' | 'son'. */
   async importer(ou = 'principale', fichiers) {
     fichiers ??= await choisirFichiers(ou === 'son' ? 'audio/*,video/*' : MEDIA, true);
-    const l = await lireTout(fichiers); if (l.length) this.ajouter(l, ou);
+    if (!fichiers.length) return; const e = [...fichiers].some((f) => !f.type.startsWith('image/')) ? ecran(ou === 'son' ? 'Ajout de ton son' : 'Ajout de ta vidéo') : null;
+    try { const l = await lireTout(fichiers, e); if (!l.length) return; if (e) await preparerMedias(l, e); this.ajouter(l, ou); if (e) { e.avance(0.97, 'Première image'); await lecteur.pret(3000); e.avance(1); } } finally { e?.fermer(); }
   },
-  ajouter(liste, ou) {
+  ajouter(liste, ou, { garder } = {}) {
     let dernier;
     if (ou === 'principale') {
       // Insère après le clip sous la tête de lecture
@@ -81,21 +88,57 @@ const app = {
       for (const m of liste) { if (m.genre === 'son') { this.ajouter([m], 'son'); continue; } dernier = P.nouveauClip(m.genre, { media: m.id, a: m.duree }); this.p.principale.splice(i++, 0, dernier); }
     } else if (ou === 'calque') for (const m of liste) { if (m.genre === 'son') continue; const { debut, fin } = this.placeAjout(m.duree); dernier = P.nouveauClip(m.genre, { media: m.id, a: fin - debut, debut, echelle: 0.5 }); this.p.calques.push(dernier); }
     else for (const m of liste) { if (!m.son) { message(`« ${m.nom} » ne contient pas de son.`, { erreur: true }); continue; } const total = P.dureeProjet(this.p), debut = this.t >= total - 0.3 ? 0 : this.t, reste = total - debut; dernier = P.nouveauClip('son', { media: m.id, a: reste > 0.3 ? Math.min(m.duree, reste) : m.duree, debut }); this.p.sons.push(dernier); }
-    this.change(); if (dernier) this.selectionner(dernier.id);
+    this.change(); if (dernier && !garder) this.selectionner(dernier.id);
   },
   ajouterCalque(genre, plus, duree = 3) {
     const { debut, fin } = this.placeAjout(duree), c = P.nouveauClip(genre, { a: fin - debut, debut, ...plus }); if (plus.debut !== undefined) c.a = duree;
     this.p.calques.push(c); this.change(); this.selectionner(c.id); return c;
   },
-  ajouterTexte(plus = {}) { const c = this.ajouterCalque('texte', { ...TEXTE_BASE, ...plus }); this.panneau('ecrire'); return c; },
+  ajouterTexte(plus = {}) { const c = this.ajouterCalque('texte', { ...TEXTE_BASE, ...plus }); this.neuf = c.id; this.panneau('ecrire'); return c; },
   /** Petite image de l'aperçu, pour illustrer les filtres et effets. */
   capture(l = 160) {
-    lecteur.dessiner(); const e = $('#ecran'), c = document.createElement('canvas'), k = l / Math.max(e.width, e.height); c.width = Math.max(1, Math.round(e.width * k)); c.height = Math.max(1, Math.round(e.height * k)); c.getContext('2d').drawImage(e, 0, 0, c.width, c.height); return c;
+    lecteur.dessiner(); const e = $('#ecran'), c = document.createElement('canvas'), k = l / Math.max(e.width, e.height); c.width = Math.max(1, Math.round(e.width * k)); c.height = Math.max(1, Math.round(e.height * k)); c.getContext('2d', { willReadFrequently: true }).drawImage(e, 0, 0, c.width, c.height); return c;
   },
+  /** Image du clip c seul, sans aucun de ses réglages : sert à mesurer ses couleurs d'origine. */
+  captureSans(c, l) {
+    const garde = { ...c }, autres = this.p.calques, effet = c.genre === 'effet'; this.p.calques = autres.filter((x) => (effet ? x.genre !== 'effet' && x.genre !== 'texte' : x === c));
+    Object.assign(c, { reglages: { ...P.REGLAGES_NEUTRES }, filtre: null, etalon: null, effets: [], fondVert: null, detourage: false, masque: null, melange: 'normal', opacite: 1, animE: null, animS: null, animB: null, flouMouv: null });
+    try { return this.capture(l); } finally { for (const k of Object.keys(c)) if (!(k in garde)) delete c[k]; Object.assign(c, garde); this.p.calques = autres; this.rendreBientot(); }
+  },
+  get numeroImage() { return lecteur.numero; },
+  attendreImage: () => lecteur.pret(2500),
+  jouer() { if (!lecteur.joue) { lecteur.jouer(); majTransport(); } },
+  /** Joue un court passage, puis revient où on était. */
+  jouerDe(t, d) { this.pause(); const retour = this.t; this.aller(Math.max(0, t)); passage = { fin: Math.max(0, t) + d, retour }; lecteur.jouer(); majTransport(); },
+  jouerUnPeu() { const c = this.clip; if (!c) return; const t = this.t > P.finClip(c) - 0.6 ? c.debut : this.t; this.jouerDe(t, Math.min(1.6, P.finClip(c) - t - 0.03)); passage.retour = t; },
+  /** Montre une animation : le début, la fin ou un passage du clip. */
+  montrer(c, k) { const d = P.dureeClip(c), a = c[k].duree; this.jouerDe(k === 'animS' ? c.debut + Math.max(0, d - a - 0.3) : c.debut, k === 'animS' ? Math.min(d, a + 0.3) - 0.02 : Math.min(d - 0.03, k === 'animB' ? Math.max(1.5, a * 1.5) : a + 0.5)); passage.retour = k === 'animE' ? c.debut + Math.min(d - 0.05, a + 0.1) : k === 'animS' ? c.debut + Math.max(0, d - a - 0.05) : passage.retour; },
+  /** Cadre à poser sur l'image pour viser un objet : { zone: { x, y, l, h } } en fractions de l'image, centre et taille. */
+  viser(zone) {
+    this.viseur?.remove(); const s = $('#scene'), e = h('div.viseur', {}, h('i', { 'data-coin': '' })), o = { zone }, placer = () => { e.style.cssText = `left:${(zone.x - zone.l / 2) * 100}%;top:${(zone.y - zone.h / 2) * 100}%;width:${zone.l * 100}%;height:${zone.h * 100}%`; };
+    e.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation(); ev.preventDefault(); this.pause(); e.setPointerCapture(ev.pointerId); const r = s.getBoundingClientRect(), coin = ev.target !== e, x0 = ev.clientX, y0 = ev.clientY, z = { ...zone };
+      const bouge = (f) => { const dx = (f.clientX - x0) / r.width, dy = (f.clientY - y0) / r.height; if (coin) { zone.l = P.borner(z.l + dx * 2, 0.04, 1); zone.h = P.borner(z.h + dy * 2, 0.04, 1); } else { zone.x = P.borner(z.x + dx, 0, 1); zone.y = P.borner(z.y + dy, 0, 1); } placer(); }, fin = () => e.removeEventListener('pointermove', bouge);
+      e.addEventListener('pointermove', bouge); e.addEventListener('pointerup', fin, { once: true }); e.addEventListener('pointercancel', fin, { once: true });
+    });
+    placer(); s.append(e); this.viseur = e; return o;
+  },
+  // Repères de la frise
+  repere() { return this.p?.reperes?.find((r) => Math.abs(r - this.t) < 0.05); },
+  basculerRepere() { const r = this.repere(); this.p.reperes = r !== undefined ? this.p.reperes.filter((x) => x !== r) : [...(this.p.reperes ?? []), this.t].sort((a, b) => a - b); this.change(); },
+  /** Enlève la partie du clip choisi située avant ou après la tête de lecture. */
+  rognerIci(cote) {
+    const c = this.clip; if (!c) return; const d = P.diviser(this.p, c.id, this.t); if (!d) return message('Place la tête de lecture au milieu du clip.'); const piste = P.pisteDe(this.p, c.id), t = c.debut;
+    this.p[piste] = this.p[piste].filter((x) => x !== (cote === 'avant' ? c : d)); if (cote === 'avant') d.animE = c.animE; else { c.animS = d.animS; c.transition = d.transition; } this.change(); if (cote === 'avant' && piste === 'principale') this.aller(t); this.selectionner((cote === 'avant' ? d : c).id);
+  },
+  majOutils: () => majOutils(), lireTout: (f) => lireTout(f),
   oublierVideo(id) { lecteur.oublier(id); },
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null,
 };
-const SEL = new Set(['vitesse', 'volume', 'position', 'recadrer', 'animations', 'transition', 'masque', 'fondvert', 'detourer', 'filtreclip', 'reglagesclip', 'effetsclip', 'ecrire', 'style', 'voix']);
+// Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
+const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'cacher'].includes(k)));
+const COULEUR = new Set(['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut']), NEUTRE = JSON.stringify(ETALON_NEUTRE()), NEUTRE2 = JSON.stringify({ ...ETALON_NEUTRE(), accord: null });
+let passage = null;
 window.app = app;
 
 let moteur, lecteur, frise, sale = false, minuterieSauver;
@@ -110,14 +153,14 @@ function majForme() {
 function boucle() {
   requestAnimationFrame(boucle); if (!app.p) return;
   if (lecteur.joue) {
-    const encore = lecteur.avancer(); lecteur.dessiner(); if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); if (!encore) sale = true; majCadre();
+    const encore = lecteur.avancer(); if (passage && lecteur.t >= passage.fin) { const { retour } = passage; passage = null; app.pause(); app.aller(retour); return; } lecteur.dessiner(); if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); if (!encore) sale = true; majCadre();
   } else if (sale) { sale = false; calme = performance.now(); lecteur.dessiner(); lecteur.entretenir(); majCadre(); }
   else if (calme && performance.now() - calme > 350) { calme = 0; lecteur.preparer(); } // le son de la suite est prêt avant l'appui sur Lire
 }
 let calme = 0;
 /** Safari peut retirer la puce graphique à une page restée en arrière-plan : on refait le moteur, sur une toile neuve s'il le faut. */
 function surveillerMoteur(toile) {
-  const refaire = () => { moteur = app.moteur = new Moteur($('#ecran')); lecteur.changerMoteur(moteur); if (app.p) majForme(); };
+  const refaire = () => { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; lecteur.changerMoteur(moteur); if (app.p) majForme(); };
   toile.addEventListener('webglcontextrestored', refaire);
   toile.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setTimeout(() => { if (toile !== $('#ecran') || !moteur.gl.isContextLost()) return; const n = h('canvas', { id: 'ecran' }); toile.replaceWith(n); surveillerMoteur(n); refaire(); }, 1200); });
 }
@@ -125,17 +168,20 @@ let temps0, joue0;
 function majTransport() {
   const d = Math.floor(app.t * 10 + 1e-6), s = `${P.duree(d / 10)},${d % 10}`, fin = P.duree(P.dureeProjet(app.p)); if (s + fin !== temps0) { temps0 = s + fin; $('#temps b').replaceChildren(...[...s].map((c) => (/\d/.test(c) ? h('i', {}, c) : c))); // chiffres de même largeur : le temps ne tremble pas
     $('#temps span').textContent = fin; }
+  const g = $('#glisse'), total = P.dureeProjet(app.p) || 1; g.value = app.t / total; g.style.setProperty('--d', `${(app.t / total) * 100}%`);
   if (lecteur.joue !== joue0) { joue0 = lecteur.joue; const b = $('#jouer'); b.replaceChildren(icone(joue0 ? 'pause' : 'jouer')); b.setAttribute('aria-label', joue0 ? 'Pause' : 'Lire'); }
   const c = app.clip, k = $('#cle'); k.hidden = !c || c.genre === 'son' || c.genre === 'effet';
   if (!k.hidden) k.classList.toggle('actif', c.cles.some((q) => Math.abs(q.t - app.local) < P.TOLERANCE_CLE));
   $('#annuler').disabled = app.rang <= 0; $('#refaire').disabled = app.rang >= app.histoire.length - 1;
 }
 let suivi;
-function suivrePanneau() { if (app.clip?.cles.length && app.ouvert === 'position') { clearTimeout(suivi); suivi = setTimeout(() => app.ouvert === 'position' && !lecteur.joue && app.panneau('position'), 120); } }
+/** Certains réglages dépendent de l'instant : leur panneau suit la tête de lecture. */
+const depend = () => app.ouvert === 'volume' || (app.ouvert === 'position' && app.clip?.cles.length);
+function suivrePanneau() { if (depend()) { clearTimeout(suivi); suivi = setTimeout(() => depend() && !lecteur.joue && !document.querySelector('#panneau input:active') && app.panneau(app.ouvert), 120); } }
 
 // ---------- Sélection dans l'image ----------
 function tailleDe(c) {
-  if (c.genre === 'texte' || c.genre === 'autocollant') { const x = moteur.textes.get(c.id); return x && [x.l, x.h]; }
+  if (c.genre === 'texte' || c.genre === 'autocollant') { const x = moteur.textes.get(c.id); return x && (x.utile ?? [x.l, x.h]); }
   const m = medias.get(c.media); return m?.largeur && [m.largeur, m.hauteur];
 }
 function boiteDe(c) { const t = tailleDe(c); return t && moteur.boite(c, app.t - c.debut, ...t); }
@@ -193,7 +239,7 @@ function majOutils() {
 }
 /** Ce que montre la colonne de gauche sur ordinateur quand aucun outil n'est ouvert. */
 function accueilPanneau() {
-  const z = $('#panneau'), utiles = [...medias.values()].filter((m) => app.p.medias?.includes(m.id)); z.dataset.id = '';
+  const z = $('#panneau'), utiles = [...medias.values()].filter((m) => app.p.medias?.includes(m.id) && ['video', 'image', 'son'].includes(m.genre)); z.dataset.id = '';
   z.replaceChildren(h('div.tete-panneau', {}, h('h2', {}, 'Tes fichiers')), h('p.aide', {}, utiles.length ? 'Clique sur un fichier pour l’ajouter à l’endroit de la tête de lecture.' : 'Dépose tes vidéos ici, ou choisis-les.'),
     bouton('Importer', () => app.importer('principale'), { ic: 'plus', classe: 'plein' }),
     h('div.fichiers', {}, utiles.map((m) => { const c = h('canvas', { width: 160, height: 100 }), v = m.vignettes?.liste[0] ?? m.image; if (v) { const k = Math.max(160 / v.width, 100 / v.height); c.getContext('2d').drawImage(v, 80 - (v.width * k) / 2, 50 - (v.height * k) / 2, v.width * k, v.height * k); }
@@ -201,9 +247,9 @@ function accueilPanneau() {
 }
 
 // ---------- Projets ----------
-async function lireTout(fichiers) {
+async function lireTout(fichiers, e = null) {
   if (!fichiers.length) return [];
-  const pr = progression(fichiers.length > 1 ? 'Ouverture de tes fichiers' : 'Ouverture de ton fichier', { annulable: false }), l = [], rates = [];
+  const pr = e ? { avance: (v, nom) => e.avance(v * 0.01, `Ouverture de ${nom}`), fermer() {} } : progression(fichiers.length > 1 ? 'Ouverture de tes fichiers' : 'Ouverture de ton fichier', { annulable: false }), l = [], rates = [];
   for (const [i, f] of fichiers.entries()) { pr.avance(i / fichiers.length, f.name); try { l.push(await lireFichier(f)); } catch (e) { rates.push(e.message); } }
   pr.fermer(); if (rates.length) message(rates.join(' '), { erreur: true });
   else if (l.some((m) => m.nonEnregistre)) message(`${l.some((m) => m.nonEnregistre === 'place') ? 'Plus assez de place pour garder ce fichier' : 'Ton navigateur ne garde pas ce fichier (navigation privée ?)'} : exporte ta vidéo avant de fermer la page.`, { erreur: true });
@@ -220,7 +266,7 @@ async function enregistrerProjet() {
 }
 async function ouvrirAtelier(p) {
   $('#accueil').hidden = true; $('#atelier').hidden = false;
-  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); boucle(); }
+  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); boucle(); }
   lecteur.toutOublier(); Object.assign(app, { p, sel: null, ouvert: null, histoire: [], rang: -1 }); lecteur.p = p; lecteur.t = 0; $('#nom').value = p.nom;
   app.fermerPanneau(); app.change(); frise.toutVoir(); if (frise.zoom > 120) frise.zoomer(120);
 }
@@ -236,10 +282,21 @@ function demander(titre, texte, oui) {
   return new Promise((ok) => { const d = h('dialog.fenetre.petite', { onclose: () => { ok(d.returnValue === 'oui'); d.remove(); } }, h('h2', {}, titre), h('p', {}, texte), h('div.actions', {}, bouton('Garder', () => d.close(''), { classe: 'discret' }), bouton(oui, () => d.close('oui'), { classe: 'principal' }))); document.body.append(d); d.showModal(); });
 }
 async function reprendre(p) {
-  const pr = progression('Ouverture du montage', { annulable: false }); pr.avance(null);
-  const { apercu, duree, ...propre } = p, manque = new Set(await chargerMedias(p.medias ?? [])); pr.fermer();
+  const e = ecran(`Ouverture de « ${p.nom} »`); e.avance(0.01, 'Lecture de tes fichiers');
+  try {
+  const { apercu, duree, ...propre } = p, manque = new Set(await chargerMedias(p.medias ?? []));
   if (manque.size) { for (const k of ['principale', 'calques', 'sons']) propre[k] = propre[k].filter((c) => !manque.has(c.media)); message('Certains fichiers ne sont plus sur cet appareil, leurs clips ont été retirés.', { erreur: true }); }
-  ouvrirAtelier(propre);
+  await preparerMedias(mediasDe(propre), e); await ouvrirAtelier(propre); e.avance(0.97, 'Première image'); await Promise.all([lecteur.pret(5000), chargerPolicesDe(propre)]); e.avance(1);
+  } finally { e.fermer(); }
+}
+/** Nouveau montage : tout est lu et préparé avant d'entrer dans l'atelier. */
+async function commencer(fichiers) {
+  if (!fichiers.length) return; navigator.storage?.persist?.(); const e = ecran('Préparation de ton montage');
+  try {
+    const l = await lireTout(fichiers, e); if (!l.length) return; await preparerMedias(l, e);
+    await ouvrirAtelier(P.nouveauProjet(`Montage du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`)); app.ajouter(l, 'principale'); app.selectionner(null); app.aller(0); frise.toutVoir();
+    e.avance(0.97, 'Première image'); await lecteur.pret(5000); e.avance(1);
+  } finally { e.fermer(); }
 }
 
 // ---------- Export ----------
@@ -311,21 +368,25 @@ for (const [id, ic] of [['quitter', 'retour'], ['annuler', 'annuler'], ['refaire
 $('#exporter').append(icone('telecharger'), h('span', {}, 'Exporter'));
 $('#outils').addEventListener('wheel', (e) => { if (e.deltaY) { e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 const lire = () => { if (lecteur.joue) app.pause(); else { lecteur.jouer(); majTransport(); } };
-$('#jouer').onclick = lire; $('#debut').onclick = () => { app.pause(); app.aller(0); };
+$('#jouer').onclick = lire; addEventListener('police', () => app.rendreBientot()); // un texte se redessine quand sa police arrive
+$('#glisse').oninput = (e) => { app.pause(); app.aller(e.target.value * P.dureeProjet(app.p)); };
+$('#debut').onclick = () => { app.pause(); app.aller(0); };
 $('#annuler').onclick = () => app.voyager(-1); $('#refaire').onclick = () => app.voyager(1); $('#quitter').onclick = accueil;
 $('#plus').onclick = () => frise.zoomer(frise.zoom * 1.5); $('#moins').onclick = () => frise.zoomer(frise.zoom / 1.5); $('#tout').onclick = () => frise.toutVoir();
 $('#cle').onclick = () => { P.basculerCle(app.clip, app.local); app.change(); if (app.ouvert === 'position') app.panneau('position'); };
 $('#nom').onchange = (e) => { app.p.nom = e.target.value.trim() || 'Mon montage'; e.target.value = app.p.nom; sauver(); };
 $('#exporter').onclick = () => { app.pause(); if (!P.dureeProjet(app.p)) return message('Ajoute d’abord une vidéo ou une photo.'); dialogueExport(app.p); };
-$('#nouveau').onclick = async () => { const f = await choisirFichiers(MEDIA, true); if (!f.length) return; navigator.storage?.persist?.(); const l = await lireTout(f); if (!l.length) return; await ouvrirAtelier(P.nouveauProjet(`Montage du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`)); app.ajouter(l, 'principale'); app.selectionner(null); app.aller(0); frise.toutVoir(); };
+$('#nouveau').onclick = async () => commencer(await choisirFichiers(MEDIA, true));
 $('#convertir').onclick = () => conversionDirecte();
 addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', async (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files ?? [])]; if (!f.length || document.querySelector('dialog[open]')) return; if (app.p) app.importer('principale', f); else if (e.target.closest?.('#convertir')) conversionDirecte(f[0]); else { const l = await lireTout(f); if (l.length) { await ouvrirAtelier(P.nouveauProjet()); app.ajouter(l, 'principale'); app.aller(0); frise.toutVoir(); } } });
+addEventListener('drop', async (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files ?? [])]; if (!f.length || document.querySelector('dialog[open]')) return; if (app.p) app.importer('principale', f); else if (e.target.closest?.('#convertir')) conversionDirecte(f[0]); else commencer(f); });
 addEventListener('keydown', (e) => {
   if (!app.p || document.querySelector('dialog[open]') || e.target.matches('input:not([type=range]),textarea,select')) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), clic = (id) => outils(app).find((o) => o.id === id)?.fait?.();
   if (k === ' ' && e.target.tagName !== 'BUTTON') lire(); else if (ctrl && k === 'z') app.voyager(e.shiftKey ? 1 : -1); else if (ctrl && k === 'y') app.voyager(1);
-  else if (k === 'delete' || k === 'backspace') clic('supprimer'); else if ((ctrl && k === 'b') || (!ctrl && k === 's')) clic('diviser'); else if (ctrl && k === 'd') clic('dupliquer');
+  else if (k === 'delete' || k === 'backspace') clic('supprimer'); else if ((ctrl && k === 'b') || (!ctrl && k === 's')) clic('diviser'); else if (ctrl && k === 'd') clic('dupliquer'); else if (ctrl && k === 'c' && app.clip) clic('copierstyle'); else if (ctrl && k === 'v' && app.styleCopie && app.clip) clic('collerstyle');
+  else if (!ctrl && k === 'm') app.basculerRepere(); else if (!ctrl && k === 'q') app.rognerIci('avant'); else if (!ctrl && k === 'w') app.rognerIci('apres');
+  else if ((k === 'arrowup' || k === 'arrowdown') && !e.target.closest('#panneau')) { const l = [...new Set([0, ...P.tousLesClips(app.p).flatMap((c) => [c.debut, P.finClip(c)]), ...(app.p.reperes ?? [])])].sort((a, b) => a - b), t = k === 'arrowup' ? l.findLast((x) => x < app.t - 0.02) : l.find((x) => x > app.t + 0.02); if (t !== undefined) { app.pause(); app.aller(t); } }
   else if (k === 'escape') app.ouvert ? app.fermerPanneau() : app.selectionner(null);
   else if ((k === 'arrowleft' || k === 'arrowright') && e.target.type !== 'range') { app.pause(); app.aller(app.t + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } else return;
   e.preventDefault();
@@ -333,5 +394,5 @@ addEventListener('keydown', (e) => {
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 if ('serviceWorker' in navigator && !/[?&]sanscache/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});
 app.outilsTests = { dialogueExport, exporter, P, medias, lireFichier, choisirEncodeur, conversionDirecte };
-await Promise.all([chargerPolices(), accueil().then(nettoyer).catch(() => {})]).then(() => app.rendreBientot());
+await Promise.all([document.fonts.load('500 16px "Mona Sans"').catch(() => {}), accueil().then(nettoyer).catch(() => {})]).then(() => app.rendreBientot());
 document.documentElement.dataset.pret = '';

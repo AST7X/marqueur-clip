@@ -1,15 +1,19 @@
 // Son : un seul mélangeur, utilisé par la lecture et par l'export. Ce qu'on entend est ce qui est exporté.
 import * as MB from '../vendor/mediabunny.js';
 import { medias, ouvrirEntree } from './medias.js';
-import { tempsSource, vitesseA, dureeClip, finClip, borner } from './projet.js';
+import { tempsSource, vitesseA, dureeClip, finClip, borner, volumeA } from './projet.js';
 
 export const CADENCE = 48000;
 export const VOIX = {
   aucune: 'Normale', aigu: 'Aiguë', grave: 'Grave', ecureuil: 'Écureuil', geant: 'Géant', robot: 'Robot',
   telephone: 'Téléphone', echo: 'Écho', cathedrale: 'Cathédrale', megaphone: 'Mégaphone', sousmarin: 'Sous l’eau',
+  monstre: 'Monstre', helium: 'Hélium', extraterrestre: 'Extraterrestre', chorale: 'Chorale', radio: 'Vieille radio', salle: 'Petite salle', stade: 'Stade', tremblante: 'Tremblante', autotune: 'Métallique',
 };
-const HAUTEUR = { aigu: 1.25, grave: 0.8, ecureuil: 1.7, geant: 0.6 };
-const TRAINE = { echo: 1.6, cathedrale: 2.2 };
+const HAUTEUR = { aigu: 1.25, grave: 0.8, ecureuil: 1.7, geant: 0.6, monstre: 0.5, helium: 1.45, extraterrestre: 1.18 };
+const TRAINE = { echo: 1.6, cathedrale: 2.2, salle: 0.7, stade: 1.9, monstre: 0.7, chorale: 0.1 };
+/** Égaliseur : cinq bandes, en décibels. */
+export const BANDES = [['Graves', 80], ['Bas-médiums', 250], ['Médiums', 1000], ['Présence', 3500], ['Aigus', 10000]];
+export const EGALISEURS = { neutre: ['Neutre', [0, 0, 0, 0, 0]], voix: ['Voix claire', [-6, -3, 1, 5, 3]], podcast: ['Podcast', [2, -2, 0, 3, 1]], basses: ['Plus de basses', [8, 4, 0, 0, 0]], clair: ['Plus clair', [-1, 0, 0, 3, 7]], chaleur: ['Chaleur', [3, 4, 0, -2, -3]], doux: ['Doux', [1, 1, 0, -4, -6]], punch: ['Punch', [6, -2, -1, 3, 4]], lointain: ['Lointain', [-10, -4, 2, -4, -12]] };
 
 /** Lit un passage d'un fichier en échantillons bruts : { voies: [Float32Array], cadence }. */
 const entrees = new Map();
@@ -111,30 +115,38 @@ export function debruiter(d, bruit) {
 }
 
 // ---------- Mélange ----------
-let salle;
-function cathedrale(ctx) {
-  if (!salle || salle.sampleRate !== ctx.sampleRate) {
-    salle = ctx.createBuffer(2, ctx.sampleRate * 2, ctx.sampleRate);
-    for (let v = 0; v < 2; v++) { const d = salle.getChannelData(v); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3; }
-  }
-  return salle;
+const salles = new Map();
+/** Réverbération : du bruit qui s'éteint, toujours le même pour que l'aperçu et l'export soient identiques. */
+function salle(ctx, duree) {
+  const cle = `${ctx.sampleRate}|${duree}`; let b = salles.get(cle);
+  if (!b) { b = ctx.createBuffer(2, Math.round(ctx.sampleRate * duree), ctx.sampleRate); let g = 7; const alea = () => { g = (g * 16807) % 2147483647; return (g / 2147483647) * 2 - 1; }; for (let v = 0; v < 2; v++) { const d = b.getChannelData(v); for (let i = 0; i < d.length; i++) d[i] = alea() * (1 - i / d.length) ** 3; } salles.set(cle, b); }
+  return b;
 }
 const saturation = (k) => Float32Array.from({ length: 257 }, (_, i) => Math.tanh(((i - 128) / 128) * k));
 
 /** Branche la chaîne d'effets d'un clip et renvoie son entrée. */
 function chaine(ctx, clip, sortie) {
   const f = (type, frequency, plus = {}) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = Math.min(frequency, ctx.sampleRate * 0.45); if (plus.Q) n.Q.value = plus.Q; if (plus.gain) n.gain.value = plus.gain; return n; };
-  const noeuds = [];
-  if (clip.clarifier) { const c = ctx.createDynamicsCompressor(); c.threshold.value = -26; c.ratio.value = 4; const g = ctx.createGain(); g.gain.value = 1.5; noeuds.push(f('highpass', 85), f('peaking', 280, { gain: -3 }), f('peaking', 3200, { gain: 4 }), c, g); }
-  if (clip.voix === 'telephone' || clip.voix === 'megaphone') { const w = ctx.createWaveShaper(); w.curve = saturation(clip.voix === 'telephone' ? 3 : 9); const g = ctx.createGain(); g.gain.value = 0.7; noeuds.push(f('highpass', 450), f('lowpass', 3000), w, g); }
-  if (clip.voix === 'sousmarin') noeuds.push(f('lowpass', 520, { Q: 3 }));
-  if (clip.voix === 'robot') { const g = ctx.createGain(), o = ctx.createOscillator(); g.gain.value = 0; o.type = 'square'; o.frequency.value = 52; o.connect(g.gain); o.start(); noeuds.push(g); }
+  const noeuds = [], gain = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; }, osc = (type, hz, vers) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = hz; o.connect(vers); o.start(); }, sature = (k) => { const w = ctx.createWaveShaper(); w.curve = saturation(k); return w; }, v = clip.voix;
+  if (clip.eq?.some(Boolean)) clip.eq.forEach((g, i) => { if (g) noeuds.push(f(i === 0 ? 'lowshelf' : i === 4 ? 'highshelf' : 'peaking', BANDES[i][1], { gain: g, Q: 0.9 })); });
+  if (clip.clarifier) { const c = ctx.createDynamicsCompressor(); c.threshold.value = -26; c.ratio.value = 4; noeuds.push(f('highpass', 85), f('peaking', 280, { gain: -3 }), f('peaking', 3200, { gain: 4 }), c, gain(1.5)); }
+  if (clip.compresseur) { const c = ctx.createDynamicsCompressor(), k = clip.compresseur; c.threshold.value = -14 - 26 * k; c.ratio.value = 2 + 8 * k; c.attack.value = 0.004; c.release.value = 0.18; noeuds.push(c, gain(1 + 1.1 * k)); }
+  if (v === 'telephone' || v === 'megaphone') noeuds.push(f('highpass', 450), f('lowpass', 3000), sature(v === 'telephone' ? 3 : 9), gain(0.7));
+  if (v === 'radio') noeuds.push(f('highpass', 600), f('peaking', 1600, { gain: 9, Q: 1.2 }), f('lowpass', 3600), sature(4), gain(0.55));
+  if (v === 'sousmarin') noeuds.push(f('lowpass', 520, { Q: 3 }));
+  if (v === 'robot') { const g = gain(0); osc('square', 52, g.gain); noeuds.push(g); }
+  if (v === 'extraterrestre') { const g = gain(0.35); const m = gain(0.65); osc('sine', 38, m); m.connect(g.gain); noeuds.push(g, gain(1.5)); }
+  if (v === 'autotune') { const g = gain(0.4), m = gain(0.6); osc('sawtooth', 110, m); m.connect(g.gain); noeuds.push(g, f('highpass', 160), f('peaking', 2600, { gain: 6 }), gain(1.3)); }
+  if (v === 'tremblante') { const g = gain(0.6), m = gain(0.4); osc('sine', 6.5, m); m.connect(g.gain); noeuds.push(g); }
+  if (v === 'monstre') noeuds.push(f('lowshelf', 180, { gain: 8 }), sature(2.2), gain(0.75));
+  if (clip.pano) { const p = ctx.createStereoPanner(); p.pan.value = clip.pano; noeuds.push(p); }
   let entree = sortie;
-  if (TRAINE[clip.voix]) {
+  if (TRAINE[v]) {
     entree = ctx.createGain(); entree.connect(sortie);
     const g = ctx.createGain(); g.connect(sortie);
-    if (clip.voix === 'echo') { const d = ctx.createDelay(1), r = ctx.createGain(); d.delayTime.value = 0.28; r.gain.value = 0.42; g.gain.value = 0.6; entree.connect(d); d.connect(r); r.connect(d); d.connect(g); }
-    else { const c = ctx.createConvolver(); c.buffer = cathedrale(ctx); g.gain.value = 0.7; entree.connect(c); c.connect(g); }
+    if (v === 'echo') { const d = ctx.createDelay(1), r = gain(0.42); d.delayTime.value = 0.28; g.gain.value = 0.6; entree.connect(d); d.connect(r); r.connect(d); d.connect(g); }
+    else if (v === 'chorale') { g.gain.value = 0.5; for (const [t, hz, p] of [[0.018, 0.7, -0.8], [0.027, 0.9, 0.8], [0.036, 0.55, 0]]) { const d = ctx.createDelay(0.1), m = gain(0.0035), s = ctx.createStereoPanner(); d.delayTime.value = t; osc('sine', hz, m); m.connect(d.delayTime); s.pan.value = p; entree.connect(d); d.connect(s); s.connect(g); } }
+    else { const c = ctx.createConvolver(), stade = v === 'stade'; c.buffer = salle(ctx, { cathedrale: 2, stade: 1.4 }[v] ?? 0.5); g.gain.value = { cathedrale: 0.7, stade: 0.55, monstre: 0.35 }[v] ?? 0.5; if (stade) { const d = ctx.createDelay(1); d.delayTime.value = 0.19; entree.connect(d); d.connect(c); } else entree.connect(c); c.connect(g); }
   }
   for (const n of noeuds.reverse()) { n.connect(entree); entree = n; }
   return entree;
@@ -155,16 +167,16 @@ export async function melanger(p, t0, t1, { cadence = CADENCE, garder = () => tr
     const lu = await lirePassage(m, s0, s1); if (!lu) return;
     let { voies } = lu; const { cadence: r } = lu;
     if (c.debruiter) { const q = await profil(m); if (q) voies = voies.map((v) => debruiter(v, q)); }
-    const nb = Math.ceil((lb - la) * r), ton = HAUTEUR[c.voix] ?? 1;
+    const nb = Math.ceil((lb - la) * r), ton = (HAUTEUR[c.voix] ?? 1) * 2 ** ((c.ton ?? 0) / 12);
     if (c.vitesse === 1 && !c.courbe && ton === 1) { const i = Math.round(0.1 * r); voies = voies.map((v) => v.subarray(i, i + nb)); }
     else if (c.garderTon || ton !== 1) voies = etirer(voies, r, nb, (t) => tempsSource(c, la + t) - s0, ton);
     else voies = voies.map((v) => Float32Array.from({ length: nb }, (_, i) => { const x = (tempsSource(c, la + i / r) - s0) * r, k = Math.floor(x); return (v[k] ?? 0) + ((v[k + 1] ?? 0) - (v[k] ?? 0)) * (x - k); }));
     const buf = ctx.createBuffer(2, nb, r); voies.forEach((v, i) => buf.copyToChannel(v, i));
     const src = ctx.createBufferSource(); src.buffer = buf;
-    const g = ctx.createGain(), niveau = (t) => c.volume * Math.min(1, borner(t / Math.max(0.006, c.fonduE), 0, 1), borner((d - t) / Math.max(0.006, c.fonduS), 0, 1));
+    const g = ctx.createGain(), niveau = (t) => volumeA(c, t) * Math.min(1, borner(t / Math.max(0.006, c.fonduE), 0, 1), borner((d - t) / Math.max(0.006, c.fonduS), 0, 1));
     const quand = a - depart;
     g.gain.setValueAtTime(niveau(la), quand);
-    for (const t of [Math.max(0.006, c.fonduE), d - Math.max(0.006, c.fonduS), d].sort((x, y) => x - y)) if (t > la && t < lb) g.gain.linearRampToValueAtTime(niveau(t), depart0(c, t, depart));
+    for (const t of [Math.max(0.006, c.fonduE), d - Math.max(0.006, c.fonduS), d, ...(c.volumes ?? []).map((q) => q.t)].sort((x, y) => x - y)) if (t > la && t < lb) g.gain.linearRampToValueAtTime(niveau(t), depart0(c, t, depart));
     g.gain.linearRampToValueAtTime(niveau(lb), b - depart);
     src.connect(g); g.connect(chaine(ctx, c, ctx.destination)); src.start(quand);
   }));
@@ -178,6 +190,27 @@ export async function melanger(p, t0, t1, { cadence = CADENCE, garder = () => tr
   return r;
 }
 const depart0 = (c, t, depart) => c.debut + t - depart;
+
+// ---------- Réglages automatiques ----------
+/** Niveau sonore moyen des passages audibles d'un clip (0 si silencieux). */
+async function niveauMoyen(c) {
+  const m = medias.get(c.media), e = [];
+  for (let t = c.de; t < c.a; t += 20) { const lu = await lirePassage(m, t, Math.min(c.a, t + 20)); if (!lu) return 0; const [g, d] = lu.voies, n = Math.round(lu.cadence * 0.2); for (let i = 0; i + n <= g.length; i += n) { let s = 0; for (let k = 0; k < n; k += 3) s += g[i + k] ** 2 + d[i + k] ** 2; e.push((s * 3) / (2 * n)); } }
+  const max = e.reduce((a, v) => Math.max(a, v), 0), utiles = e.filter((v) => v > max * 0.01 && v > 1e-7); return utiles.length ? Math.sqrt(utiles.reduce((s, v) => s + v, 0) / utiles.length) : 0;
+}
+/** Volume qui amène le clip au niveau habituel des réseaux. */
+export async function volumeIdeal(c) { const n = await niveauMoyen(c); return n ? Math.round(borner((c.genre === 'son' && !c.parole ? 0.09 : 0.14) / n, 0.1, 3) * 100) / 100 : null; }
+/** Baisse le clip c quand quelqu'un parle dans les autres : renvoie des points de volume, ou null si personne ne parle. */
+export async function baisserSousLaVoix(p, c, force = 0.75) {
+  const d = dureeClip(c), pas = 0.05, e = [], voix = (x) => x !== c && (x.genre === 'video' || x.parole);
+  for (let t = 0; t < d; t += 20) { const b = await melanger(p, c.debut + t, c.debut + Math.min(d, t + 20), { cadence: 16000, garder: voix }), v = b.getChannelData(0), n = 16000 * pas; let bas = 0, x = 0; for (let i = 0; i + n <= v.length; i += n) { let s = 0; for (let k = 0; k < n; k++) { x += (v[i + k] - x) * 0.7; bas += (x - bas) * 0.09; s += (x - bas) ** 2; } e.push(Math.sqrt(s / n)); } }
+  const tri = [...e].sort((a, b) => a - b), fond = tri[Math.floor(tri.length * 0.15)] ?? 0, haut = tri[Math.floor(tri.length * 0.95)] ?? 0; if (haut < 0.006) return null;
+  const seuil = Math.max(0.005, fond * 2.2 < haut * 0.7 ? fond * 2.2 : haut * 0.3), zones = [];
+  e.forEach((v, i) => { if (v < seuil) return; const t = i * pas; if (zones.length && t - zones.at(-1)[1] < 0.8) zones.at(-1)[1] = t + pas; else zones.push([t, t + pas]); });
+  const l = zones.filter(([a, b]) => b - a > 0.12), bas = 1 - force; if (!l.length) return null; const pts = [{ t: 0, v: l[0][0] < 0.3 ? bas : 1 }];
+  for (const [a, b] of l) { if (a >= 0.3) pts.push({ t: Math.max(pts.at(-1).t + 0.01, a - 0.3), v: 1 }, { t: a, v: bas }); pts.push({ t: Math.min(d, b + 0.15), v: bas }); if (b + 0.65 < d) pts.push({ t: b + 0.65, v: 1 }); }
+  return pts;
+}
 
 // ---------- Repérage du rythme ----------
 export async function trouverRythme(m, de, a) {
@@ -193,25 +226,67 @@ export async function trouverRythme(m, de, a) {
 }
 
 // ---------- Bruitages fabriqués sur place ----------
-export const BRUITAGES = { woosh: 'Woosh', impact: 'Impact', pop: 'Pop', ding: 'Ding', clic: 'Clic', montee: 'Montée', bass: 'Chute de basse', erreur: 'Erreur', laser: 'Laser', piece: 'Pièce' };
+export const FAMILLES_BRUITS = {
+  Passages: { woosh: 'Woosh', wooshrapide: 'Woosh court', wooshgrave: 'Woosh grave', inverse: 'Aspiration', montee: 'Montée', monteelongue: 'Montée longue', descente: 'Descente', pellicule: 'Page tournée' },
+  Impacts: { impact: 'Impact', bass: 'Chute de basse', boum: 'Boum de cinéma', coup: 'Coup sourd', gong: 'Gong', tambour: 'Tambour', caisse: 'Caisse claire', verre: 'Verre' },
+  Interface: { pop: 'Pop', clic: 'Clic', ding: 'Ding', notification: 'Notification', succes: 'Succès', erreur: 'Erreur', bip: 'Bip de censure', compte: 'Compte à rebours', declencheur: 'Appareil photo', clavier: 'Clavier' },
+  Jeu: { piece: 'Pièce', laser: 'Laser', saut: 'Saut', bonus: 'Bonus', perdu: 'Perdu', explosion: 'Explosion', glitch: 'Glitch' },
+  Ambiances: { pluie: 'Pluie', vent: 'Vent', vagues: 'Vagues', vinyle: 'Vinyle', battement: 'Cœur qui bat', horloge: 'Tic-tac', suspense: 'Suspense', foule: 'Applaudissements' },
+};
+export const BRUITAGES = Object.assign({}, ...Object.values(FAMILLES_BRUITS));
+const DUREES = { woosh: 0.7, wooshrapide: 0.35, wooshgrave: 0.9, inverse: 1, montee: 2, monteelongue: 4, descente: 1.5, pellicule: 0.45, impact: 1.4, bass: 1.6, boum: 3, coup: 0.5, gong: 4, tambour: 0.7, caisse: 0.35, verre: 0.9, pop: 0.15, clic: 0.06, ding: 1.4, notification: 0.7, succes: 1.1, erreur: 0.6, bip: 1, compte: 3.4, declencheur: 0.3, clavier: 1.4, piece: 0.5, laser: 0.4, saut: 0.35, bonus: 0.8, perdu: 1.3, explosion: 2.2, glitch: 0.6, pluie: 8, vent: 8, vagues: 9, vinyle: 6, battement: 4, horloge: 4, suspense: 6, foule: 4 };
 export async function bruitage(nom) {
-  const d = { woosh: 0.7, impact: 1.4, pop: 0.15, ding: 1.4, clic: 0.06, montee: 2, bass: 1.6, erreur: 0.6, laser: 0.4, piece: 0.5 }[nom], r = CADENCE, x = new OfflineAudioContext(1, Math.ceil(d * r), r);
-  const g = (v, quand = 0, fin = d) => { const n = x.createGain(); n.gain.setValueAtTime(v, quand); n.gain.exponentialRampToValueAtTime(0.001, fin); n.connect(x.destination); return n; };
+  const d = DUREES[nom], r = CADENCE, x = new OfflineAudioContext(1, Math.ceil(d * r), r);
+  const g = (v, quand = 0, fin = d, vers = x.destination) => { const n = x.createGain(); n.gain.setValueAtTime(0.0001, 0); n.gain.setValueAtTime(v, quand); n.gain.exponentialRampToValueAtTime(0.001, fin); n.connect(vers); return n; };
   const osc = (type, f0, f1, vers, quand = 0, fin = d) => { const o = x.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, quand); o.frequency.exponentialRampToValueAtTime(f1, fin); o.connect(vers); o.start(quand); o.stop(fin); };
-  const souffle = (vers) => { const b = x.createBuffer(1, d * r, r), c = b.getChannelData(0); for (let i = 0; i < c.length; i++) c[i] = Math.random() * 2 - 1; const s = x.createBufferSource(); s.buffer = b; s.connect(vers); s.start(); };
-  const filtre = (type, f0, f1, vers) => { const f = x.createBiquadFilter(); f.type = type; f.Q.value = 1.4; f.frequency.setValueAtTime(f0, 0); f.frequency.exponentialRampToValueAtTime(f1, d); f.connect(vers); return f; };
-  const cloche = (v, milieu) => { const n = x.createGain(); n.gain.setValueAtTime(0.001, 0); n.gain.exponentialRampToValueAtTime(v, milieu); n.gain.exponentialRampToValueAtTime(0.001, d); n.connect(x.destination); return n; };
+  let blanc; const souffle = (vers, quand = 0) => { if (!blanc) { blanc = x.createBuffer(1, d * r, r); const c = blanc.getChannelData(0); for (let i = 0; i < c.length; i++) c[i] = Math.random() * 2 - 1; } const s = x.createBufferSource(); s.buffer = blanc; s.connect(vers); s.start(quand); };
+  const filtre = (type, f0, f1, vers, Q = 1.4) => { const f = x.createBiquadFilter(); f.type = type; f.Q.value = Q; f.frequency.setValueAtTime(f0, 0); f.frequency.exponentialRampToValueAtTime(f1, d); f.connect(vers); return f; };
+  const cloche = (v, milieu, vers = x.destination) => { const n = x.createGain(); n.gain.setValueAtTime(0.001, 0); n.gain.exponentialRampToValueAtTime(v, milieu); n.gain.exponentialRampToValueAtTime(0.001, d); n.connect(vers); return n; };
+  const tenue = (v, bord = 0.4, vers = x.destination) => { const n = x.createGain(); n.gain.setValueAtTime(0, 0); n.gain.linearRampToValueAtTime(v, bord); n.gain.setValueAtTime(v, d - bord); n.gain.linearRampToValueAtTime(0, d); n.connect(vers); return n; };
+  const vague = (hz, prof, base, vers) => { const n = x.createGain(), o = x.createOscillator(), m = x.createGain(); n.gain.value = base; o.frequency.value = hz; m.gain.value = prof; o.connect(m); m.connect(n.gain); o.start(); n.connect(vers); return n; };
+  const note = (hz, quand, dur, v = 0.25, type = 'triangle') => osc(type, hz, hz * 0.999, g(v, quand, quand + dur), quand, quand + dur);
   switch (nom) {
     case 'woosh': souffle(filtre('bandpass', 300, 3500, cloche(1, 0.35))); break;
-    case 'impact': osc('sine', 130, 32, g(1)); souffle(filtre('lowpass', 2500, 80, g(0.6, 0, 0.5))); break;
-    case 'pop': osc('sine', 380, 1100, g(0.8)); break;
-    case 'ding': osc('sine', 1568, 1560, g(0.5)); osc('sine', 3136, 3130, g(0.2, 0, 0.7)); break;
-    case 'clic': souffle(filtre('highpass', 2500, 2400, g(0.7))); break;
+    case 'wooshrapide': souffle(filtre('bandpass', 900, 6000, cloche(1, 0.14))); break;
+    case 'wooshgrave': souffle(filtre('bandpass', 120, 900, cloche(1.6, 0.4))); osc('sine', 60, 130, cloche(0.4, 0.4)); break;
+    case 'inverse': souffle(filtre('bandpass', 400, 5000, cloche(1, 0.96))); break;
     case 'montee': souffle(filtre('bandpass', 200, 7000, cloche(0.8, 1.9))); osc('sawtooth', 90, 900, cloche(0.16, 1.9)); break;
+    case 'monteelongue': souffle(filtre('bandpass', 150, 9000, cloche(0.8, 3.9))); osc('sawtooth', 55, 880, cloche(0.14, 3.9)); osc('sawtooth', 55.6, 892, cloche(0.14, 3.9)); break;
+    case 'descente': souffle(filtre('bandpass', 6000, 150, g(0.8))); osc('sawtooth', 700, 50, g(0.18)); break;
+    case 'pellicule': souffle(filtre('highpass', 1800, 4500, cloche(0.5, 0.2))); souffle(filtre('bandpass', 700, 2400, cloche(0.4, 0.3))); break;
+    case 'impact': osc('sine', 130, 32, g(1)); souffle(filtre('lowpass', 2500, 80, g(0.6, 0, 0.5))); break;
     case 'bass': osc('sine', 110, 26, g(1)); break;
+    case 'boum': osc('sine', 75, 24, g(1)); osc('triangle', 150, 30, g(0.4, 0, 1)); souffle(filtre('lowpass', 1200, 40, g(0.7, 0, 1.4))); break;
+    case 'coup': osc('sine', 95, 40, g(1)); souffle(filtre('lowpass', 500, 90, g(0.5, 0, 0.15))); break;
+    case 'gong': for (const [k, v] of [[1, 0.4], [1.52, 0.25], [2.07, 0.2], [2.71, 0.14], [3.6, 0.1]]) osc('sine', 110 * k, 109 * k, g(v, 0, d / k ** 0.4)); break;
+    case 'tambour': osc('sine', 190, 65, g(0.9)); souffle(filtre('lowpass', 900, 200, g(0.3, 0, 0.12))); break;
+    case 'caisse': osc('triangle', 210, 150, g(0.5, 0, 0.14)); souffle(filtre('highpass', 1500, 1200, g(0.6))); break;
+    case 'verre': for (let i = 0; i < 9; i++) osc('sine', 2200 + Math.random() * 5200, 2100 + Math.random() * 5000, g(0.13, i * 0.03, 0.25 + i * 0.06), i * 0.03, 0.25 + i * 0.06); souffle(filtre('highpass', 4500, 5500, g(0.35, 0, 0.25))); break;
+    case 'pop': osc('sine', 380, 1100, g(0.8)); break;
+    case 'clic': souffle(filtre('highpass', 2500, 2400, g(0.7))); break;
+    case 'ding': osc('sine', 1568, 1560, g(0.5)); osc('sine', 3136, 3130, g(0.2, 0, 0.7)); break;
+    case 'notification': note(880, 0, 0.25, 0.35, 'sine'); note(1319, 0.13, 0.5, 0.35, 'sine'); break;
+    case 'succes': [523, 659, 784, 1047].forEach((n, i) => note(n, i * 0.1, 0.45, 0.28)); break;
     case 'erreur': osc('square', 180, 178, g(0.25, 0, 0.2), 0, 0.2); osc('square', 140, 138, g(0.25, 0.25, 0.6), 0.25, 0.6); break;
-    case 'laser': osc('sawtooth', 2200, 120, g(0.35)); break;
+    case 'bip': osc('sine', 1000, 999.9, tenue(0.4, 0.004)); break;
+    case 'compte': [0, 1, 2].forEach((t) => note(880, t, 0.12, 0.35, 'sine')); note(1760, 2.99, 0.4, 0.35, 'sine'); break;
+    case 'declencheur': souffle(filtre('highpass', 2200, 2000, g(0.7, 0, 0.05))); souffle(filtre('highpass', 1500, 1400, g(0.7, 0.12, 0.2))); break;
+    case 'clavier': for (let t = 0.02, i = 0; t < d - 0.08; t += 0.08 + Math.random() * 0.12, i++) { souffle(filtre('bandpass', 1800 + Math.random() * 1200, 1700, g(0.8, t, t + 0.035))); } break;
     case 'piece': osc('square', 988, 987, g(0.2, 0, 0.1), 0, 0.09); osc('square', 1319, 1318, g(0.22, 0.09), 0.09); break;
+    case 'laser': osc('sawtooth', 2200, 120, g(0.35)); break;
+    case 'saut': osc('square', 180, 760, g(0.25)); break;
+    case 'bonus': [392, 523, 659, 784, 1047, 1319].forEach((n, i) => note(n, i * 0.07, 0.25, 0.2, 'square')); break;
+    case 'perdu': [392, 370, 349, 262].forEach((n, i) => note(n, i * 0.24, 0.42, 0.24, 'square')); break;
+    case 'explosion': souffle(filtre('lowpass', 5000, 45, g(1))); osc('sine', 90, 22, g(0.9)); break;
+    case 'glitch': for (let i = 0; i < 12; i++) { const t = i * 0.045; osc('square', 100 + Math.random() * 3500, 100 + Math.random() * 3500, g(0.18, t, t + 0.035), t, t + 0.035); } break;
+    case 'pluie': souffle(filtre('highpass', 1200, 1200, tenue(0.22))); souffle(filtre('bandpass', 5200, 5200, tenue(0.3), 0.6)); break;
+    case 'vent': souffle(filtre('bandpass', 420, 420, vague(0.17, 0.35, 0.6, tenue(1, 1)), 2.2)); souffle(filtre('bandpass', 800, 800, vague(0.29, 0.2, 0.2, tenue(0.6, 1)), 3)); break;
+    case 'vagues': souffle(filtre('lowpass', 900, 900, vague(0.22, 0.4, 0.45, tenue(0.9, 1)))); souffle(filtre('highpass', 2500, 2500, vague(0.22, 0.09, 0.09, tenue(0.8, 1)))); break;
+    case 'vinyle': souffle(filtre('bandpass', 2500, 2500, tenue(0.035, 0.1))); for (let i = 0; i < 46; i++) { const t = Math.random() * (d - 0.02); souffle(filtre('highpass', 1800, 1700, g(0.1 + Math.random() * 0.4, t, t + 0.006))); } break;
+    case 'battement': for (let t = 0; t < d - 0.4; t += 0.9) { osc('sine', 62, 38, g(1, t, t + 0.16), t, t + 0.16); osc('sine', 55, 34, g(0.75, t + 0.26, t + 0.44), t + 0.26, t + 0.44); } break;
+    case 'horloge': for (let i = 0; i < d * 2; i++) souffle(filtre('bandpass', i % 2 ? 1700 : 2400, i % 2 ? 1700 : 2400, g(1.2, i * 0.5, i * 0.5 + 0.03), 6)); break;
+    case 'suspense': osc('sawtooth', 55, 58, filtre('lowpass', 200, 700, tenue(0.5, 1.5))); osc('sawtooth', 55.5, 58.8, filtre('lowpass', 200, 700, tenue(0.4, 1.5))); osc('sine', 440, 466, tenue(0.05, 2)); break;
+    case 'foule': for (let i = 0; i < 420; i++) { const t = Math.random() * (d - 0.1); souffle(filtre('bandpass', 900 + Math.random() * 1900, 1200, g(0.2 * Math.min(1, t * 3, (d - t) * 1.2), t, t + 0.03), 2)); } break;
   }
   return new File([wav(await x.startRendering())], `${BRUITAGES[nom]}.wav`, { type: 'audio/wav' });
 }

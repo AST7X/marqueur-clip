@@ -1,12 +1,16 @@
 // Moteur de rendu WebGL2, partagé par l'aperçu et l'export.
 import * as S from './shaders.js';
-import { apparence, principaleA, dureeClip, finClip, REGLAGES_NEUTRES } from './projet.js';
-import { dessinerTexte, cleTexte } from './texte.js';
+import { apparence, principaleA, masqueA, dureeClip, finClip, vitesseA, REGLAGES_NEUTRES } from './projet.js';
+import { dessinerTexte, cleTexte, etatTexte } from './texte.js';
+import { valeursRoues, rouesUtiles, courbesUtiles, tableCourbes } from './etalonnage.js';
+import { correction } from './stabilisation.js';
+import { medias } from './medias.js';
 
-const FUSIONS = { normal: 0, produit: 1, ecran: 2, ajout: 3, incrustation: 4, sombre: 5, clair: 6, difference: 7, douce: 8 };
-const FORMES = { cercle: 1, rectangle: 2, lineaire: 3, bande: 4, coeur: 5, etoile: 6 };
-const numeroEffet = Object.fromEntries(S.EFFETS.map(([id, , n]) => [id, n]));
-const numeroTransition = Object.fromEntries(S.TRANSITIONS.map(([id, , n]) => [id, n]));
+export const FUSIONS = { normal: 0, produit: 1, ecran: 2, ajout: 3, incrustation: 4, sombre: 5, clair: 6, difference: 7, douce: 8, eclat: 9, brulage: 10, dure: 11, exclusion: 12, retrait: 13, teinte: 14 };
+const FORMES = { cercle: 1, rectangle: 2, lineaire: 3, bande: 4, coeur: 5, etoile: 6, triangle: 7, losange: 8, hexagone: 9 };
+const NEUTRES = Object.keys(REGLAGES_NEUTRES), connus = new Set(S.EFFETS.map((e) => e[0])), variantes = new Map();
+/** Programme de couleurs qui contient juste ce que demande ce clip. */
+function variante(o) { const cle = JSON.stringify(o); if (!variantes.has(cle)) variantes.set(cle, S.shaderEffet(o)); return variantes.get(cle); }
 const rvb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 export class Moteur {
@@ -17,7 +21,7 @@ export class Moteur {
     this.flottant = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
     this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     gl.bindVertexArray(gl.createVertexArray());
-    this.progs = new Map(); this.cibles = new Map(); this.textes = new Map();
+    this.progs = new Map(); this.cibles = new Map(); this.textes = new Map(); this.couples = new Map(); this.traces = new Map(); this.luts = new Map(); this.courbes = new Map(); this.coteFlux = 512;
     this.vide = this.creerTexture(1, 1, new Uint8Array(4)); // créée d'avance : la créer pendant une passe écraserait l'unité 0
   }
   detruire() { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); this.toile.width = this.toile.height = 1; }
@@ -54,6 +58,7 @@ export class Moteur {
       const u = p.u[nom]; if (!u) continue;
       switch (u.type) {
         case gl.SAMPLER_2D: gl.activeTexture(gl.TEXTURE0 + unite); gl.bindTexture(gl.TEXTURE_2D, v?.tex ?? v ?? this.vide); gl.uniform1i(u.ou, unite++); break;
+        case gl.SAMPLER_3D: gl.activeTexture(gl.TEXTURE0 + unite); gl.bindTexture(gl.TEXTURE_3D, v); gl.uniform1i(u.ou, unite++); break;
         case gl.FLOAT: u.tableau ? gl.uniform1fv(u.ou, v) : gl.uniform1f(u.ou, v); break;
         case gl.FLOAT_VEC2: gl.uniform2fv(u.ou, v); break;
         case gl.FLOAT_VEC3: gl.uniform3fv(u.ou, v); break;
@@ -108,33 +113,57 @@ export class Moteur {
     return tex;
   }
 
-  // ---------- Mouvement fluide ----------
-  /** Crée l'image située à la fraction t entre A et B ({tex, l, h} avec mipmaps). */
-  interpoler(nom, A, B, t, cleCouple) {
-    if (!this.flottant) return this.melanger(nom, A, B, t);
-    const k = 512 / Math.max(A.l, A.h), l = Math.max(16, Math.round(A.l * k)), h = Math.max(16, Math.round(A.h * k));
-    const a = this.cible('flux-a', l, h, 'RGBA8', true), b = this.cible('flux-b', l, h, 'RGBA8', true);
-    if (this.couple !== cleCouple) {
-      const plein = { uRot: 0, uRect: [0, 0, 1, 1] };
+  // ---------- Mouvement fluide et flou de mouvement ----------
+  /** Déplacement de chaque point entre A et B, vu depuis l'instant t (de 0 à 1) entre les deux. */
+  flux(prefixe, A, B, t, cle, cote) {
+    const k = cote / Math.max(A.l, A.h), l = Math.max(16, Math.round(A.l * k)), h = Math.max(16, Math.round(A.h * k));
+    const a = this.cible(`${prefixe}-a`, l, h, 'RGBA8', true), b = this.cible(`${prefixe}-b`, l, h, 'RGBA8', true);
+    if (this.couples.get(prefixe) !== cle) {
+      const plein = { uRot: 0, uRect: [0, 0, 1, 1] }; this.couples.set(prefixe, cle);
       this.passe(S.COPIE, a, { uTex: A.tex, ...plein }); this.mip(a.tex);
       this.passe(S.COPIE, b, { uTex: B.tex, ...plein }); this.mip(b.tex);
     }
     let avant = null;
-    for (let n = 5; n >= 1; n--) {
-      const d = 2 ** n, ln = Math.max(2, Math.round(l / d)), hn = Math.max(2, Math.round(h / d));
-      const brut = this.cible(`flux-b${n}`, ln, hn, 'RGBA16F'), net = this.cible(`flux-n${n}`, ln, hn, 'RGBA16F');
+    for (let n = 5; n >= 0; n--) { // du plus grossier au demi-pixel
+      const d = 2 ** n, z = Math.max(2, d), ln = Math.max(2, Math.round(l / z)), hn = Math.max(2, Math.round(h / z));
+      const brut = this.cible(`${prefixe}-b${n}`, ln, hn, 'RGBA16F'), net = this.cible(`${prefixe}-n${n}`, ln, hn, 'RGBA16F');
       this.passe(S.FLUX, brut, { uA: a, uB: b, uAvant: avant, uT: t, uNiveau: n, uPas: [d / l, d / h], uPremier: !avant, uRayon: avant ? 1 : 2 });
       this.passe(S.FLUX_LISSE, net, { uAvant: brut });
       avant = net;
     }
-    // Affinage au demi-pixel
-    const brut = this.cible('flux-b0', l >> 1, h >> 1, 'RGBA16F'), net = this.cible('flux-n0', l >> 1, h >> 1, 'RGBA16F');
-    this.passe(S.FLUX, brut, { uA: a, uB: b, uAvant: avant, uT: t, uNiveau: 0, uPas: [1 / l, 1 / h], uPremier: false, uRayon: 1 });
-    this.passe(S.FLUX_LISSE, net, { uAvant: brut });
+    return avant;
+  }
+  /** Crée l'image située à la fraction t entre A et B ({tex, l, h} avec mipmaps). */
+  interpoler(nom, A, B, t, cleCouple) {
+    if (!this.flottant) return this.melanger(nom, A, B, t);
+    const net = this.flux('flux', A, B, t, cleCouple, 512);
     if (this.couple !== cleCouple) { this.couple = cleCouple; this.coupure = this.coutMoyen(net) > 0.13; }
     if (this.coupure) return t < 0.5 ? A : B; // changement de plan : surtout ne rien mélanger
     const r = this.cible(nom, A.l, A.h);
     this.passe(S.FLUX_RENDU, r, { uA: A, uB: B, uFlux: net, uT: t });
+    return r;
+  }
+  /** Flou de mouvement : étale l'image le long du déplacement mesuré avec l'image voisine (img.voisin). */
+  flouMouvement(nom, img, clip, t) {
+    const f = clip.flouMouv, v = img.voisin; if (!f?.force || f.image === false || !v?.tex || !this.flottant || Math.abs(v.dt) < 1e-4 || Math.abs(v.dt) > 0.25) return img;
+    const K = (f.force * 0.1 * Math.abs(vitesseA(clip, t))) / v.dt, cle = `${clip.id}|${v.cle}|${K.toFixed(4)}`, r = this.cible(`${nom}-mouv`, img.l, img.h);
+    if (r.cle !== cle || r.source !== img.tex) {
+      const F = this.flux('mouv', img, v, 0, `${clip.id}|${v.cle}`, this.coteFlux), asp = img.l / img.h, l = Math.max(4, Math.round(F.l / 6)), h = Math.max(4, Math.round(F.h / 6));
+      const m1 = this.cible('mouv-m1', l, h, 'RGBA16F'), m2 = this.cible('mouv-m2', l, h, 'RGBA16F');
+      this.passe(S.VITESSE_MAX, m1, { uFlux: F, uPas: [1 / F.l, 1 / F.h], uAsp: asp, uVoisins: false });
+      this.passe(S.VITESSE_MAX, m2, { uFlux: m1, uPas: [1 / l, 1 / h], uAsp: asp, uVoisins: true });
+      this.passe(S.FLOU_MOUVEMENT, r, { uTex: img, uFlux: F, uMax: m2, uK: K, uAsp: asp, uBorne: 0.16 }); r.cle = cle; r.source = img.tex;
+    }
+    return { tex: r.tex, l: r.l, h: r.h, masque: img.masque };
+  }
+  /** Traînée : ce qui vient de passer s'efface peu à peu derrière le mouvement. */
+  trainee(img, clip, t) {
+    const k = clip.flouMouv?.trainee; if (!k) return img;
+    const q = Math.min(1, (Math.max(this.l, this.h) * 1.1) / Math.max(img.l, img.h)), l = Math.max(2, Math.round(img.l * q)), h = Math.max(2, Math.round(img.h * q));
+    let e = this.traces.get(clip.id); if (!e) this.traces.set(clip.id, e = { t: NaN, n: 0 }); e.vu = this.numero;
+    const dt = t - e.t, suite = dt > 1e-6 && dt < 0.3 && e.l === l && e.h === h; if (Math.abs(dt) <= 1e-6 && e.l === l && e.h === h && e.tex === img.tex) return this.cible(`trace${e.n}-${clip.id}`, l, h);
+    const avant = this.cible(`trace${e.n}-${clip.id}`, l, h); e.n ^= 1; const r = this.cible(`trace${e.n}-${clip.id}`, l, h);
+    this.passe(S.TRAINEE, r, { uTex: img, uAvant: avant, uReste: suite ? 0.94 * Math.exp(-dt / (0.02 + 0.3 * k)) : 0 }); Object.assign(e, { t, l, h, tex: img.tex });
     return r;
   }
   melanger(nom, A, B, t) {
@@ -155,28 +184,43 @@ export class Moteur {
   // ---------- Composition ----------
   /** Effets et couleurs d'un clip ; renvoie l'image d'origine si rien n'est à faire. */
   traiter(nom, img, clip, t) {
-    const r = { ...REGLAGES_NEUTRES, ...clip.reglages }, f = clip.filtre, F = f && S.FILTRES[f.nom], k = f?.force ?? 0;
-    const effets = (clip.effets ?? []).slice(0, 4);
-    const actif = effets.length || F || clip.fondVert || (clip.detourage && img.masque) || Object.keys(REGLAGES_NEUTRES).some((n) => r[n]);
+    const r = { ...REGLAGES_NEUTRES, ...clip.reglages }, f = clip.filtre, F = f && S.FILTRES[f.nom], k = f?.force ?? 0, z = clip.etalon;
+    const effets = (clip.effets ?? []).filter((e) => connus.has(e.nom)).slice(0, 4), roues = rouesUtiles(z?.roues) || !!z?.accord, courbes = courbesUtiles(z?.courbes), hsl = !!z?.hsl?.some((v) => v.some(Boolean)), isoler = !!z?.isoler, lut = z?.lut && this.lut(z.lut.media), personne = !!(clip.detourage && img.masque);
+    const actif = effets.length || F || clip.fondVert || personne || roues || courbes || hsl || isoler || lut || NEUTRES.some((n) => r[n]);
     if (!actif) return img;
     const q = Math.min(1, Math.max(this.l, this.h) * 1.5 / Math.max(img.l, img.h)), l = Math.max(2, Math.round(img.l * q)), h = Math.max(2, Math.round(img.h * q));
     let source = img;
     if (r.flou > 0) source = this.flouter(`${nom}-flou`, img, r.flou * 0.02);
-    const c = this.cible(nom, l, h), type = [0, 0, 0, 0], force = [0, 0, 0, 0];
-    effets.forEach((e, i) => { type[i] = numeroEffet[e.nom] ?? 0; force[i] = e.force; });
-    const o = (v) => (F?.[v] ?? 0) * k, teinte = (v) => (F?.[v] ?? [0, 0, 0]).map((x) => x * k);
-    this.passe(S.EFFET, c, {
-      uTex: source, uMasque: img.masque, uTaille: [l, h], uTemps: t, uType: type, uForce: force, uOpaque: clip.genre === 'effet',
+    const c = this.cible(nom, l, h), force = [0, 0, 0, 0]; effets.forEach((e, i) => { force[i] = e.force; });
+    const o = (v) => (F?.[v] ?? 0) * k, teinte = (v) => (F?.[v] ?? [0, 0, 0]).map((x) => x * k), net = r.nettete + o('nettete'), i = z?.isoler, d = { mode: 'enlever', force: 0.5, contour: 0, contourCouleur: '#ffffff', couleur: '#ffb26b', ...clip.fondPers };
+    this.passe(variante({ effets: effets.map((e) => e.nom), bruit: r.bruit > 0, peau: r.peau > 0, nettete: net > 0, cle: !!clip.fondVert, personne, roues, courbes, hsl, isoler, lut: !!lut }), c, {
+      uTex: source, uMasque: img.masque, uTaille: [l, h], uTemps: t, uForce: force, uOpaque: clip.genre === 'effet', uBruit: r.bruit,
       uExpo: r.exposition + o('lum') * 1.5, uContraste: r.contraste * 0.8 + o('contraste'), uSat: Math.max(-1, r.saturation + o('sat')),
-      uTemp: r.temperature + o('temp'), uTeinte: r.teinte, uLumieres: r.lumieres, uOmbres: r.ombres, uNettete: r.nettete + o('nettete'),
+      uTemp: r.temperature + o('temp'), uTeinte: r.teinte, uLumieres: r.lumieres, uOmbres: r.ombres, uNettete: net,
       uDelave: r.delave * 0.4 + o('delave'), uVignette: r.vignette + o('vignette'), uGrain: r.grain + o('grain'), uPeau: r.peau,
-      uTO: teinte('o'), uTL: teinte('l'), uAMasque: !!(clip.detourage && img.masque),
-      uCle: !!clip.fondVert, uCouleurCle: rvb(clip.fondVert?.couleur ?? '#00ff00'), uTolCle: [clip.fondVert?.tolerance ?? 0.4, clip.fondVert?.douceur ?? 0.3],
+      uTO: teinte('o'), uTL: teinte('l'),
+      ...(clip.fondVert && { uCouleurCle: rvb(clip.fondVert.couleur), uTolCle: [clip.fondVert.tolerance ?? 0.4, clip.fondVert.douceur ?? 0.3] }),
+      ...((roues || z?.accord) && accorder(valeursRoues(z.roues), z.accord)), ...(courbes && { uCourbes: this.textureCourbes(z.courbes) }), ...(hsl && { uHSL: z.hsl.flat() }), ...(lut && { uLut: lut.tex, uLutP: [z.lut.force ?? 1, lut.n] }),
+      ...(isoler && { uQ: teinteDe(i.couleur), uQT: [i.tolerance, i.douceur, i.voir ? 2 : i.gris ? 1 : 0, i.inverse ? 1 : 0], uQR: [i.teinte, i.saturation, i.exposition, i.temperature] }),
+      ...(personne && { uPers: [d.mode === 'enlever' ? 1 : 0, d.mode === 'flou' ? d.force : 0, d.contour, d.mode === 'sombre' ? d.force : 0], uPersC: rvb(d.contourCouleur), uPersF: [...rvb(d.couleur), d.mode === 'couleur' ? 1 : 0], uFlouT: d.mode === 'flou' ? this.flouter(`${nom}-pers`, img, 0.01 + d.force * 0.05) : null }),
     });
     return c;
   }
+  textureCourbes(courbes) {
+    const cle = JSON.stringify(courbes); let t = this.courbes.get(cle); if (t) return t;
+    if (this.courbes.size > 12) { const [v, x] = this.courbes.entries().next().value; this.gl.deleteTexture(x); this.courbes.delete(v); }
+    this.courbes.set(cle, t = this.creerTexture(256, 1, tableCourbes(courbes))); return t;
+  }
+  /** Texture 3D d'une LUT importée (média de genre « lut »). */
+  lut(id) {
+    const l = medias.get(id)?.lut; if (!l) return null; let x = this.luts.get(id); if (x) return x;
+    const gl = this.gl, tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, tex); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, l.n, l.n, l.n, 0, gl.RGBA, gl.UNSIGNED_BYTE, l.donnees);
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, p, gl.LINEAR); for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, p, gl.CLAMP_TO_EDGE);
+    this.luts.set(id, x = { tex, n: l.n }); return x;
+  }
+  /** Flou doux. Travaille sur une image d'autant plus petite que le flou est grand. */
   flouter(nom, img, rayon) {
-    const k = Math.min(1, 480 / Math.max(img.l, img.h)), l = Math.max(2, Math.round(img.l * k)), h = Math.max(2, Math.round(img.h * k));
+    const cote = TAILLES_FLOU.find((t) => t >= Math.min(1500, 5 / rayon)) ?? 1600, k = Math.min(1, cote / Math.max(img.l, img.h)), l = Math.max(2, Math.round(img.l * k)), h = Math.max(2, Math.round(img.h * k));
     const a = this.cible(`${nom}1`, l, h), b = this.cible(`${nom}2`, l, h), asp = l / h;
     this.passe(S.COPIE, a, { uTex: img, uRot: 0, uRect: [0, 0, 1, 1] });
     for (let i = 0; i < 2; i++) {
@@ -193,36 +237,51 @@ export class Moteur {
     let k;
     if (clip.genre === 'texte' || clip.genre === 'autocollant') k = 1;
     else k = this.plein?.has(clip.id) ? Math.max(W / cl, H / ch) : Math.min(W / cl, H / ch);
-    return { cx: W * (0.5 + e.x), cy: H * (0.5 + e.y), l: cl * k * e.echelle, h: ch * k * e.echelle, rot: e.rot * Math.PI / 180, opacite: e.opacite, lettres: e.lettres };
+    return { cx: W * (0.5 + e.x), cy: H * (0.5 + e.y), l: cl * k * e.echelle * Math.abs(e.ex), h: ch * k * e.echelle * Math.abs(e.ey), rot: e.rot * Math.PI / 180, opacite: e.opacite, flou: e.flou, volet: e.volet, retourne: [e.ex < 0, e.ey < 0] };
+  }
+  /** Positions prises par le clip pendant que l'obturateur est ouvert, ou null s'il ne bouge pas. */
+  gestes(clip, t, img, b) {
+    const f = clip.flouMouv; if (!f?.force || f.gestes === false || !(clip.cles.length || clip.animE || clip.animS || clip.animB)) return null;
+    const T = f.force / 14, d = dureeClip(clip), a = Math.max(0, t - T / 2), z = Math.min(d, t + T / 2), n = 16, l = [];
+    for (let i = 0; i < n; i++) l.push(this.boite(clip, a + ((z - a) * (i + 0.5)) / n, img.l, img.h));
+    const ecart = Math.max(...l.map((x) => Math.max(Math.abs(x.cx - b.cx) + Math.abs(x.l - b.l) / 2, Math.abs(x.cy - b.cy) + Math.abs(x.h - b.h) / 2, Math.abs(x.rot - b.rot) * Math.max(b.l, b.h) / 2)));
+    return ecart > 1 ? l : null;
   }
 
   poser(cible, clip, img, t, nom) {
     const gl = this.gl, texte = clip.genre === 'texte' || clip.genre === 'autocollant';
-    const b = this.boite(clip, t, img.l, img.h);
-    if (b.opacite <= 0 || b.l < 0.5 || b.h < 0.5) return;
-    const im = this.traiter(`fx-${nom}`, img, clip, t), r = clip.recadrage, m = clip.masque, fusion = FUSIONS[clip.melange] ?? 0;
+    const b = this.boite(clip, t, img.l, img.h), G = this.gestes(clip, t, img, b);
+    if (!G && (b.opacite <= 0 || b.l < 0.5 || b.h < 0.5)) return;
+    let im = this.traiter(`fx-${nom}`, texte ? img : this.flouMouvement(`fx-${nom}`, img, clip, t), clip, t);
+    if (!texte) im = this.trainee(im, clip, t);
+    if (b.flou > 0.01) im = this.flouter(`anim-${nom}`, im, b.flou * (texte ? 0.22 : 0.05));
+    this.coller(cible, clip, im, G ?? [b], texte, texte ? null : correction(clip, t), b, t);
+  }
+  /** Colle une image traitée sur la scène, avec masque, coins, bordure et fusion. */
+  coller(cible, clip, im, poses, texte, stab, b, t) {
+    const gl = this.gl, r = clip.recadrage, m = masqueA(clip.masque, t), fusion = FUSIONS[clip.melange] ?? 0, P = [], R = [];
+    for (const x of poses) { P.push(x.cx, x.cy, Math.max(0.5, x.l), Math.max(0.5, x.h)); R.push(x.rot, Math.max(0, Math.min(1, x.opacite))); }
     let fond = null;
     if (fusion) {
       fond = this.cible('copie', cible.l, cible.h);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, cible.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fond.fbo);
       gl.blitFramebuffer(0, 0, cible.l, cible.h, 0, 0, cible.l, cible.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     } else { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
-    this.passe(S.CALQUE, cible, {
-      uTex: im, uFond: fond, uTexTaille: [im.l, im.h], uScene: [this.l, this.h], uCentre: [b.cx, b.cy], uTailleQ: [b.l, b.h], uRot: b.rot, uOpacite: Math.min(1, b.opacite),
-      uMiroir: [clip.miroirH ? 1 : 0, clip.miroirV ? 1 : 0], uCadre: [r.g, r.h, 1 - r.g - r.d, 1 - r.h - r.b], uFusion: fusion,
-      uForme: m ? FORMES[m.forme] : 0, uMasqueP: m ? [m.x, m.y, m.l, m.h] : [0, 0, 1, 1], uMasqueQ: m ? [m.rot * Math.PI / 180, m.douceur, m.inverse ? 1 : 0] : [0, 0, 0],
-      uFin: !texte && b.l > im.l * 1.05,
+    this.passe(poses.length > 1 ? S.CALQUE_GESTE : S.CALQUE, cible, {
+      uTex: im, uFond: fond, uTexTaille: [im.l, im.h], uScene: [this.l, this.h], uPose: P, uTour: R, uN: poses.length, uOpacite: 1, uVolet: b.volet,
+      uMiroir: [!clip.miroirH !== !b.retourne[0] ? 1 : 0, !clip.miroirV !== !b.retourne[1] ? 1 : 0], uCadre: [r.g, r.h, 1 - r.g - r.d, 1 - r.h - r.b], uFusion: fusion,
+      uForme: m ? FORMES[m.forme] ?? 0 : 0, uMasqueP: m ? [m.x, m.y, m.l, m.h] : [0, 0, 1, 1], uMasqueQ: m ? [m.rot * Math.PI / 180, m.douceur, m.inverse ? 1 : 0] : [0, 0, 0],
+      uCoins: [clip.coins ?? 0, clip.bord ?? 0], uBordC: rvb(clip.bordCouleur ?? '#ffffff'), uStabilise: !!stab, uStab: stab ?? [0, 0, 0, 1], uFin: !texte && b.l > im.l * 1.05,
     });
     gl.disable(gl.BLEND);
   }
 
-  imageTexte(clip, t, lettres) {
-    const petit = Math.min(this.l, this.h), actif = clip.mots ? clip.mots.findLastIndex((m) => t >= m.t0) : -1;
-    const cle = cleTexte(clip, petit, this.l, lettres, actif);
+  imageTexte(clip, t) {
+    const petit = Math.min(this.l, this.h), etat = etatTexte(clip, t), cle = cleTexte(clip, petit, this.l, etat);
     let x = this.textes.get(clip.id);
     if (x?.cle !== cle) {
-      const toile = dessinerTexte(clip, petit, this.l, this.h, lettres, actif, x?.toile);
-      x = { cle, toile, l: toile.width, h: toile.height, tex: this.envoyer(x?.tex, toile) };
+      const toile = dessinerTexte(clip, petit, this.l, this.h, etat, x?.toile);
+      x = { cle, toile, l: toile.width, h: toile.height, utile: toile.utile, tex: this.envoyer(x?.tex, toile) };
       this.textes.set(clip.id, x);
     }
     x.vu = this.numero;
@@ -249,7 +308,7 @@ export class Moteur {
     else {
       const A = this.cible('tr-a', W, H), B = this.cible('tr-b', W, H);
       principal(A, m.a, 'a'); principal(B, m.b, 'b');
-      this.passe(S.TRANSITION, scene, { uA: A, uB: B, uU: m.avance, uAsp: W / H, uNom: numeroTransition[m.nom] ?? 0 });
+      this.passe(S.shaderTransition(m.nom), scene, { uA: A, uB: B, uU: m.avance, uAsp: W / H });
     }
     const visibles = p.calques.filter((c) => t >= c.debut && t < finClip(c));
     const ordre = (c) => (c.genre === 'effet' ? 1 : c.genre === 'texte' ? 2 : 0);
@@ -257,14 +316,22 @@ export class Moteur {
       const local = t - c.debut;
       if (c.genre === 'effet') {
         const r = this.traiter('fx-scene', { tex: scene.tex, l: W, h: H }, c, local);
-        if (r.tex !== scene.tex) this.passe(S.COPIE, scene, { uTex: r, uRot: 0, uRect: [0, 0, 1, 1] });
-      } else if (c.genre === 'texte' || c.genre === 'autocollant') this.poser(scene, c, this.imageTexte(c, local, apparence(c, local).lettres), local, 'texte');
+        if (r.tex === scene.tex) continue;
+        if (!c.masque && c.opacite >= 1) this.passe(S.COPIE, scene, { uTex: r, uRot: 0, uRect: [0, 0, 1, 1] });
+        else { const b = { cx: W / 2, cy: H / 2, l: W, h: H, rot: 0, opacite: c.opacite, volet: [1, 1], retourne: [false, false] }; this.coller(scene, { ...c, melange: 'normal', miroirH: false, miroirV: false }, r, [b], false, null, b, local); }
+      } else if (c.genre === 'texte' || c.genre === 'autocollant') this.poser(scene, c, this.imageTexte(c, local), local, 'texte');
       else { const img = images(c, local); if (img) this.poser(scene, c, img, local, 'calque'); }
     }
     this.passe(S.FINAL, null, { uTex: scene, uNet: nettete });
     for (const [id, x] of this.textes) if (x.vu < this.numero - 60) { this.gl.deleteTexture(x.tex); this.textes.delete(id); }
+    for (const [id, x] of this.traces) if (x.vu < this.numero - 60) { this.libererCible(`trace0-${id}`); this.libererCible(`trace1-${id}`); this.traces.delete(id); }
   }
 }
 
+/** Ajoute l'accord avec un autre clip (gain et décalage par couleur) aux roues. */
+const accorder = (v, a) => { if (a) { v.uGain = v.uGain.map((x, i) => x * a.g[i]); v.uOffset = v.uOffset.map((x, i) => x + a.o[i]); } return v; };
+const TAILLES_FLOU = [240, 360, 540, 810, 1200, 1600];
+/** Teinte (0 à 1), saturation et valeur d'une couleur #rrggbb. */
+const teinteDe = (hex) => { const [r, v, b] = rvb(hex), M = Math.max(r, v, b), d = M - Math.min(r, v, b); const t = !d ? 0 : M === r ? ((v - b) / d + 6) % 6 : M === v ? (b - r) / d + 2 : (r - v) / d + 4; return [t / 6, M ? d / M : 0, M]; };
 const MESURE = S.COPIE.replace('sortie = texture(uTex,p);', 'sortie = vec4(vec3(min(1.,texture(uTex,p).z*2.)),1.);');
 export { dureeClip };
