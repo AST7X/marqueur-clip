@@ -1,4 +1,4 @@
-// Outils de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/outils.cjs [preparation|texte|couleur|rendu|flou|suivi|son]
+// Outils de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/outils.cjs [preparation|texte|couleur|rendu|realisme|fond|flou|suivi|son]
 const { assert, fs, path, ok, proche } = require('./commun.cjs');
 
 /** Fabrique une vidéo : décor texturé et, au choix, une cible qui traverse l'image ou une caméra qui tremble. */
@@ -10,6 +10,7 @@ const fabriquer = async ({ app, dossier }, nom, o) => {
     const decor = await image(640, 360, (x) => { x.fillStyle = '#28303a'; x.fillRect(0, 0, 640, 360); for (let i = 0; i < 260; i++) { x.fillStyle = `hsl(${200 + alea() * 60} 20% ${15 + alea() * 40}%)`; x.fillRect(alea() * 640, alea() * 360, 10 + alea() * 40, 10 + alea() * 40); } });
     const p = P.nouveauProjet(), fond = P.nouveauClip('image', { media: decor, a: o.duree }); p.principale = [fond];
     if (o.tremble) { fond.echelle = 1.25; for (let i = 0; i <= o.duree * 15; i++) fond.cles.push({ t: i / 15, x: (alea() - 0.5) * 0.05, y: (alea() - 0.5) * 0.05, echelle: 1.25, rot: 0, opacite: 1, e: 'lineaire' }); }
+    if (o.vert) p.principale = [P.nouveauClip('image', { media: await image(640, 360, (x) => { x.fillStyle = '#18b43c'; x.fillRect(0, 0, 640, 360); }), a: o.duree })]; if (o.bandes) Object.assign(fond, { echelle: 0.6, recadrage: { g: 0.12, d: 0.12, h: 0, b: 0 } });
     if (o.cible) { const cible = await image(90, 90, (x) => { x.fillStyle = '#ffe04a'; x.fillRect(0, 0, 90, 90); x.fillStyle = '#c01818'; x.fillRect(12, 12, 30, 30); x.fillRect(50, 48, 28, 28); x.fillStyle = '#101010'; x.fillRect(52, 14, 20, 20); }), pos = (t, x) => ({ t, x, y: 0, echelle: 0.25, rot: 0, opacite: 1, e: 'lineaire' }); p.calques = [P.nouveauClip('image', { media: cible, debut: 0, a: o.duree, echelle: 0.25, cles: [pos(0, -0.3), pos(o.duree, 0.3)] })]; }
     P.enchainer(p); return [...new Uint8Array(await (await exporter(p, { l: o.l ?? 640, h: o.h ?? 360, ips: 30, fluide: false })).fichier.arrayBuffer())];
   }, o)));
@@ -80,11 +81,51 @@ require('./commun.cjs')({
     assert.equal(r.e, 0); assert.ok(r.ia < r.lisse * 0.85, `écart à l'original : réseau ${r.ia}, lisse ${r.lisse}`); assert.ok(r.couture <= 3, `couture de ${r.couture}`); ok('agrandissement par réseau de neurones, sans couture');
     const film = await fabriquer(o, 'decor.mp4', { duree: 0.4 }); await importer('#nouveau', [film, film]); await poser(page, 0.2);
     const relief = () => app(() => { const c = app.capture(480), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 4; i < d.length; i += 4) s += Math.abs(d[i] - d[i - 4]); return s / d.length; }), avant = await relief();
-    await outil('Rendu IA'); await page.click('#panneau .interrupteur >> nth=0'); await clicChoix(page, 'Extrême'); await page.waitForTimeout(400); const fort = await relief(); assert.ok(fort > avant * 1.15, `relief ${avant} puis ${fort}`);
+    await outil('Style DLSS 5'); await page.click('#panneau .interrupteur >> nth=0'); await page.click('#panneau .grille button:has-text("Extrême")'); await page.waitForTimeout(400); const fort = await relief(); assert.ok(fort > avant * 1.15, `relief ${avant} puis ${fort}`);
     await page.locator('#panneau .comparer').scrollIntoViewIfNeeded(); const b = await page.locator('#panneau .comparer').boundingBox(); await page.mouse.move(b.x + 20, b.y + 10); await page.mouse.down(); await page.waitForTimeout(300); proche(await relief(), avant, avant * 0.03, 'avant'); await page.mouse.up(); await page.waitForTimeout(300); proche(await relief(), fort, fort * 0.03, 'après');
     await page.click('#panneau button:has-text("Mettre partout")'); assert.deepEqual(await app(() => app.p.principale.map((c) => c.rendu.details)), [1, 1]); ok('lumière et matières refaites, avant et après, sur tous les clips');
     const x = await app(async () => { const { exporter, P } = app.outilsTests, MB = await import('./vendor/mediabunny.js'), mesure = async (rendu) => { const p = structuredClone(app.p); p.principale.length = 1; p.principale[0].a = 0.1; p.principale[0].rendu = null; P.enchainer(p); const e = await exporter(p, { l: 1280, h: 720, ips: 30, fluide: false, rendu }), i = new MB.Input({ source: new MB.BlobSource(e.fichier), formats: MB.ALL_FORMATS }), s = await new MB.VideoSampleSink(await i.getPrimaryVideoTrack()).getSample(0.03), c = new OffscreenCanvas(1280, 720), g = c.getContext('2d'); s.draw(g, 0, 0, 1280, 720); s.close(); const d = g.getImageData(0, 0, 1280, 720).data; let n = 0; for (let k = 4; k < d.length; k += 4) n += Math.abs(d[k] - d[k - 4]) > 12 ? Math.abs(d[k] - d[k - 4]) : 0; return n; }; return [await mesure(null), await mesure({ details: 0, lumiere: 0, agrandir: true }), await mesure({ details: 0.6, lumiere: 0.65, agrandir: true })]; });
     assert.ok(x[1] > x[0] * 1.05, `réseau dans l'export : ${x}`); assert.ok(x[2] > x[1], `lumière dans l'export : ${x}`); ok('rendu IA présent dans la vidéo exportée');
+  },
+
+  async realisme(o) {
+    const { page, app, outil, importer } = o;
+    // Bandes noires : une vidéo 4:3 posée au milieu d'un cadre 16:9 noir doit remplir l'écran une fois coupée
+    const cadre = await fabriquer(o, 'bandes.mp4', { duree: 0.4, bandes: true }); await importer('#nouveau', [cadre]); await poser(page, 0.2);
+    const noir = () => app(() => { const c = app.capture(200), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) n += d[i] + d[i + 1] + d[i + 2] < 24; return n / (d.length / 4); });
+    assert.ok(await noir() > 0.35); await outil('Format');
+    for (const f of ['9:16', '1:1', '16:9']) { await page.click(`#panneau .formats button:has-text("${f}")`); await page.waitForFunction((f) => app.p.format === f && app.p.principale[0].recadrage.auto, f); await page.waitForTimeout(300); assert.ok(await noir() < 0.02, `${f} rempli : ${await noir()}`); }
+    await page.click('#panneau .interrupteur:has-text("bandes noires")'); await page.waitForFunction(() => !app.p.principale[0].recadrage.auto); await page.waitForTimeout(300); assert.ok(await noir() > 0.1); ok('bandes noires coupées : chaque format est rempli');
+    // Mouvement du sol et relief
+    const r = await app(async () => {
+      const S = await import('./js/sol.js'), H = [1.01, 0.02, 0.012, -0.015, 1.02, -0.02, 0.03, 0.06, 1], P = []; let g = 5; const alea = () => (g = (g * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 300; i++) { const x = alea() - 0.5, y = alea() - 0.5, w = H[6] * x + H[7] * y + 1, faux = i % 4 === 0; P.push(x, y, faux ? alea() - 0.5 : (H[0] * x + H[1] * y + H[2]) / w, faux ? alea() - 0.5 : (H[3] * x + H[4] * y + H[5]) / w); }
+      const ecart = Math.max(...S.ajusterSol(Float32Array.from(P)).map((v, i) => Math.abs(v - H[i]))), T = Array.from({ length: 41 }, (_, i) => i / 30), pas = [1, 0, 0.01, 0, 1, 0, 0, 0, 1], a = S.accroche({ T, H: T.map(() => pas) }, 0.9);
+      const { Moteur } = await import('./js/moteur.js'), R = await import('./js/rendu.js'), l = 320, h = 180, c = new OffscreenCanvas(l, h), x = c.getContext('2d'); x.fillStyle = '#8fb4ff'; x.fillRect(0, 0, l, 90); x.fillStyle = '#6aa83a'; x.fillRect(0, 90, l, 90); const px = x.getImageData(0, 0, l, h).data;
+      const D = new Uint16Array(l * h); for (let j = 0; j < h; j++) D.fill(j < 90 ? 0 : ((j - 85) / 95) * 65535, j * l, (j + 1) * l); const z = { id: 't', de: 0, a: 9, T: [0], D: [D], I: [new Uint8Array(px)], E: [1], bas: [0], haut: [1], coupes: [0], l, h, rl: l, rh: h, hud: null, sol: null };
+      const mo = new Moteur(document.createElement('canvas')); mo.taille(l, h); const tex = mo.envoyer(null, c, true), s = R.rendreIA(mo, 't', { tex, l, h }, { ...R.RENDU_NEUTRE(), agrandir: false }, 1, null, { z, s: 0.5, k: 0, u: 0 }), q = new Uint8Array(l * h * 4), gl = mo.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, mo.cibles.get('t-re').fbo); gl.readPixels(0, 0, l, h, gl.RGBA, gl.UNSIGNED_BYTE, q);
+      const varie = (y0, y1) => { let v = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = 20; x < 300; x++) { const o = (y * l + x) * 4 + 1; v += Math.abs(q[o] - q[o + 4]); n++; } return v / n; }, e = gl.getError(); mo.detruire(); return { ecart, x: a.A[2], ciel: varie(20, 70), herbe: varie(120, 170), e, net: s.l };
+    });
+    assert.equal(r.e, 0); assert.ok(r.ecart < 0.01, `perspective à ${r.ecart}`); proche(r.x, 0.27, 0.011, 'accroche'); assert.ok(r.herbe > 1.5 && r.ciel < 1 && r.ciel < r.herbe / 4, `herbe ${r.herbe}, ciel ${r.ciel}`); ok('mouvement du sol retrouvé, herbe texturée, ciel lisse');
+    await page.evaluate(() => app.fermerPanneau()); await outil('Style DLSS 5'); await page.click('#panneau .interrupteur >> nth=0'); await page.waitForFunction(() => app.outilsTests.medias.get(app.p.principale[0].media).reliefs?.length, null, { timeout: 90000 }); await page.waitForSelector('dialog', { state: 'detached' });
+    assert.equal(await app(() => document.querySelector('#panneau .grille [aria-pressed=true]').textContent.trim()), 'Ultra réaliste'); assert.equal(await page.locator('#panneau button:has-text("Analyser le clip")').count(), 0); ok('analyse du clip, puis rendu ultra réaliste');
+    // Style TikTok et plein écran
+    await app(() => app.selectionner(null)); await outil('Style TikTok'); await page.click('#panneau .interrupteur >> nth=0'); await page.waitForFunction(() => app.p.finition === 1 && app.p.format === '9:16'); await page.click('#panneau button:has-text("Exporter en 4K 120")'); assert.match(await page.textContent('dialog .resume'), /2160 × 3840.*120/); await page.click('dialog button:has-text("Annuler")');
+    await page.click('#plein'); assert.ok(await app(() => { const a = document.querySelector('#apercu').getBoundingClientRect(); return a.height > innerHeight * 0.7 && !document.querySelector('#entete').offsetParent; })); await page.keyboard.press('Escape'); assert.ok(await app(() => !!document.querySelector('#entete').offsetParent)); ok('style TikTok et plein écran');
+  },
+
+  async fond(o) {
+    const { page, app, outil, importer } = o, film = await fabriquer(o, 'vert.mp4', { duree: 0.6, vert: true, cible: true }); await importer('#nouveau', [film]); await poser(page, 0.3); await page.click('.r-principale .clip');
+    const coin = () => point(app, 0.06, 0.1), centre = () => point(app, 0.5, 0.5); assert.ok((await coin())[1] > 120);
+    await outil('Supprimer le fond'); await page.click('#panneau [role=tab]:has-text("Chroma key")'); await page.click('#panneau .interrupteur >> nth=0'); await page.waitForSelector('.loupe');
+    const b = await page.locator('.loupe').boundingBox(), s = await page.locator('#scene').boundingBox(); await page.mouse.move(b.x + 40, b.y + 40); await page.mouse.down(); await page.mouse.move(s.x + s.width * 0.1, s.y + s.height * 0.15, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(400);
+    const f = await app(() => app.clip.fondVert); assert.match(f.couleur, /^#[0-3]./); assert.ok(Math.max(...await coin()) < 20, `coin ${await coin()}`); assert.ok(Math.max(...await centre()) > 60); ok('chroma key : la loupe choisit la couleur, le fond disparaît');
+    await app(() => { Object.assign(app.clip.fondVert, { ombre: 1, nettoyer: 1, fondu: 1 }); app.change(); }); await page.waitForTimeout(300); assert.ok(Math.max(...await coin()) < 25); assert.ok(Math.max(...await centre()) > 60); assert.equal(await app(() => app.moteur.gl.getError()), 0);
+    await page.click('#panneau button:has-text("Réinitialiser")'); assert.equal(await app(() => app.clip.fondVert.ombre), 0); await page.click('#panneau .interrupteur >> nth=0'); ok('bords, ombre et réinitialisation');
+    // Au pinceau : un trait sur la cible, puis le suivi dans le clip
+    await page.click('#panneau [role=tab]:has-text("Personnalisée")'); await page.waitForSelector('.voile'); await page.mouse.move(s.x + s.width * 0.47, s.y + s.height * 0.5); await page.mouse.down(); await page.mouse.move(s.x + s.width * 0.53, s.y + s.height * 0.5, { steps: 4 }); await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector('#panneau button.principal')?.disabled && !document.querySelector('dialog'), null, { timeout: 90000 }); await page.click('#panneau button:has-text("Appliquer au clip")'); await page.waitForFunction(() => app.clip?.decoupe && !document.querySelector('dialog'), null, { timeout: 90000 }); await page.waitForTimeout(600);
+    assert.ok(Math.max(...await coin()) < 20, `coin ${await coin()}`); assert.ok(Math.max(...await centre()) > 60, `centre ${await centre()}`); await poser(page, 0.02); assert.ok(Math.max(...await point(app, 0.21, 0.5)) > 60, 'objet suivi vers le début'); ok('objet peint, suivi dans tout le clip, décor enlevé');
   },
 
   async flou(o) {

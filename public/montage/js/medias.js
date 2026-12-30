@@ -22,7 +22,7 @@ const preparations = async (mode, fn) => {
   const tr = b.transaction('m', mode), r = fn(tr.objectStore('m')); return new Promise((ok, non) => { tr.oncomplete = () => ok(r?.result); tr.onerror = tr.onabort = () => non(tr.error ?? r?.error); });
 };
 /** Garde ce qui a été préparé : version légère, vignettes, forme d'onde, mesure des tremblements. */
-export const garder = (m) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ id: m.id, legere: m.legere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab })).catch((e) => console.warn('Préparation non gardée', e)));
+export const garder = (m) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ id: m.id, legere: m.legere, versionLegere: m.versionLegere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab, reliefs: m.reliefs, bandes: m.bandes, decoupes: m.decoupes })).catch((e) => console.warn('Préparation non gardée', e)));
 export const lireProjets = () => requete('projets', 'readonly', (m) => m.getAll());
 export const ecrireProjet = (p) => requete('projets', 'readwrite', (m) => m.put(p));
 export async function supprimerProjet(id) {
@@ -43,7 +43,7 @@ export async function relire(m) {
 }
 /** Garde le fichier sur l'appareil. */
 export async function enregistrer(m) {
-  const { url, urlLegere, vignettes, image, nonEnregistre, legere, planche, ondes, stab, apercusFaits, ...reste } = m;
+  const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, decoupes, apercusFaits, ...reste } = m;
   await requete('medias', 'readwrite', (s) => s.put(reste));
 }
 export async function chargerMedias(ids) {
@@ -51,7 +51,7 @@ export async function chargerMedias(ids) {
   for (const id of ids) {
     if (medias.has(id)) continue;
     const m = await requete('medias', 'readonly', (s) => s.get(id));
-    if (m) { for (const [k, v] of Object.entries(await preparations('readonly', (s) => s.get(id)).catch(() => null) ?? {})) if (v) m[k] = v; medias.set(id, m); await preparer(m); } else manquants.push(id);
+    if (m) { for (const [k, v] of Object.entries(await preparations('readonly', (s) => s.get(id)).catch(() => null) ?? {})) if (v || (k === 'bandes' && v === null)) m[k] = v; medias.set(id, m); await preparer(m); } else manquants.push(id);
   }
   return manquants;
 }

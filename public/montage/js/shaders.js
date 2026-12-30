@@ -130,6 +130,7 @@ vec4 lire(vec2 p){ vec4 c=texture(uTex,p); return c.a>0. ? vec4(c.rgb/c.a,c.a) :
 vec4 disque(vec2 p,float r,float asp){ if(r<1e-4) return lire(p); vec4 s=vec4(0); float n=0.; for(int i=0;i<40;i++){ float k=float(i), q=sqrt((k+.5)/40.)*r; vec4 v=lire(p+vec2(cos(k*2.4)/asp,sin(k*2.4))*q); float w=.35+lum(v.rgb)*lum(v.rgb); s+=v*w; n+=w; } return s/n; }
 float points(vec2 p,float n,float v,float taille,float t){ float s=0.; for(int j=0;j<3;j++){ float e=float(j+1); vec2 q=p*n*e*.6; q.y-=t*v*e*.6; q.x+=sin(t*.6+e+floor(q.y))*.25; vec2 g=floor(q); vec2 o=vec2(alea(g+e),alea(g+e+7.)); s+=smoothstep(taille,0.,length(fract(q)-.2-.6*o))*step(.55,alea(g+e*3.)); } return s; }
 ${hsl || isoler ? HSV : ''}
+${cle ? 'uniform vec3 uCleBord; float cleA(vec3 c){ vec3 k=uCouleurCle; vec2 A=vec2(-.169*c.r-.331*c.g+.5*c.b,.5*c.r-.419*c.g-.081*c.b), B=vec2(-.169*k.r-.331*k.g+.5*k.b,.5*k.r-.419*k.g-.081*k.b); return smoothstep(uTolCle.x*.45,uTolCle.x*.45+.01+uTolCle.y*.25,distance(A,B)); }' : ''}
 void main(){
   float asp=uTaille.x/uTaille.y, t=uTemps; vec2 p=uv, px=1./uTaille;
 ${etape('p')}${effets.some((id) => CODE_EFFET[id]?.p) && !effets.some((id) => id === 'oeil' || id === 'crt') ? '  p=1.-abs(1.-mod(p,2.)); // les bords déplacés sont prolongés en miroir, sans trou noir' : ''}
@@ -139,9 +140,11 @@ ${etape('e')}
 ${peau ? `{ vec3 s=vec3(0); float n=0.; for(int i=0;i<28;i++){ float k=float(i); vec2 o=vec2(cos(k*2.4),sin(k*2.4)*asp)*sqrt(k+.5)*.0016; vec3 q=lire(p+o).rgb; float w=exp(-dot(q-c.rgb,q-c.rgb)*90.); s+=q*w; n+=w; }
     float cb=-.169*c.r-.331*c.g+.5*c.b, cr=.5*c.r-.419*c.g-.081*c.b; float z=smoothstep(.0,.05,cr)*smoothstep(.02,-.04,cb)*smoothstep(.36,.26,cr); c.rgb=mix(c.rgb,s/n,z*uPeau*.9); }` : ''}
 ${nettete ? `{ vec3 m=(lire(p+vec2(px.x,0)).rgb+lire(p-vec2(px.x,0)).rgb+lire(p+vec2(0,px.y)).rgb+lire(p-vec2(0,px.y)).rgb)*.25; c.rgb+=(c.rgb-m)*uNettete*1.6; }` : ''}
-${cle ? `{ vec3 k=uCouleurCle; vec2 A=vec2(-.169*c.r-.331*c.g+.5*c.b,.5*c.r-.419*c.g-.081*c.b), B=vec2(-.169*k.r-.331*k.g+.5*k.b,.5*k.r-.419*k.g-.081*k.b);
-    float d=distance(A,B); c.a*=smoothstep(uTolCle.x*.45,uTolCle.x*.45+.01+uTolCle.y*.25,d);
-    if(k.g>k.r&&k.g>k.b) c.g=min(c.g,max(c.r,c.b)*1.04); else if(k.b>k.r) c.b=min(c.b,max(c.r,c.g)*1.06); }` : ''}
+${cle ? `{ vec3 k=uCouleurCle; float a=cleA(c.rgb); // uCleBord : ombre gardée, bord rogné, bord fondu
+    if(uCleBord.y+uCleBord.z>0.){ float mn=a, s=a*2., n=2.; vec2 e=px*max(1.,uTaille.y/1080.); for(int i=0;i<12;i++){ float r=float(i)*2.4; vec2 o=vec2(cos(r),sin(r))*e*sqrt((float(i)+1.)/12.); if(uCleBord.y>0.) mn=min(mn,cleA(lire(p+o*6.*uCleBord.y).rgb)); if(uCleBord.z>0.){ s+=cleA(lire(p+o*9.*uCleBord.z).rgb); n+=1.; } } a=min(mn,mix(a,s/n,step(1e-3,uCleBord.z))); }
+    float ombre=(1.-a)*uCleBord.x*clamp((.94-lum(c.rgb)/max(lum(k),.05))*1.7,0.,1.);
+    if(k.g>k.r&&k.g>k.b) c.g=min(c.g,max(c.r,c.b)*1.04); else if(k.b>k.r) c.b=min(c.b,max(c.r,c.g)*1.06);
+    float total=a+ombre; c.rgb*=a/max(total,1e-4); c.a*=total; }` : ''}
 ${personne ? `{ float m=smoothstep(.35,.75,texture(uMasque,p).r); // uPers : enlever, flouter, contour, assombrir ou teinter le fond
     if(uPers.z>0.){ float d=0.; for(int i=0;i<16;i++){ float a=float(i)*.3927; d=max(d,smoothstep(.35,.75,texture(uMasque,p+vec2(cos(a)/asp,sin(a))*.012*uPers.z).r)); } c.rgb=mix(c.rgb,uPersC,d*(1.-m)); m=max(m,d); }
     if(uPers.y>0.) c.rgb=mix(texture(uFlouT,p).rgb,c.rgb,m); c.rgb=mix(mix(c.rgb,uPersF.rgb,uPersF.a),c.rgb,m); if(uPers.w>0.) c.rgb=mix(mix(c.rgb,vec3(lum(c.rgb))*.55,uPers.w),c.rgb,m); if(uPers.x>0.) c.a*=m; }` : ''}
@@ -273,6 +276,24 @@ void main(){ vec2 p=vec2(uv.x,1.-uv.y); vec3 c=texture(uTex,p).rgb;
     vec3 mi=min(c,min(min(h,b),min(g,r))), ma=max(c,max(max(h,b),max(g,r))); vec3 w=-sqrt(clamp(min(mi,1.-ma)/max(ma,1e-3),0.,1.))*mix(.125,.2,uNet);
     c=clamp((c+(h+b+g+r)*w)/(1.+4.*w),0.,1.); }
   sortie=vec4(c,1); }`;
+
+// ---------- Finition TikTok : contraste, couleurs, netteté large, lueur et bords assombris ----------
+/** Écart de lumière entre deux images, moyenné sur 64 points par case. */
+export const ECART = `${TETE}
+uniform sampler2D uA,uB; void main(){ float s=0.; for(int j=0;j<8;j++) for(int i=0;i<8;i++){ vec2 p=uv+(vec2(i,j)-3.5)/128.; s+=abs(dot(textureLod(uA,p,0.).rgb-textureLod(uB,p,0.).rgb,vec3(.2126,.7152,.0722))); } sortie=vec4(vec3(min(1.,s/32.)),1); }`;
+/** Garde seulement les zones claires, pour la lueur. */
+export const CLAIRS = `${TETE}
+uniform sampler2D uTex; void main(){ vec3 c=clamp((texture(uTex,uv).rgb*1.1-.03-.68)/.32,0.,1.); sortie=vec4(c,1); }`;
+export const FINITION = `${TETE}
+uniform sampler2D uTex,uFlou,uLueur; uniform float uForce,uGraine; uniform vec2 uTaille;
+const float X[7]=float[7](0.,0.1,0.25,0.5,0.78,0.92,1.), Y[7]=float[7](0.,0.06,0.2,0.5,0.82,0.94,0.98), M[7]=float[7](0.,3.5675,1.4415,-0.35344,-1.1735,-4.4967,0.);
+float courbe(float v){ v=clamp(v,0.,1.); int i=0; for(int k=1;k<6;k++) if(v>=X[k]) i=k; float h=X[i+1]-X[i], a=(X[i+1]-v)/h, b=(v-X[i])/h; return clamp(a*Y[i]+b*Y[i+1]+((a*a*a-a)*M[i]+(b*b*b-b)*M[i+1])*h*h/6.,0.,1.); }
+vec3 couleurs(vec3 c){ float y=dot(c,vec3(.2126,.7152,.0722)); c=clamp(vec3((y-.5)*1.12+.5)+(c-y)*1.22,0.,1.); c=vec3(courbe(c.r),courbe(c.g),courbe(c.b)); float l=(max(c.r,max(c.g,c.b))+min(c.r,min(c.g,c.b)))*.5;
+  float o=clamp((.333-l)*4.+.5,0.,1.)*.7, m=clamp((l-.333)*4.+.5,0.,1.)*clamp((.667-l)*4.+.5,0.,1.)*.7, h=clamp((l-.667)*4.+.5,0.,1.)*.7; return clamp(c+vec3(-.03,0.,.04)*o+vec3(0.,.01,0.)*m+vec3(.03,0.,-.02)*h,0.,1.); }
+float grainFin(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031+uGraine); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+void main(){ vec4 s=texture(uTex,uv); vec3 c=couleurs(s.rgb), f=couleurs(texture(uFlou,uv).rgb); c=clamp(c+(c-f)*.55,0.,1.);
+  c=mix(c,1.-(1.-c)*(1.-texture(uLueur,uv).rgb),.28); vec2 p=(uv-.5)*uTaille; float v=cos(.5712*length(p)/(length(uTaille)*.5)); c*=v*v*v*v; c+=(grainFin(gl_FragCoord.xy)-.5)*.022;
+  sortie=vec4(mix(s.rgb,clamp(c,0.,1.),uForce),1); }`;
 
 // ---------- Mouvement fluide : images intermédiaires ----------
 // Estimation bilatérale : pour chaque point de l'image à créer, on cherche le déplacement v tel que

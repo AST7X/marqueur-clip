@@ -7,6 +7,7 @@ import { TEXTE_BASE } from './texte.js';
 import { chargerPolicesDe } from './polices.js';
 import { RENDU_NEUTRE } from './rendu.js';
 import { ecran, preparerMedias, mediasDe } from './preparation.js';
+import { cadrer } from './cadrage.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
 import { exporter, choisirEncodeur, NOMS_CODECS, Annule } from './export.js';
 import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, reste, poids, enregistrerFichier, IOS, TACTILE } from './ui.js';
@@ -79,7 +80,7 @@ const app = {
   async importer(ou = 'principale', fichiers) {
     fichiers ??= await choisirFichiers(ou === 'son' ? 'audio/*,video/*' : MEDIA, true);
     if (!fichiers.length) return; const e = [...fichiers].some((f) => !f.type.startsWith('image/')) ? ecran(ou === 'son' ? 'Ajout de ton son' : 'Ajout de ta vidéo') : null;
-    try { const l = await lireTout(fichiers, e); if (!l.length) return; if (e) await preparerMedias(l, e); this.ajouter(l, ou); if (e) { e.avance(0.97, 'Première image'); await lecteur.pret(3000); e.avance(1); } } finally { e?.fermer(); }
+    try { const l = await lireTout(fichiers, e); if (!l.length) return; if (e) await preparerMedias(l, e); this.ajouter(l, ou); if (ou === 'principale' && this.p.format !== 'original' && await cadrer(this.p)) this.change(); if (e) { e.avance(0.97, 'Première image'); await lecteur.pret(3000); e.avance(1); } } finally { e?.fermer(); }
   },
   ajouter(liste, ou, { garder } = {}) {
     let dernier;
@@ -137,7 +138,7 @@ const app = {
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null,
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
-const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'cacher'].includes(k)));
+const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
 const COULEUR = new Set(['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut']), NEUTRE = JSON.stringify(ETALON_NEUTRE()), NEUTRE2 = JSON.stringify({ ...ETALON_NEUTRE(), accord: null });
 let passage = null;
 window.app = app;
@@ -148,7 +149,7 @@ let moteur, lecteur, frise, sale = false, minuterieSauver;
 function majForme() {
   const r = P.rapport(app.p, medias), z = $('#apercu'); z.classList.toggle('cadre-choisi', app.p.format !== 'original'); const g = getComputedStyle(z), l = z.clientWidth - 2 * parseFloat(g.paddingLeft), H = z.clientHeight - 2 * parseFloat(g.paddingTop); if (l <= 0 || H <= 0) return;
   const large = Math.min(l, H * r), haut = large / r, s = $('#scene'); s.style.width = `${large}px`; s.style.height = `${haut}px`;
-  const k = Math.min(2, devicePixelRatio || 1), max = 1280, q = Math.min(k, max / Math.max(large, haut)), pair = (v) => Math.max(2, Math.round((v * q) / 2) * 2);
+  const k = Math.min(3, devicePixelRatio || 1), max = TACTILE ? 1600 : 1920, q = Math.min(k, max / Math.max(large, haut)), pair = (v) => Math.max(2, Math.round((v * q) / 2) * 2);
   moteur.taille(pair(large), pair(haut)); app.rendreBientot();
 }
 function boucle() {
@@ -306,8 +307,8 @@ async function commencer(fichiers) {
 const CHOIX = 'braise-export';
 /** Réglages plus légers à proposer quand un export échoue. */
 const secours = ({ petit, ips }) => [ips > 60 && [petit, 60, `${petit === 2160 ? '4K' : `${petit}p`} 60`], petit > 1080 && [1080, ips, `1080p ${ips}`], petit <= 1080 && ips > 30 && ips <= 60 && [petit, 30, `${petit}p 30`]].filter(Boolean);
-function dialogueExport(p, { direct = false } = {}) {
-  const o = { petit: 2160, ips: 120, qualite: 1, codec: 'auto', fluide: true, nettete: 0.35, rendu: false, ...(direct ? {} : JSON.parse(localStorage.getItem(CHOIX) ?? '{}')) };
+function dialogueExport(p, { direct = false, choisi = null } = {}) {
+  const o = { petit: 2160, ips: 120, qualite: 1, codec: 'auto', fluide: true, nettete: 0.35, rendu: false, ...(direct ? {} : JSON.parse(localStorage.getItem(CHOIX) ?? '{}')), ...choisi };
   const total = P.dureeProjet(p), r = P.rapport(p, medias), source = P.tousLesClips(p).map((c) => medias.get(c.media)).filter((m) => m?.genre === 'video'), ipsSource = Math.max(0, ...source.map((m) => m.ips));
   const resume = h('p.resume', { 'aria-live': 'polite' });
   const maj = () => {
@@ -323,7 +324,7 @@ function dialogueExport(p, { direct = false } = {}) {
     h('h3', {}, 'Images par seconde'), choix([[120, '120'], [60, '60'], [50, '50'], [30, '30'], [25, '25'], [24, '24']], o.ips, regle('ips')),
     interrupteur('Mouvement fluide', o.fluide, regle('fluide'), ipsSource ? `Crée les images manquantes entre celles de ta vidéo (${Math.round(ipsSource)} i/s au départ).` : 'Crée les images manquantes entre celles de ta vidéo.'),
     interrupteur('Netteté renforcée', o.nettete > 0, (v) => { o.nettete = v ? 0.35 : 0; maj(); }, 'Utile quand la vidéo est agrandie en 4K.'),
-    [...p.principale, ...p.calques].some((c) => medias.has(c.media) && !c.rendu) && interrupteur('Rendu IA', o.rendu, regle('rendu'), 'Refait la lumière et les détails de toute la vidéo, dans l’esprit du DLSS 5. L’export est plus long.'),
+    [...p.principale, ...p.calques].some((c) => medias.has(c.media) && !c.rendu) && interrupteur('Style DLSS 5', o.rendu, regle('rendu'), 'Rend toute la vidéo ultra réaliste, dans l’esprit du DLSS 5. L’export est bien plus long.'),
     h('h3', {}, 'Qualité'), choix([[0.6, 'Légère'], [1, 'Haute'], [1.7, 'Maximale']], o.qualite, regle('qualite')),
     h('details', {}, h('summary', {}, 'Format vidéo'), choix([['auto', 'Automatique'], ['avc', 'H.264'], ['hevc', 'HEVC'], ['av1', 'AV1']], o.codec, regle('codec')), h('p.aide', {}, 'Laisse sur automatique, sauf si un site refuse ta vidéo : essaie alors H.264.')));
   const lancer = async () => {
@@ -333,7 +334,7 @@ function dialogueExport(p, { direct = false } = {}) {
     const garde = (e) => e.preventDefault(); addEventListener('beforeunload', garde);
     lecteur?.toutOublier();
     try {
-      const x = await exporter(p, { l, h: H, ips: o.ips, qualite: o.qualite, codec: o.codec, fluide: o.fluide, nettete: o.rendu ? o.nettete / 3 : o.nettete, rendu: o.rendu ? RENDU_NEUTRE() : null }, (s) => {
+      const x = await exporter(p, { l, h: H, ips: o.ips, qualite: o.qualite, codec: o.codec, fluide: o.fluide, prudent: p.finition > 0, nettete: o.rendu ? o.nettete / 3 : o.nettete, rendu: o.rendu ? RENDU_NEUTRE() : null }, (s) => {
         if (s.avance && s.etape !== 'Finalisation du fichier') barre.value = s.avance; else barre.removeAttribute('value');
         detail.textContent = s.images ? `${Math.floor(s.avance * 100)} %, ${reste(s.reste)}` : s.etape;
         if (s.toile) { const k = 220 / Math.max(s.toile.width, s.toile.height), w = Math.round(s.toile.width * k), hh = Math.round(s.toile.height * k); if (mini.width !== w) { mini.width = w; mini.height = hh; } mini.getContext('2d').drawImage(s.toile, 0, 0, w, hh); }
@@ -368,7 +369,7 @@ async function conversionDirecte(fichier) {
 // ---------- Démarrage ----------
 const images = plaque($('#plaque'));
 $('#cadence').replaceWith(choix([[30, '30'], [60, '60'], [120, '120']], 120, (v) => { images.cadence(v); $('.cadence').classList.toggle('sans', v === 30); }));
-for (const [id, ic] of [['quitter', 'retour'], ['annuler', 'annuler'], ['refaire', 'refaire'], ['debut', 'debut'], ['cle', 'cle'], ['moins', 'zoommoins'], ['plus', 'zoomplus'], ['tout', 'cadre'], ['jouer', 'jouer']]) $(`#${id}`).replaceChildren(icone(ic));
+for (const [id, ic] of [['quitter', 'retour'], ['annuler', 'annuler'], ['refaire', 'refaire'], ['debut', 'debut'], ['cle', 'cle'], ['moins', 'zoommoins'], ['plus', 'zoomplus'], ['tout', 'cadre'], ['jouer', 'jouer'], ['plein', 'plein']]) $(`#${id}`).replaceChildren(icone(ic));
 $('#exporter').append(icone('telecharger'), h('span', {}, 'Exporter'));
 $('#outils').addEventListener('wheel', (e) => { if (e.deltaY) { e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 const lire = () => { if (lecteur.joue) app.pause(); else { lecteur.jouer(); majTransport(); } };
@@ -377,9 +378,16 @@ $('#glisse').oninput = (e) => { app.pause(); app.aller(e.target.value * P.dureeP
 $('#debut').onclick = () => { app.pause(); app.aller(0); };
 $('#annuler').onclick = () => app.voyager(-1); $('#refaire').onclick = () => app.voyager(1); $('#quitter').onclick = accueil;
 $('#plus').onclick = () => frise.zoomer(frise.zoom * 1.5); $('#moins').onclick = () => frise.zoomer(frise.zoom / 1.5); $('#tout').onclick = () => frise.toutVoir();
+/** Montre le montage en grand. Le vrai plein écran n'existe pas sur iPhone : l'atelier se réduit alors à l'image. */
+const pleinEcran = (v = !$('#atelier').classList.contains('plein')) => {
+  $('#atelier').classList.toggle('plein', v); const b = $('#plein'); b.setAttribute('aria-pressed', String(v)); b.setAttribute('aria-label', v ? 'Quitter le plein écran' : 'Plein écran'); b.replaceChildren(icone(v ? 'pasplein' : 'plein'));
+  if (TACTILE && v) document.documentElement.requestFullscreen?.().catch(() => {}); else if (!v && document.fullscreenElement) document.exitFullscreen(); if (app.p) { majForme(); frise.placer(); }
+};
+$('#plein').onclick = () => pleinEcran(); document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('#atelier').classList.contains('plein')) pleinEcran(false); });
 $('#cle').onclick = () => { P.basculerCle(app.clip, app.local); app.change(); if (app.ouvert === 'position') app.panneau('position'); };
 $('#nom').onchange = (e) => { app.p.nom = e.target.value.trim() || 'Mon montage'; e.target.value = app.p.nom; sauver(); };
-$('#exporter').onclick = () => { app.pause(); if (!P.dureeProjet(app.p)) return message('Ajoute d’abord une vidéo ou une photo.'); dialogueExport(app.p); };
+app.exporter = (choisi = null) => { app.pause(); if (!P.dureeProjet(app.p)) return message('Ajoute d’abord une vidéo ou une photo.'); dialogueExport(app.p, { choisi }); };
+$('#exporter').onclick = () => app.exporter();
 $('#nouveau').onclick = async () => commencer(await choisirFichiers(MEDIA, true));
 $('#convertir').onclick = () => conversionDirecte();
 addEventListener('dragover', (e) => e.preventDefault());
@@ -391,7 +399,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'delete' || k === 'backspace') clic('supprimer'); else if ((ctrl && k === 'b') || (!ctrl && k === 's')) clic('diviser'); else if (ctrl && k === 'd') clic('dupliquer'); else if (ctrl && k === 'c' && app.clip) clic('copierstyle'); else if (ctrl && k === 'v' && app.styleCopie && app.clip) clic('collerstyle');
   else if (!ctrl && k === 'm') app.basculerRepere(); else if (!ctrl && k === 'q') app.rognerIci('avant'); else if (!ctrl && k === 'w') app.rognerIci('apres');
   else if ((k === 'arrowup' || k === 'arrowdown') && !e.target.closest('#panneau')) { const l = [...new Set([0, ...P.tousLesClips(app.p).flatMap((c) => [c.debut, P.finClip(c)]), ...(app.p.reperes ?? [])])].sort((a, b) => a - b), t = k === 'arrowup' ? l.findLast((x) => x < app.t - 0.02) : l.find((x) => x > app.t + 0.02); if (t !== undefined) { app.pause(); app.aller(t); } }
-  else if (k === 'escape') app.ouvert ? app.fermerPanneau() : app.selectionner(null);
+  else if (!ctrl && k === 'f') pleinEcran(); else if (k === 'escape') $('#atelier').classList.contains('plein') ? pleinEcran(false) : app.ouvert ? app.fermerPanneau() : app.selectionner(null);
   else if ((k === 'arrowleft' || k === 'arrowright') && e.target.type !== 'range') { app.pause(); app.aller(app.t + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } else return;
   e.preventDefault();
 });

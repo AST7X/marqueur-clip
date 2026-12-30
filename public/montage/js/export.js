@@ -4,10 +4,12 @@ import { Moteur } from './moteur.js';
 import { medias, ouvrirEntree } from './medias.js';
 import { melanger, lirePassage, CADENCE } from './son.js';
 import { masquePersonne, chargerDetourage } from './detourage.js';
+import { masqueDecoupe } from './decoupe.js';
 import { tempsSource, vitesseA, dureeProjet, finClip, borner, debit } from './projet.js';
 import * as S from './shaders.js';
 import { chargerPolicesDe } from './polices.js';
-import { chargerReseau } from './rendu.js';
+import { chargerReseau, veutRelief } from './rendu.js';
+import { mesurerRelief, reliefManquant, fermerRelief } from './relief.js';
 import { TACTILE } from './ui.js';
 
 export class Annule extends Error {}
@@ -37,7 +39,7 @@ class Images {
       mo.passe(S.COPIE, x.fbo, { uTex: this.brut, uRot: this.rot, uRect: [0, 0, 1, 1] }); mo.mip(x.fbo.tex); x.tex = x.fbo.tex;
     } else x.tex = mo.envoyer(x.tex, f, true);
     f.close();
-    if (this.clip.detourage) { x.texMasque = mo.envoyer(x.texMasque, masquePersonne(s)); x.masque = x.texMasque; }
+    if (this.clip.detourage) { x.texMasque = mo.envoyer(x.texMasque, (this.clip.decoupe && masqueDecoupe(this.clip, x.t)) || masquePersonne(s)); x.masque = x.texMasque; }
     s.close();
     return x;
   }
@@ -53,7 +55,7 @@ class Images {
       // Utile seulement si la source a moins d'images que la sortie, et hors trous dans la vidéo
       if (ecart > this.pas * vitesse * 1.05 && ecart < 0.25 && u > 0.03) {
         if (u > 0.97) this.image = b;
-        else { const r = this.moteur.interpoler(`flux-${this.clip.id}`, a, b, u, `${this.clip.id}|${b.numero}`); this.image = { tex: r.tex, l: r.l, h: r.h, masque: (u < 0.5 ? a : b).masque }; this.creees = (this.creees ?? 0) + 1; if (this.clip.flouMouv?.force) { const v = u < 0.5 ? b : a; this.image.voisin = { tex: v.tex, l: v.l, h: v.h, dt: v.t - s, cle: `${a.numero}-${s.toFixed(5)}` }; } return; }
+        else { const r = this.moteur.interpoler(`flux-${this.clip.id}`, a, b, u, `${this.clip.id}|${b.numero}`, this.prudent); if (r === a) { this.image = a; a.voisin = null; return; } this.image = { tex: r.tex, l: r.l, h: r.h, masque: (u < 0.5 ? a : b).masque }; this.creees = (this.creees ?? 0) + 1; if (this.clip.flouMouv?.force) { const v = u < 0.5 ? b : a; this.image.voisin = { tex: v.tex, l: v.l, h: v.h, dt: v.t - s, cle: `${a.numero}-${s.toFixed(5)}` }; } return; }
       }
     }
     if (this.clip.flouMouv?.force && a) { const v = b ?? null, i = this.image; if (v && i === a) i.voisin = { tex: v.tex, l: v.l, h: v.h, dt: v.t - a.t, cle: `${a.numero}` }; else if (i === b) i.voisin = { tex: a.tex, l: a.l, h: a.h, dt: a.t - b.t, cle: `${b.numero}r` }; }
@@ -163,7 +165,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
  * Exporte le projet. options : { l, h, ips, qualite, codec, fluide, nettete, rendu }.
  * suivi({ avance, reste, toile }) est appelé régulièrement ; signal permet d'annuler.
  */
-export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true, nettete = 0, rendu = null }, suivi = () => {}, signal) {
+export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true, prudent = false, nettete = 0, rendu = null }, suivi = () => {}, signal) {
   const total = dureeProjet(p); if (!total) throw new Error('Ajoute au moins une vidéo ou une photo avant d’exporter.');
   const verifier = () => { if (signal?.aborted) throw new Annule('Export annulé'); };
   suivi({ etape: 'Recherche du meilleur encodeur', avance: 0 });
@@ -173,6 +175,10 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
   await chargerPolicesDe(p);
   if (visuels.some((c) => c.detourage)) { suivi({ etape: 'Chargement du détourage', avance: 0 }); await chargerDetourage(); }
   if (visuels.some((c) => (c.rendu ?? rendu)?.agrandir)) { suivi({ etape: 'Chargement du rendu IA', avance: 0 }); try { await chargerReseau(); } catch (e) { console.warn(e); throw new Error('Le rendu IA n’a pas pu se charger. Vérifie ta connexion et réessaie.'); } }
+  const plats = visuels.filter((c) => veutRelief(c.rendu ?? rendu) && reliefManquant(medias.get(c.media), c.de, c.a).length), aVoir = plats.reduce((s, c) => s + Math.max(0.5, c.a - c.de), 0); let vus = 0;
+  try { for (const c of plats) { const d = Math.max(0.5, c.a - c.de); await mesurerRelief(medias.get(c.media), c.de, c.a, (v) => suivi({ etape: `Analyse du relief, ${Math.floor(((vus + v * d) / aVoir) * 100)} %`, avance: (vus + v * d) / aVoir }), signal); vus += d; } }
+  catch (e) { verifier(); console.warn(e); throw new Error('L’analyse du relief n’a pas marché. Vérifie ta connexion et réessaie, ou coupe le Style DLSS 5.'); }
+  verifier(); fermerRelief(); // le réseau pèse lourd : on rend sa mémoire avant l'encodage
   const { cible, fichier } = await destination();
   const sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: cible });
   const piste = new MB.EncodedVideoPacketSource(enc.codec), tranches = new Tranches(enc, piste);
@@ -203,11 +209,11 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
       const a = c.debut - (av ? av.duree / 2 : 0), b = finClip(c) + (ap ? ap.duree / 2 : 0), m = medias.get(c.media);
       if (milieu < a - 1e-6 || milieu >= b) { if (lecteurs.has(c.id) && milieu >= b) await fermer(c.id); continue; }
       if (m.genre === 'image') {
-        if (!photos.has(c.id)) { const x = { tex: moteur.envoyer(null, m.image, true), l: m.largeur, h: m.hauteur }; if (c.detourage) x.masque = moteur.envoyer(null, masquePersonne(m.image)); photos.set(c.id, x); }
+        if (!photos.has(c.id)) { const x = { tex: moteur.envoyer(null, m.image, true), l: m.largeur, h: m.hauteur }; if (c.detourage) x.masque = moteur.envoyer(null, (c.decoupe && masqueDecoupe(c, 0)) || masquePersonne(m.image)); photos.set(c.id, x); }
         continue;
       }
       let x = lecteurs.get(c.id);
-      if (!x) { lecteurs.set(c.id, x = new Images(moteur, c, 1 / ips)); x.fluide = fluide || c.fluide; }
+      if (!x) { lecteurs.set(c.id, x = new Images(moteur, c, 1 / ips)); x.fluide = fluide || c.fluide; x.prudent = prudent; }
       const local = t - c.debut; // exactement sur la grille de la source quand les cadences sont égales
       await x.preparer(tempsSource(c, local), Math.max(0.01, vitesseA(c, local)));
     }

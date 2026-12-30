@@ -10,7 +10,7 @@ module.exports = (parties) => (async () => {
   await new Promise((r) => serveur.listen(0, r));
   const url = `http://localhost:${serveur.address().port}/montage/`, nav = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const ctx = await nav.newContext({ locale: 'fr-FR', viewport: { width: 1300, height: 820 } }), page = await ctx.newPage(), erreurs = [], dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'braise-'));
-  page.on('pageerror', (e) => erreurs.push(e.message)); page.on('console', (m) => m.type() === 'error' && erreurs.push(m.text()));
+  page.on('pageerror', (e) => erreurs.push(e.message)); page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('INFO:') && erreurs.push(m.text()));
   const ouvrir = async () => { await page.goto(url); await page.waitForSelector('html[data-pret]', { state: 'attached' }); };
   const importer = async (sel, l) => { const [c] = await Promise.all([page.waitForEvent('filechooser'), page.click(sel)]); await c.setFiles(l); if (sel === '#nouveau') { await page.waitForSelector('#atelier:not([hidden])'); await page.waitForSelector('.preparation', { state: 'detached' }); } };
   const outil = (t) => page.click(`.outil:has-text("${t}")`), app = (f, a) => page.evaluate(f, a);

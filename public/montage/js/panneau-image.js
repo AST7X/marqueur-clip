@@ -2,16 +2,14 @@
 import * as P from './projet.js';
 import { h, bouton, curseur, interrupteur, choix, couleur, message, progression } from './ui.js';
 import { medias } from './medias.js';
-import { chargerDetourage } from './detourage.js';
 import { mesurerCamera, suivreObjet, suivrePersonne, Arret } from './analyse.js';
-import { pipette } from './panneau-couleur.js';
 import { grille, vignetteAnimation } from './vignettes.js';
 
 const outilsDe = (app, id) => ({ vif: () => app.rendreBientot(), fin: () => app.change(), refaire: () => { app.change(); app.panneau(id); } });
 export const secondes = (v) => `${v.toFixed(1).replace('.', ',')} s`;
 const pourcent = (v) => `${Math.round(v * 100)} %`;
 /** Lance un calcul long avec sa fenêtre d'avancement ; renvoie null si on l'arrête ou s'il échoue. */
-async function calcul(titre, aide, fn) {
+export async function calcul(titre, aide, fn) {
   const pr = progression(titre); pr.avance(null, aide);
   try { return await fn((v) => pr.avance(v, aide), pr.signal); } catch (e) { if (!(e instanceof Arret)) { console.error(e); message(e.message, { erreur: true }); } return null; } finally { pr.fermer(); }
 }
@@ -101,7 +99,7 @@ export const stabiliser = {
 
 // ---------- Suivi ----------
 /** Point de la scène (fractions) → point de l'image du clip (fractions du fichier), et l'inverse. */
-function versImage(app, c, local, [X, Y]) { const m = medias.get(c.media), b = app.moteur.boite(c, local, m.largeur, m.hauteur), [W, T] = app.dimensionsApercu(), dx = X * W - b.cx, dy = Y * T - b.cy, co = Math.cos(b.rot), si = Math.sin(b.rot); let u = (co * dx + si * dy) / b.l + 0.5, v = (-si * dx + co * dy) / b.h + 0.5; if (c.miroirH) u = 1 - u; if (c.miroirV) v = 1 - v; const r = c.recadrage; return [r.g + u * (1 - r.g - r.d), r.h + v * (1 - r.h - r.b), b]; }
+export function versImage(app, c, local, [X, Y]) { const m = medias.get(c.media), b = app.moteur.boite(c, local, m.largeur, m.hauteur), [W, T] = app.dimensionsApercu(), dx = X * W - b.cx, dy = Y * T - b.cy, co = Math.cos(b.rot), si = Math.sin(b.rot); let u = (co * dx + si * dy) / b.l + 0.5, v = (-si * dx + co * dy) / b.h + 0.5; if (c.miroirH) u = 1 - u; if (c.miroirV) v = 1 - v; const r = c.recadrage; return [r.g + u * (1 - r.g - r.d), r.h + v * (1 - r.h - r.b), b]; }
 function versScene(app, c, local, [x, y]) { const m = medias.get(c.media), r = c.recadrage, b = app.moteur.boite(c, local, m.largeur, m.hauteur), [W, T] = app.dimensionsApercu(); let u = (x - r.g) / (1 - r.g - r.d), v = (y - r.h) / (1 - r.h - r.b); if (c.miroirH) u = 1 - u; if (c.miroirV) v = 1 - v; const dx = (u - 0.5) * b.l, dy = (v - 0.5) * b.h, co = Math.cos(b.rot), si = Math.sin(b.rot); return [(b.cx + co * dx - si * dy) / W, (b.cy + si * dx + co * dy) / T, b]; }
 const lire = (l, s) => { let i = l.findIndex((q) => q.t > s); if (i === 0) return l[0]; if (i < 0) return l.at(-1); const a = l[i - 1], b = l[i], u = (s - a.t) / (b.t - a.t || 1), r = {}; for (const k of ['x', 'y', 'echelle', 'rot']) r[k] = a[k] + (b[k] - a[k]) * u; return r; };
 /** Suit la zone visée dans la vidéo principale. Renvoie [{ t: seconde du montage, x, y, echelle, rot }] dans la scène. */
@@ -168,25 +166,5 @@ export const masque = {
     return [effet && h('p.aide', {}, 'Ici, le masque limite l’endroit où l’effet et les couleurs s’appliquent.'),
       choix([[null, 'Aucun'], ['cercle', 'Cercle'], ['rectangle', 'Rectangle'], ['lineaire', 'Moitié'], ['bande', 'Bande'], ['coeur', 'Cœur'], ['etoile', 'Étoile'], ['triangle', 'Triangle'], ['losange', 'Losange'], ['hexagone', 'Hexagone']], m?.forme ?? null, (v) => { c.masque = v && { x: 0, y: 0, l: 0.35, h: 0.35, rot: 0, douceur: 0.02, inverse: false, ...m, forme: v }; refaire(); }, { classe: 'large' }),
       m && [!['lineaire', 'bande'].includes(m.forme) && s('Largeur', 'l', 0.02, 1, 0.35), m.forme !== 'lineaire' && s('Hauteur', 'h', 0.02, 1, 0.35), s('Gauche, droite', 'x', -0.5, 0.5, 0), s('Haut, bas', 'y', -0.5, 0.5, 0), curseur('Rotation', { min: -180, max: 180, pas: 1, valeur: m.rot, defaut: 0, lire: (v) => `${v}°`, change: (v) => { m.rot = v; vif(); }, fin }), s('Bords doux', 'douceur', 0, 1, 0.02), interrupteur('Inverser', m.inverse, (v) => { m.inverse = v; fin(); }), m.cles && h('p.aide', {}, 'Ce masque suit un objet.')]];
-  },
-};
-
-// ---------- Fond vert et détourage ----------
-export const fondvert = {
-  titre: 'Fond vert', aide: 'Rend une couleur transparente pour voir ce qu’il y a derrière.', corps: (app) => {
-    const c = app.clip, f = c.fondVert, { vif, fin, refaire } = outilsDe(app, 'fondvert');
-    return [interrupteur('Enlever une couleur', !!f, (v) => { c.fondVert = v ? { couleur: '#00d03a', tolerance: 0.4, douceur: 0.25 } : null; refaire(); }),
-      f && [bouton('Prendre la couleur dans l’image', () => pipette(app, c, (hex) => { f.couleur = hex; c.fondVert = f; refaire(); }), { ic: 'pipette' }), couleur('Couleur à enlever', f.couleur, (v) => { f.couleur = v; vif(); }, fin),
-        curseur('Force', { min: 0.05, max: 1, valeur: f.tolerance, defaut: 0.4, change: (v) => { f.tolerance = v; vif(); }, fin }), curseur('Bords doux', { min: 0, max: 1, valeur: f.douceur, defaut: 0.25, change: (v) => { f.douceur = v; vif(); }, fin })]];
-  },
-};
-export const detourer = {
-  titre: 'Détourer', aide: 'Sépare la personne du décor, sans fond vert.', corps: (app) => {
-    const c = app.clip, { vif, fin, refaire } = outilsDe(app, 'detourer'), f = { mode: 'enlever', force: 0.5, contour: 0, contourCouleur: '#ffffff', couleur: '#ffb26b', ...c.fondPers }, regler = (v, tout) => { c.fondPers = Object.assign(f, v); if (tout) refaire(); else vif(); };
-    return [interrupteur('Détourer la personne', c.detourage, async (v) => { if (v) { const pr = progression('Préparation du détourage', { annulable: false }); pr.avance(null); try { await chargerDetourage(); c.detourage = true; } catch (e) { console.error(e); message('Le détourage n’a pas pu se charger. Vérifie ta connexion et réessaie.', { erreur: true }); } pr.fermer(); } else c.detourage = false; refaire(); }),
-      c.detourage && [h('h3', {}, 'Le décor derrière'), choix([['enlever', 'Enlever'], ['flou', 'Flouter'], ['sombre', 'Assombrir'], ['couleur', 'Couleur']], f.mode, (v) => regler({ mode: v }, true), { classe: 'large' }),
-        ['flou', 'sombre'].includes(f.mode) && curseur('Force', { min: 0.05, max: 1, valeur: f.force, defaut: 0.5, change: (v) => regler({ force: v }), fin }), f.mode === 'couleur' && couleur('Couleur du décor', f.couleur, (v) => regler({ couleur: v }), fin),
-        curseur('Contour autour de la personne', { min: 0, max: 1, valeur: f.contour, defaut: 0, change: (v) => regler({ contour: v }), fin }), couleur('Couleur du contour', f.contourCouleur, (v) => regler({ contourCouleur: v, contour: f.contour || 0.4 }), fin)],
-      h('p.aide', {}, 'Pour changer de décor : enlève-le ici, puis mets cette vidéo « par-dessus » une autre.')];
   },
 };

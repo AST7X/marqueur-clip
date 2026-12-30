@@ -65,6 +65,9 @@ h1 { font-size: clamp(1.72rem, 7.4vw, 2.5rem); font-weight: 520; font-stretch: 1
 #jouer { width: 48px; height: 44px; margin: 0 4px; grid-column: 3; } #jouer .ic { width: 25px; height: 25px; } #debut { grid-column: 2; } #cle { grid-column: 4; }
 #glisse { display: none; grid-column: 1 / -1; grid-row: 1; height: 26px; --g: 0%; padding-right: 8px; } #glisse::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--ivoire) var(--d), var(--g3) var(--d)); } #glisse::-moz-range-track { background: linear-gradient(90deg, var(--ivoire) var(--d), var(--g3) var(--d)); } @media (max-width: 899px) and (min-height: 521px) { .avec-panneau #glisse { display: block; } .avec-panneau #transport > :not(#glisse) { grid-row: 2; } }
 #cle.actif { color: var(--ambre); }
+/* Plein écran : l'image, la barre de lecture et rien d'autre */
+#atelier.plein.plein { grid-template: "apercu" minmax(0, 1fr) "transport" auto / minmax(0, 1fr); background: var(--noir); padding-top: env(safe-area-inset-top); } #atelier.plein > :not(#apercu, #transport) { display: none !important; }
+#atelier.plein #apercu { padding: 0; background: var(--noir); } #atelier.plein #scene { box-shadow: none; } #atelier.plein #cadre, #atelier.plein .zoom > :not(#plein), #atelier.plein #cle { display: none; } #atelier.plein #glisse { display: block; } #atelier.plein #transport > :not(#glisse) { grid-row: 2; } #plein[aria-pressed=true] { background: none; color: var(--ivoire); }
 .zoom { grid-column: 5; justify-self: end; display: flex; } .zoom .rond { width: 36px; color: var(--gris); }
 #outils { grid-area: outils; display: flex; overflow-x: auto; scrollbar-width: none; padding: 4px 22px 6px 4px; background: var(--g1); -webkit-mask-image: linear-gradient(270deg, #0000, #000 26px); mask-image: linear-gradient(270deg, #0000, #000 26px); overscroll-behavior-x: contain; }
 .outil { flex: 0 0 auto; flex-direction: column; gap: 6px; min-width: 70px; padding: 9px 9px 7px; white-space: nowrap; background: none; font-size: .77rem; font-weight: 500; line-height: 1.15; color: #d3cabf; justify-content: flex-start; }
@@ -163,6 +166,9 @@ textarea { width: 100%; background: #000; border: 1px solid var(--g3); border-ra
 
 /* Cadre de visée du suivi */
 .viseur { position: absolute; z-index: 4; cursor: move; touch-action: none; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--ambre), 0 0 0 2.5px #0009, inset 0 0 0 1px #0006; } .viseur::before { content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; translate: -50% -50%; background: linear-gradient(var(--ambre) 0 0) 50% / 100% 1.5px no-repeat, linear-gradient(var(--ambre) 0 0) 50% / 1.5px 100% no-repeat; }
+.voile { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; touch-action: none; cursor: crosshair; }
+.loupe { position: absolute; z-index: 4; width: 84px; height: 84px; translate: -50% -50%; border-radius: 50%; cursor: grab; touch-action: none; border: 5px solid var(--couleur); box-shadow: 0 0 0 1.5px var(--ivoire), 0 0 0 3px #0008, inset 0 0 0 1px #0006; } .loupe:active { cursor: grabbing; } .loupe canvas { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.loupe i { position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; translate: -50% -50%; box-shadow: 0 0 0 1.5px var(--ivoire), 0 0 0 2.5px #0009; }
 .viseur i { position: absolute; right: -11px; bottom: -11px; width: 20px; height: 20px; border-radius: 50%; background: var(--ambre); box-shadow: 0 0 0 1px #0008; cursor: nwse-resize; } .viseur i::after { content: ""; position: absolute; inset: -12px; }
 
 /* Préparation des vidéos avant d'entrer dans l'atelier */

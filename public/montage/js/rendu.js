@@ -1,11 +1,18 @@
 // Rendu IA, dans l'esprit du DLSS 5 : un réseau de neurones reconstruit les détails quand l'image est agrandie,
 // puis une passe refait la lumière et les matières. Tout se calcule sur la puce graphique, image par image.
 
-export const RENDU_NEUTRE = () => ({ details: 0.6, lumiere: 0.65, agrandir: true });
+import { realiser } from './realisme.js';
+
+const SANS_REEL = { reel: 0, photo: 0, matiere: 0, brume: 0 }, SANS_STYLE = { peinture: 0, couleurs: 0, eclat: 0, contours: 0, ...SANS_REEL };
 export const RENDUS = {
-  naturel: { nom: 'Naturel', details: 0.35, lumiere: 0.3 }, realiste: { nom: 'Réaliste', details: 0.6, lumiere: 0.65 },
-  jeu: { nom: 'Jeu vidéo', details: 0.75, lumiere: 0.5 }, extreme: { nom: 'Extrême', details: 1, lumiere: 1 },
+  ultra: { nom: 'Ultra réaliste', details: 0.35, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, reel: 1, photo: 1, matiere: 0.8, brume: 0.5 },
+  dlss5: { nom: 'Lumineux', details: 0.8, lumiere: 0.8, peinture: 0.8, couleurs: 1, eclat: 1, contours: 1, ...SANS_REEL },
+  naturel: { nom: 'Naturel', details: 0.35, lumiere: 0.3, ...SANS_STYLE }, realiste: { nom: 'Réaliste', details: 0.6, lumiere: 0.65, ...SANS_STYLE },
+  jeu: { nom: 'Jeu vidéo', details: 0.75, lumiere: 0.5, ...SANS_STYLE }, extreme: { nom: 'Extrême', details: 1, lumiere: 1, ...SANS_STYLE },
 };
+/** Réglages d'un rendu tout prêt, sans son nom. */
+export const reglagesRendu = (nom) => { const { nom: _, ...r } = RENDUS[nom]; return r; };
+export const RENDU_NEUTRE = () => ({ ...reglagesRendu('ultra'), agrandir: true, cadres: true });
 
 // ---------- Réseau de reconstruction (×2) ----------
 // Architecture Anime4K CNN, poids WebSR (licence MIT). C = nombre de textures de 4 canaux par couche.
@@ -134,7 +141,7 @@ void main(){ vec4 s=texture(uTex,uv); if(s.a<.004){ sortie=s; return; } vec3 c=s
   float x=max(o.r,max(o.g,o.b)); if(x>1.) o=mix(o/x,vec3(1),clamp((x-1.)*.6,0.,.5));  // haute lumière sans changer de teinte
   sortie=vec4(clamp(o,0.,1.)*s.a,s.a); }`;
 /** Refait la lumière et les matières d'une image. */
-export function eclairer(mo, cle, img, { details, lumiere }, taille = [img.l, img.h]) {
+export function eclairer(mo, cle, img, { details = 0, lumiere = 0 }, taille = [img.l, img.h]) {
   if (!mo.flottant || !(details > 0 || lumiere > 0)) return img;
   const k = Math.min(1, 480 / Math.max(img.l, img.h)), l = Math.max(8, Math.round(img.l * k)), h = Math.max(8, Math.round(img.h * k)), pas = [1 / l, 1 / h], F = 'RGBA16F';
   const a = mo.cible('ec-a', l, h, F), t = mo.cible('ec-t', l, h, F), petit = mo.cible('ec-1', l, h, F), grand = mo.cible('ec-2', l, h, F), coefs = mo.cible('ec-c', l, h, F);
@@ -151,11 +158,76 @@ export function eclairer(mo, cle, img, { details, lumiere }, taille = [img.l, im
   return r;
 }
 
+// ---------- Style lumineux : textures peintes, couleurs et éclat ----------
+/** Direction des traits de l'image (tenseur de structure), en réduit. */
+const TRAITS = `${COMMUN}uniform sampler2D uTex; uniform vec2 uPas; float L(float x,float y){ return lum(textureLod(uTex,uv+vec2(x,y)*uPas,0.).rgb); }
+void main(){ float a=L(-1.,-1.),b=L(0.,-1.),c=L(1.,-1.),d=L(-1.,0.),e=L(1.,0.),f=L(-1.,1.),g=L(0.,1.),h=L(1.,1.); vec2 v=vec2(c+2.*e+h-a-2.*d-f,f+2.*g+h-a-2.*b-c)*.25; sortie=vec4(v.x*v.x,v.y*v.y,v.x*v.y,1); }`;
+/** Efface les fins contours noirs des jeux au style dessin animé : agrandit les couleurs claires, puis les ramène à leur place. */
+const GOMME = `${COMMUN}uniform sampler2D uTex; uniform vec2 uPas; uniform float uSigne; void main(){ vec4 m=textureLod(uTex,uv,0.)*uSigne; for(int i=1;i<=3;i++) m=max(m,max(textureLod(uTex,uv+uPas*float(i),0.)*uSigne,textureLod(uTex,uv-uPas*float(i),0.)*uSigne)); sortie=m*uSigne; }`;
+const GOMMER = `${COMMUN}uniform sampler2D uTex,uNet; uniform float uForce; void main(){ vec4 c=textureLod(uTex,uv,0.), n=textureLod(uNet,uv,0.); float l=lum(c.rgb), d=lum(n.rgb)-l, blanc=min(n.r,min(n.g,n.b)); sortie=vec4(mix(c.rgb,n.rgb,uForce*smoothstep(.03,.1,d)*(1.-smoothstep(.34,.46,l))*(1.-smoothstep(.62,.8,l/max(lum(n.rgb),.01)))*(1.-smoothstep(.5,.64,blanc))),c.a); }`;
+/** Lisse le long des traits, comme un coup de pinceau : le bruit part, les formes restent. */
+const PINCEAU = `${COMMUN}uniform sampler2D uTex,uTraits; uniform vec2 uPas; uniform float uForce;
+vec2 sens(vec2 p){ vec3 t=textureLod(uTraits,p,0.).xyz; float d=t.x-t.y, r=sqrt(d*d+4.*t.z*t.z); vec2 v=vec2(d-r,2.*t.z); if(dot(v,v)<1e-12) v=t.x>t.y?vec2(0,1):vec2(1,0); return normalize(v); }
+void main(){ vec4 c=textureLod(uTex,uv,0.); if(c.a<.004){ sortie=c; return; } vec4 s=c; float n=1.; vec2 d0=sens(uv);
+  for(int k=-1;k<=1;k+=2){ vec2 p=uv, d=d0*float(k); for(int i=1;i<=6;i++){ p+=d*uPas; vec4 q=textureLod(uTex,p,0.); vec3 e=q.rgb-c.rgb; float w=exp(-float(i*i)/22.-dot(e,e)*90.); s+=q*w; n+=w; vec2 v=sens(p); d=dot(v,d)<0.?-v:v; } }
+  s/=n; vec3 e=c.rgb-s.rgb; float g=smoothstep(.02,.07,length(e)); sortie=vec4(mix(c.rgb,s.rgb+e*g*.8,uForce),c.a); }`;
+/** Creuse les traits en travers : bords nets et volumes sculptés, sans dépasser les couleurs voisines. */
+const CISEAU = `${COMMUN}uniform sampler2D uTex,uTraits; uniform vec2 uPas; uniform float uForce;
+void main(){ vec4 c=textureLod(uTex,uv,0.); if(c.a<.004){ sortie=c; return; } vec3 t=textureLod(uTraits,uv,0.).xyz; float d=t.x-t.y, r=sqrt(d*d+4.*t.z*t.z); vec2 v=vec2(d+r,2.*t.z); if(dot(v,v)<1e-12) v=t.x>t.y?vec2(1,0):vec2(0,1); v=normalize(v)*uPas;
+  vec3 a=textureLod(uTex,uv+v,0.).rgb, b=textureLod(uTex,uv-v,0.).rgb, e=textureLod(uTex,uv+v*2.3,0.).rgb, f=textureLod(uTex,uv-v*2.3,0.).rgb, m=(a+b)*.3+(e+f)*.2, bas=min(c.rgb,min(min(a,b),min(e,f))), haut=max(c.rgb,max(max(a,b),max(e,f)));
+  float ani=r/(t.x+t.y+1e-4), g=smoothstep(.00004,.0012,t.x+t.y); vec3 o=c.rgb+(c.rgb-m)*uForce*1.5*g*(.45+.55*ani), jeu=(haut-bas)*.06*g; sortie=vec4(clamp(clamp(o,bas-jeu,haut+jeu),0.,c.a),c.a); }`;
+/** Couleurs : ombres bleu-violet, verts vers l'émeraude, jaunes vers l'or, image un peu plus dense pour laisser briller la lumière. */
+const TEINTES = `${COMMUN}uniform sampler2D uTex; uniform vec2 uForce;
+vec3 lin(vec3 c){ return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c)); } vec3 gam(vec3 c){ c=max(c,0.); return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)); }
+vec3 lab(vec3 c){ vec3 q=pow(max(vec3(dot(c,vec3(.4122214708,.5363325363,.0514459929)),dot(c,vec3(.2119034982,.6806995451,.1073969566)),dot(c,vec3(.0883024619,.2817188376,.6299787005))),0.),vec3(1./3.)); return vec3(dot(q,vec3(.2104542553,.793617785,-.0040720468)),dot(q,vec3(1.9779984951,-2.428592205,.4505937099)),dot(q,vec3(.0259040371,.7827717662,-.808675766))); }
+vec3 rgb(vec3 c){ vec3 q=vec3(c.x+.3963377774*c.y+.2158037573*c.z,c.x-.1055613458*c.y-.0638541728*c.z,c.x-.0894841775*c.y-1.291485548*c.z); q=q*q*q; return vec3(dot(q,vec3(4.0767416621,-3.3077115913,.2309699292)),dot(q,vec3(-1.2684380046,2.6097574011,-.3413193965)),dot(q,vec3(-.0041960863,-.7034186147,1.707614701))); }
+float bosse(float h,float c,float l){ float d=mod(h-c+540.,360.)-180.; return exp(-d*d/(l*l)); }
+void main(){ vec4 s=textureLod(uTex,uv,0.); if(s.a<.004){ sortie=s; return; } vec3 q=lab(lin(s.rgb/s.a)); float K=uForce.x, E=uForce.y, L=q.x, C=length(q.yz), h=degrees(atan(q.z,q.y));
+  float ombre=1.-smoothstep(.42,.74,L); h+=K*(bosse(h,126.,22.)*mix(9.,32.,ombre)+10.*bosse(h,155.,20.)-9.*bosse(h,98.,12.)-8.*bosse(h,285.,16.)); C*=1.+K*(.22*(1.-smoothstep(.1,.24,C))+.12*bosse(h,215.,40.)-.26*bosse(h,125.,32.)-.12*bosse(h,35.,30.));
+  C=mix(C,C/(1.+max(0.,C-.07)*2.6),K); float n=clamp((L-.2)/.8,0.,1.); L=mix(L,.2+.73*pow(n,1.5),step(.2,L)*E); L=mix(L,L+(L-.55)*.14*(1.-smoothstep(.75,.95,L)),E);
+  vec2 ab=C*vec2(cos(radians(h)),sin(radians(h))); float o=1.-smoothstep(.3,.72,L), chaud=smoothstep(.02,.1,q.z);
+  ab+=K*(vec2(.010,-.055)*o*smoothstep(.05,.25,L)*(1.-.55*chaud)+vec2(.006,-.014)*smoothstep(.45,.75,L)*(1.-smoothstep(.88,.98,L))*(1.-chaud));
+  vec3 r=rgb(vec3(L,ab)); float m=dot(r,vec3(.2126,.7152,.0722)), x=max(r.r,max(r.g,r.b)), y=min(r.r,min(r.g,r.b)); if(x>1.) r=m+(r-m)*max(0.,(1.-m)/(x-m)); if(y<0.) r=m+(r-m)*m/(m-y); sortie=vec4(gam(clamp(r,0.,1.))*s.a,s.a); }`;
+/** Éclat : la lumière déborde des zones claires, enveloppe les silhouettes et voile un peu les lointains. */
+const ECLAT = `${COMMUN}uniform sampler2D uTex,uH0,uH1,uH2,uH3; uniform float uForce;
+void main(){ vec4 s=textureLod(uTex,uv,0.); if(s.a<.004){ sortie=s; return; } vec3 c=s.rgb/s.a, a=texture(uH0,uv).rgb, b=texture(uH1,uv).rgb, d=texture(uH2,uv).rgb, e=texture(uH3,uv).rgb; float l=lum(c);
+  float clair=smoothstep(.45,.95,l); vec3 o=c+(c-a)*.4*uForce;                              // contours qui claquent
+  o=mix(o,b,.12*uForce*(1.-.8*clair));                                                  // voile de diffusion, comme un filtre de cinéma
+  vec3 v=b*b*.6+d*d*.55+e*e*.4; float m=lum(v); v=max(vec3(0),m+(v-m)*1.45);             // plus c'est clair, plus ça déborde
+  o*=1.+uForce*.55*(lum(e)-.42);                                                         // grandes nappes de lumière et d'ombre
+  o+=uForce*(b*max(0.,lum(b)-l)*.62+d*max(0.,lum(d)-l)*.32); o=mix(o,o*o*(3.-2.*o),.22*uForce);                               // lumière qui enveloppe les formes sombres
+  o=1.-(1.-clamp(o,0.,1.))*(1.-clamp(v*uForce*.6*(1.-.9*clair),0.,.9)); vec2 z=uv-.5; o*=1.-uForce*.3*smoothstep(.2,.62,dot(z,z)*1.2); o+=uForce*vec3(.020,.026,.050)*(1.-smoothstep(0.,.4,lum(o))); sortie=vec4(clamp(o,0.,1.)*s.a,s.a); }`;
+/** Image de travail avec ses réductions, complète dès sa création : sinon la puce graphique la lit en noir. */
+const travail = (mo, cle, l, h) => { const c = mo.cible(cle, l, h, 'RGBA8', true); if (!c.complete) { mo.mip(c.tex); c.complete = true; } return c; };
+/** Image sans les contours noirs. */
+function gommer(mo, cle, img, force) {
+  const e = Math.max(0.6, Math.max(img.l, img.h) / 1920) * 0.9, a = travail(mo, `${cle}-go`, img.l, img.h), b = mo.cible('st-g', img.l, img.h); let de = img;
+  for (const signe of [1, -1]) { mo.passe(GOMME, a, { uTex: de, uPas: [e / img.l, 0], uSigne: signe }); mo.passe(GOMME, b, { uTex: a, uPas: [0, e / img.h], uSigne: signe }); de = b; }
+  mo.passe(GOMMER, a, { uTex: img, uNet: b, uForce: force }); mo.mip(a.tex); return a;
+}
+/** Applique le style : { peinture, couleurs, eclat } de 0 à 1. Deux images seulement servent à tour de rôle, car en 4K chacune pèse lourd : avec `reprise`, celle qui arrive est réutilisée. */
+export function styliser(mo, cle, img, { peinture = 0, couleurs = 0, eclat = 0 }, reprise = false) {
+  if (!mo.flottant || !(peinture > 0 || couleurs > 0 || eclat > 0)) return img;
+  const { l: W, h: H } = img, A = travail(mo, 'st-1', W, H), B = reprise ? img : travail(mo, `${cle}-st`, W, H), e = Math.max(0.6, Math.max(W, H) / 1920); let im = img;
+  const suite = (prog, val) => { const c = im === A ? B : A; mo.passe(prog, c, { uTex: im, ...val }); im = c; };
+  if (peinture > 0) {
+    const k = Math.min(1, 960 / Math.max(W, H)), l = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k)), a = mo.cible('st-t', l, h, 'RGBA16F'), b = mo.cible('st-u', l, h, 'RGBA16F'), pas = [e / W, e / H];
+    mo.passe(TRAITS, a, { uTex: im, uPas: [1 / l, 1 / h] }); mo.passe(MOYENNE, b, { uTex: a, uPas: [0.6 / l, 0] }); mo.passe(MOYENNE, a, { uTex: b, uPas: [0, 0.6 / h] });
+    suite(PINCEAU, { uTraits: a, uPas: pas, uForce: peinture }); suite(CISEAU, { uTraits: a, uPas: pas.map((x) => x * 1.2), uForce: peinture });
+  }
+  suite(TEINTES, { uForce: [couleurs, eclat] }); mo.mip(im.tex);
+  const halos = [0.004, 0.014, 0.045, 0.13].map((r, i) => mo.flouter(`st-h${i}`, im, r)); suite(ECLAT, { uH0: halos[0], uH1: halos[1], uH2: halos[2], uH3: halos[3], uForce: eclat });
+  mo.mip(im.tex); return im;
+}
+
+/** Vrai si ce rendu a besoin du relief du clip. */
+export const veutRelief = (r) => !!r && (r.reel > 0 || r.photo > 0 || r.matiere > 0 || r.brume > 0);
 /** Rendu complet d'une image de clip. `agrandi` : de combien elle est agrandie à l'écran. Renvoie l'image d'origine s'il n'y a rien à faire. */
-export function rendreIA(mo, nom, img, r, agrandi, fixe = null) {
-  const cle = fixe && `${fixe}|${JSON.stringify(r)}|${agrandi.toFixed(2)}|${mo.l}x${mo.h}|${!!poids}`, garde = mo.rendus.get(nom); if (cle && garde?.cle === cle && garde.tex === img.tex) return { ...garde.r, masque: img.masque };
-  let im = img; const plafond = Math.min(3.8e6, (mo.maxTexture / 2) ** 2);
+export function rendreIA(mo, nom, img, r, agrandi, fixe = null, relief = null) {
+  const cle = fixe && `${fixe}|${JSON.stringify(r)}|${agrandi.toFixed(2)}|${mo.l}x${mo.h}|${!!poids}|${relief?.z.id}`, garde = mo.rendus.get(nom); if (cle && garde?.cle === cle && garde.tex === img.tex) return { ...garde.r, masque: img.masque };
+  let im = r.contours > 0 ? gommer(mo, nom, img, r.contours) : img; const plafond = Math.min(3.8e6, (mo.maxTexture / 2) ** 2);
   for (let i = 0; r.agrandir && i < 2 && agrandi > 1.12 && im.l * im.h <= (i ? 2.1e6 : plafond) && Math.max(im.l, im.h) * 2 <= mo.maxTexture; i++) { const x = reconstruire(mo, `${nom}-x${i}`, im); if (!x) break; im = x; agrandi /= 2; }
-  const q = Math.min(1, (Math.max(mo.l, mo.h) * 1.5) / Math.max(im.l, im.h)); im = eclairer(mo, `${nom}-ec`, im, r, [Math.max(2, im.l * q), Math.max(2, im.h * q)]);
+  const q = Math.min(1, (Math.max(mo.l, mo.h) * 1.5) / Math.max(im.l, im.h)); im = eclairer(mo, `${nom}-ec`, im, r, [Math.max(2, im.l * q), Math.max(2, im.h * q)]); im = styliser(mo, nom, im, r, im !== img);
+  if (relief && mo.flottant && veutRelief(r)) { im = realiser(mo, nom, im, img, relief, r, mo.cible(`${nom}-re`, im.l, im.h, 'RGBA8', true)); mo.mip(im.tex); }
   if (im === img) return img; const s = { tex: im.tex, l: im.l, h: im.h }; mo.rendus.set(nom, { cle, tex: img.tex, r: s }); return { ...s, masque: img.masque };
 }

@@ -53,7 +53,9 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | --- | --- |
 | `projet.js` | Modèle et calculs : durées, courbes de vitesse, images clés |
 | `moteur.js`, `shaders.js` | Rendu WebGL 2 : effets, filtres, transitions, flou de mouvement, images intermédiaires |
-| `rendu.js`, `panneau-rendu.js` | Rendu IA : agrandissement ×2 par réseau de neurones (WebGL 2, par morceaux) puis lumière et matières |
+| `rendu.js`, `panneau-rendu.js` | Rendu IA : agrandissement ×2 par réseau de neurones (WebGL 2, par morceaux) puis lumière et matières. Style TikTok |
+| `relief.js`, `relief-ouvrier.js`, `sol.js`, `realisme.js` | « Ultra réaliste » : distance de chaque point (Depth Anything V2), mouvement du sol, puis soleil, ombres, herbe, brume et couleurs de photo |
+| `cadrage.js` | Repère et coupe les bandes noires d'une vidéo quand on change de format |
 | `texte.js`, `polices.js` | Textes, effets, bulles, modèles animés, 161 polices chargées à la demande |
 | `etalonnage.js` | Couleur : roues, courbes, teintes, LUT, réglage automatique, accord entre deux clips |
 | `analyse.js`, `stabilisation.js` | Stabilisation, suivi d'un objet ou d'une personne, changements de plan |
@@ -61,12 +63,13 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `medias.js`, `preparation.js` | Fichiers importés et préparation avant le montage : vignettes, forme d'onde, version légère |
 | `lecture.js` | Aperçu : lecture des vidéos et du son |
 | `export.js`, `ecriture.js` | Création du fichier (WebCodecs), par tranches de 2 s |
-| `detourage.js`, `soustitres.js` | IA sur l'appareil : MediaPipe et Whisper |
+| `detourage.js`, `decoupe.js`, `panneau-fond.js`, `soustitres.js` | IA sur l'appareil : personne, objet peint au pinceau et suivi, chroma key (MediaPipe) ; sous-titres (Whisper) |
 | `app.js`, `frise.js`, `panneaux.js`, `panneau-*.js`, `vignettes.js`, `ui.js` | Interface |
 | `plaque.js` | Le dessin animé de l'accueil |
 
 - Export 4K 120 : HEVC si l'appareil sait l'encoder, sinon H.264, AV1 ou VP9. Chrome, Edge ou Safari récent. Si la puce s'arrête en route, seule la tranche en cours est refaite.
-- Avant d'entrer dans le montage, les vidéos lourdes (4K, 60 images par seconde et plus, images complètes trop rares) sont copiées en 720p pour l'aperçu. L'export part toujours de l'original.
+- Avant d'entrer dans le montage, les vidéos lourdes (4K, 60 images par seconde et plus, images complètes trop rares) sont copiées en 1080p (720p sans encodeur rapide) pour l'aperçu. En pause, l'image affichée vient de l'original, et l'export aussi.
+- « Ultra réaliste » analyse chaque clip une seule fois (réseau de 27 Mo, chargé à la première utilisation) ; le résultat est gardé avec le fichier. Les modèles de plus de 25 Mo sont coupés en deux, car Cloudflare refuse les fichiers plus gros.
 - Les sous-titres téléchargent le modèle Whisper depuis huggingface.co à la première utilisation (80 ou 250 Mo).
 - `public/_headers` active le calcul sur plusieurs cœurs, utilisé par les sous-titres.
 - L'éditeur se met à jour tout seul. Change `CACHE` dans `public/montage/sw.js` seulement si tu remplaces un fichier de `vendor/`, `polices/` ou `exemples/`.

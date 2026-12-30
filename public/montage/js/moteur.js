@@ -1,11 +1,12 @@
 // Moteur de rendu WebGL2, partagé par l'aperçu et l'export.
 import * as S from './shaders.js';
-import { apparence, principaleA, masqueA, dureeClip, finClip, vitesseA, REGLAGES_NEUTRES } from './projet.js';
+import { apparence, principaleA, masqueA, dureeClip, finClip, vitesseA, tempsSource, REGLAGES_NEUTRES } from './projet.js';
 import { dessinerTexte, cleTexte, etatTexte } from './texte.js';
 import { valeursRoues, rouesUtiles, courbesUtiles, tableCourbes } from './etalonnage.js';
 import { correction } from './stabilisation.js';
 import { medias } from './medias.js';
-import { rendreIA } from './rendu.js';
+import { rendreIA, veutRelief } from './rendu.js';
+import { reliefA } from './relief.js';
 
 export const FUSIONS = { normal: 0, produit: 1, ecran: 2, ajout: 3, incrustation: 4, sombre: 5, clair: 6, difference: 7, douce: 8, eclat: 9, brulage: 10, dure: 11, exclusion: 12, retrait: 13, teinte: 14 };
 const FORMES = { cercle: 1, rectangle: 2, lineaire: 3, bande: 4, coeur: 5, etoile: 6, triangle: 7, losange: 8, hexagone: 9 };
@@ -136,10 +137,11 @@ export class Moteur {
     return avant;
   }
   /** Crée l'image située à la fraction t entre A et B ({tex, l, h} avec mipmaps). */
-  interpoler(nom, A, B, t, cleCouple) {
+  interpoler(nom, A, B, t, cleCouple, prudent = false) {
     if (!this.flottant) return this.melanger(nom, A, B, t);
     const net = this.flux('flux', A, B, t, cleCouple, 512);
-    if (this.couple !== cleCouple) { this.couple = cleCouple; this.coupure = this.coutMoyen(net) > 0.13; }
+    if (this.couple !== cleCouple) { this.couple = cleCouple; this.coupure = this.coutMoyen(net) > 0.13; this.vif = prudent && this.ecart('flux-a', 'flux-b') > 15 / 255; }
+    if (this.vif) return A; // mouvement trop rapide : la vraie image d'avant vaut mieux qu'une image inventée
     if (this.coupure) return t < 0.5 ? A : B; // changement de plan : surtout ne rien mélanger
     const r = this.cible(nom, A.l, A.h);
     this.passe(S.FLUX_RENDU, r, { uA: A, uB: B, uFlux: net, uT: t });
@@ -175,6 +177,11 @@ export class Moteur {
     this.passe(S.COPIE, r, { uTex: B, ...v }); gl.disable(gl.BLEND);
     return r;
   }
+  /** Écart de lumière moyen entre deux images de travail, de 0 à 1. */
+  ecart(a, b) {
+    const gl = this.gl, c = this.cible('ecart', 16, 16), px = new Uint8Array(1024); this.passe(S.ECART, c, { uA: this.cibles.get(a), uB: this.cibles.get(b) });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbo); gl.readPixels(0, 0, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, px); let s = 0; for (let i = 0; i < 1024; i += 4) s += px[i]; return s / 256 / 255 / 2;
+  }
   coutMoyen(flux) {
     const gl = this.gl, c = this.cible('mesure', 16, 16), px = new Uint8Array(1024);
     this.passe(MESURE, c, { uTex: flux });
@@ -201,7 +208,7 @@ export class Moteur {
       uTemp: r.temperature + o('temp'), uTeinte: r.teinte, uLumieres: r.lumieres, uOmbres: r.ombres, uNettete: net,
       uDelave: r.delave * 0.4 + o('delave'), uVignette: r.vignette + o('vignette'), uGrain: r.grain + o('grain'), uPeau: r.peau,
       uTO: teinte('o'), uTL: teinte('l'),
-      ...(clip.fondVert && { uCouleurCle: rvb(clip.fondVert.couleur), uTolCle: [clip.fondVert.tolerance ?? 0.4, clip.fondVert.douceur ?? 0.3] }),
+      ...(clip.fondVert && { uCouleurCle: rvb(clip.fondVert.couleur), uTolCle: [clip.fondVert.tolerance ?? 0.4, clip.fondVert.douceur ?? 0.3], uCleBord: [clip.fondVert.ombre ?? 0, clip.fondVert.nettoyer ?? 0, clip.fondVert.fondu ?? 0] }),
       ...((roues || z?.accord) && accorder(valeursRoues(z.roues), z.accord)), ...(courbes && { uCourbes: this.textureCourbes(z.courbes) }), ...(hsl && { uHSL: z.hsl.flat() }), ...(lut && { uLut: lut.tex, uLutP: [z.lut.force ?? 1, lut.n] }),
       ...(isoler && { uQ: teinteDe(i.couleur), uQT: [i.tolerance, i.douceur, i.voir ? 2 : i.gris ? 1 : 0, i.inverse ? 1 : 0], uQR: [i.teinte, i.saturation, i.exposition, i.temperature] }),
       ...(personne && { uPers: [d.mode === 'enlever' ? 1 : 0, d.mode === 'flou' ? d.force : 0, d.contour, d.mode === 'sombre' ? d.force : 0], uPersC: rvb(d.contourCouleur), uPersF: [...rvb(d.couleur), d.mode === 'couleur' ? 1 : 0], uFlouT: d.mode === 'flou' ? this.flouter(`${nom}-pers`, img, 0.01 + d.force * 0.05) : null }),
@@ -255,7 +262,7 @@ export class Moteur {
     const b = this.boite(clip, t, img.l, img.h), G = this.gestes(clip, t, img, b);
     if (!G && (b.opacite <= 0 || b.l < 0.5 || b.h < 0.5)) return;
     let im = texte ? img : this.flouMouvement(`fx-${nom}`, img, clip, t); const rendu = !texte && (clip.rendu ?? this.renduPartout);
-    if (rendu) im = rendreIA(this, `ia-${nom}`, im, rendu, b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), clip.genre === 'image' ? clip.media : null);
+    if (rendu) im = rendreIA(this, `ia-${nom}`, im, rendu, b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), clip.genre === 'image' ? clip.media : null, veutRelief(rendu) ? img.relief ?? reliefA(clip.media, clip.genre === 'image' ? 0 : tempsSource(clip, t)) : null);
     im = this.traiter(`fx-${nom}`, im, clip, t);
     if (!texte) im = this.trainee(im, clip, t);
     if (b.flou > 0.01) im = this.flouter(`anim-${nom}`, im, b.flou * (texte ? 0.22 : 0.05));
@@ -327,7 +334,12 @@ export class Moteur {
       } else if (c.genre === 'texte' || c.genre === 'autocollant') this.poser(scene, c, this.imageTexte(c, local), local, 'texte');
       else { const img = images(c, local); if (img) this.poser(scene, c, img, local, 'calque'); }
     }
-    this.passe(S.FINAL, null, { uTex: scene, uNet: nettete });
+    let fin = scene;
+    if (p.finition > 0) { // couleurs et netteté des vidéos TikTok, sur l'image entière
+      const petit = this.cible('fin-c', 480, Math.max(2, Math.round((480 * H) / W))), k = Math.min(W, H) / W; this.passe(S.CLAIRS, petit, { uTex: scene }); fin = this.cible('fin', W, H);
+      this.passe(S.FINITION, fin, { uTex: scene, uFlou: this.flouter('fin-f', scene, 0.0075 * k), uLueur: this.flouter('fin-l', petit, 0.05 * k), uForce: p.finition, uTaille: [W, H], uGraine: (this.numero % 89) / 89 }); nettete = Math.max(nettete, 0.6 * p.finition);
+    }
+    this.passe(S.FINAL, null, { uTex: fin, uNet: nettete });
     for (const [id, x] of this.textes) if (x.vu < this.numero - 60) { this.gl.deleteTexture(x.tex); this.textes.delete(id); }
     for (const [id, x] of this.traces) if (x.vu < this.numero - 60) { this.libererCible(`trace0-${id}`); this.libererCible(`trace1-${id}`); this.traces.delete(id); }
   }

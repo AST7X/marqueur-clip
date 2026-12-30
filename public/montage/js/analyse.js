@@ -7,7 +7,7 @@ import { borner } from './projet.js';
 
 export class Arret extends Error {}
 /** Parcourt les images d'un passage en petit : fn(toile, temps). Prend la version légère du fichier quand elle existe. */
-async function parcourir(m, de, a, cote, fn, { ips = 30, suivi, signal, gris = true } = {}) {
+export async function parcourir(m, de, a, cote, fn, { ips = 30, suivi, signal, gris = true } = {}) {
   const e = ouvrirEntree(m, true), v = await e.getPrimaryVideoTrack(), k = Math.min(1, cote / Math.max(m.largeur, m.hauteur)), l = Math.max(16, Math.round((m.largeur * k) / 2) * 2), h = Math.max(16, Math.round((m.hauteur * k) / 2) * 2);
   const toile = document.createElement('canvas'); toile.width = l; toile.height = h; const x = toile.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'medium';
   let suivante = -Infinity, pause = performance.now();

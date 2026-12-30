@@ -2,25 +2,30 @@
 import * as MB from '../vendor/mediabunny.js';
 import { medias, ouvrirEntree, apercus, garder } from './medias.js';
 import { choisirEncodeur } from './export.js';
+import { trouverBandes } from './cadrage.js';
 import { h, bouton, reste } from './ui.js';
 
-const PETIT = 720;
+const VERSION = 2; // augmente quand la façon de faire la version légère change : les anciennes sont refaites
 class Stop extends Error {}
 
 /** Vrai si la vidéo d'origine serait lente à lire et à parcourir pendant le montage : 4K, 60 images par seconde, ou images complètes trop rares. */
 export async function lourde(m) {
-  if (m.genre !== 'video' || m.legere || Math.min(m.largeur, m.hauteur) <= 360) return false;
+  if (m.genre !== 'video' || (m.legere && m.versionLegere === VERSION) || Math.min(m.largeur, m.hauteur) <= 360) return false;
   if (m.largeur * m.hauteur * Math.max(24, m.ips) > 1920 * 1080 * 36) return true;
   const e = ouvrirEntree(m);
   try { const v = await e.getPrimaryVideoTrack(), s = new MB.EncodedPacketSink(v), a = await s.getFirstPacket(), b = a && await s.getNextKeyPacket(a); return b ? b.timestamp - a.timestamp > 2.6 : m.duree > 4; } catch { return false; } finally { e.dispose(); }
 }
-/** Copie légère de la vidéo, seulement pour l'aperçu : 720p, 60 images par seconde au plus, une image complète toutes les demi-secondes. L'export part toujours de l'original. */
+/** Copie de travail, seulement pour l'aperçu en lecture : 1080p (720p sans puce vidéo), 60 images par seconde au plus, une image complète toutes les demi-secondes. En pause et à l'export, c'est l'original qui sert. */
 export async function alleger(m, suivi = () => {}, signal) {
-  const k = Math.min(1, PETIT / Math.min(m.largeur, m.hauteur)), l = Math.round((m.largeur * k) / 2) * 2, H = Math.round((m.hauteur * k) / 2) * 2, ips = Math.min(60, Math.max(10, Math.round(m.ips || 30)));
-  const enc = await choisirEncodeur(l, H, ips, 0.8, 'avc') ?? await choisirEncodeur(l, H, ips, 0.8); if (!enc) return false;
+  const ips = Math.min(60, Math.max(10, Math.round(m.ips || 30))); let l, H, enc;
+  for (const cote of [1080, 720]) {
+    const k = Math.min(1, cote / Math.min(m.largeur, m.hauteur)); l = Math.round((m.largeur * k) / 2) * 2; H = Math.round((m.hauteur * k) / 2) * 2;
+    enc = await choisirEncodeur(l, H, ips, 1.2, 'avc') ?? await choisirEncodeur(l, H, ips, 1.2); if (enc?.materiel === 'prefer-hardware') break;
+  }
+  if (!enc) return false;
   const e = ouvrirEntree(m), toile = new OffscreenCanvas(l, H), x = toile.getContext('2d', { alpha: false }), cible = new MB.BufferTarget(), sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: cible });
   try {
-    const v = await e.getPrimaryVideoTrack(), piste = new MB.VideoSampleSource({ codec: enc.codec, bitrate: Math.round(Math.min(enc.bitrate, 7e6, (150e6 * 8) / m.duree)), // 150 Mo au plus, gardés en mémoire pendant la copie
+    const v = await e.getPrimaryVideoTrack(), piste = new MB.VideoSampleSource({ codec: enc.codec, bitrate: Math.round(Math.min(enc.bitrate, 24e6, (220e6 * 8) / m.duree)), // 220 Mo au plus, gardés en mémoire pendant la copie
       fullCodecString: enc.chaine, keyFrameInterval: 0.5, hardwareAcceleration: enc.materiel, latencyMode: 'realtime', onEncoderConfig: (c) => { c.framerate = enc.cadence; } });
     sortie.addVideoTrack(piste); await sortie.start(); let dernier = -1, n = 0;
     for await (const s of new MB.VideoSampleSink(v).samples()) {
@@ -29,7 +34,7 @@ export async function alleger(m, suivi = () => {}, signal) {
       s.draw(x, 0, 0, l, H); const image = new MB.VideoSample(toile, { timestamp: t, duration: Math.max(s.duration, 1 / ips) }); s.close();
       await piste.add(image); image.close(); if (++n % 10 === 0) suivi(Math.min(1, t / m.duree));
     }
-    if (!n || dernier < m.duree - 1.5) return false; await sortie.finalize(); m.legere = new File([cible.buffer], 'legere.mp4', { type: 'video/mp4' }); return true;
+    if (!n || dernier < m.duree - 1.5) return false; await sortie.finalize(); m.legere = new File([cible.buffer], 'legere.mp4', { type: 'video/mp4' }); m.versionLegere = VERSION; m.urlLegere = null; return true;
   } catch (er) { await sortie.cancel?.().catch(() => {}); if (er instanceof Stop) return false; console.warn('Version légère impossible', m.nom, er); return false; } finally { e.dispose(); toile.width = 1; }
 }
 
@@ -54,6 +59,7 @@ export async function preparerMedias(liste, e) {
     const part = m.apercusFaits ? 0 : lourd ? 0.3 : 1; e.image(m.vignettes?.liste[0]);
     if (part) { const n = m.vignettes?.liste.length; await Promise.race([apercus(m, () => { if (m.vignettes?.liste.length > (n ?? 0)) e.image(m.vignettes.liste.at(-1)); }, (v) => dire(fait + cout * part * v, `Lecture de tes images et du son${nom(m, i)}`)), arret(e.signal)]); }
     if (lourd && !e.signal.aborted) { e.sauter(true); await alleger(m, (v) => { dire(fait + cout * (part + (1 - part) * v), `Version légère pour un montage fluide${nom(m, i)}`); const g = m.vignettes; if (g?.liste.length) e.image(g.liste[Math.min(g.liste.length - 1, Math.floor((v * m.duree) / g.pas))]); }, e.signal); }
+    if (m.genre === 'video' && !e.signal.aborted) await trouverBandes(m).catch((x) => console.warn('Bandes noires', x));
     fait += cout; e.avance((fait / total) * 0.95); if (lourd && m.legere) garder(m);
     if (e.signal.aborted) break;
   }

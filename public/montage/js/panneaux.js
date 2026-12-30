@@ -4,23 +4,27 @@ import { h, icone, bouton, curseur, interrupteur, choix, couleur, message, progr
 import { COULEURS } from './frise.js';
 import { EFFETS, TRANSITIONS } from './shaders.js';
 import { TEXTE_BASE, STYLES_SOUSTITRES } from './texte.js';
-import { medias, importer } from './medias.js';
+import { medias, importer, garder } from './medias.js';
+import { reliefA } from './relief.js';
 import { trouverRythme, lirePassage, melanger } from './son.js';
 import { inverser } from './export.js';
+import { cadrer } from './cadrage.js';
 import { trouverPlans, Arret } from './analyse.js';
 import { parFamille, grille, vignetteEffet, vignetteTransition, vignetteTexte } from './vignettes.js';
 import { chargerPolicesDe } from './polices.js';
 import * as T from './panneau-texte.js';
 import * as C from './panneau-couleur.js';
 import * as I from './panneau-image.js';
+import { detourer, decouperfond, fondvert } from './panneau-fond.js';
 import * as S from './panneau-son.js';
-import { renduia } from './panneau-rendu.js';
+import { renduia, styletiktok } from './panneau-rendu.js';
 
 // ---------- Barre d'outils ----------
 export function outils(app) {
   const c = app.clip, o = (id, nom, ic, fait, plus) => ({ id, nom, ic, fait, ...plus });
   if (!c) return [
     o('ajouter', 'Ajouter', 'plus', () => app.importer('principale')),
+    o('renduia', 'Style DLSS 5', 'renduia', () => { const x = P.principaleA(app.p, app.t)?.a ?? app.p.principale[0]; if (!x) return message('Ajoute d’abord une vidéo.'); app.selectionner(x.id); app.panneau('renduia'); }, { titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
     o('pardessus', 'Par-dessus', 'calque', () => app.importer('calque'), { titre: 'Ajoute une vidéo ou une image par-dessus la vidéo principale' }),
     o('texte', 'Texte', 'texte'),
     o('soustitres', 'Sous-titres', 'soustitres'),
@@ -29,7 +33,7 @@ export function outils(app) {
     o('effets', 'Effets', 'effets'),
     o('filtres', 'Filtres', 'filtres'),
     o('reglages', 'Couleurs', 'reglages', () => app.couleurs()),
-    o('renduia', 'Rendu IA', 'renduia', () => { const x = P.principaleA(app.p, app.t)?.a ?? app.p.principale[0]; if (!x) return message('Ajoute d’abord une vidéo.'); app.selectionner(x.id); app.panneau('renduia'); }, { titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
+    o('styletiktok', 'Style TikTok', 'tiktok', null, { titre: 'Vertical, couleurs fortes et 4K 120' }),
     o('cacher', 'Cacher', 'visage', null, { titre: 'Floute un visage ou une plaque et le suit' }),
     o('format', 'Format', 'format', null),
     o('repere', 'Repère', app.repere() ? 'repereoui' : 'repere', () => app.basculerRepere(), { titre: 'Pose ou enlève un repère sur la frise (M). Les clips s’y accrochent.' }),
@@ -38,16 +42,17 @@ export function outils(app) {
   const l = [
     o('diviser', 'Couper', 'diviser', () => { const d = P.diviser(app.p, c.id, app.t); if (!d) return message('Place la tête de lecture au milieu du clip pour le couper.'); app.change(); app.selectionner(d.id); }, k),
     o('supprimer', 'Supprimer', 'supprimer', () => { app.p[piste] = app.p[piste].filter((x) => x !== c); app.sel = null; app.fermerPanneau(); app.change(); }, k),
+    visuel && o('renduia', 'Style DLSS 5', 'renduia', null, { ...k, titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
     texte && o('ecrire', 'Modifier', 'modifier', null, k), texte && o('polices', 'Police', 'police', null, k), texte && o('style', 'Style', 'style', null, k), texte && o('effetstexte', 'Effets', 'effetstexte', null, k), texte && o('bulles', 'Bulles', 'bulles', null, k), forme && o('forme', 'Forme', 'formes', null, k),
     (video || g === 'son') && o('vitesse', 'Vitesse', 'vitesse', null, k),
     son && o('volume', 'Volume', 'volume', null, k), son && o('voix', 'Voix', 'micro', null, k), son && o('egaliseur', 'Égaliseur', 'egaliseur', null, k),
     dessine && o('animations', 'Animation', 'animations', null, k),
     piste === 'principale' && o('transition', 'Transition', 'transition', null, { ...k, non: c === app.p.principale.at(-1), titre: c === app.p.principale.at(-1) ? 'Il faut un clip après celui-ci' : undefined }),
-    (visuel || effet) && o('effetsclip', 'Effets', 'effets', null, k), (visuel || effet) && o('filtreclip', 'Filtre', 'filtres', null, k), (visuel || effet) && o('reglagesclip', 'Couleurs', 'reglages', null, k), visuel && o('renduia', 'Rendu IA', 'renduia', null, { ...k, titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
+    (visuel || effet) && o('effetsclip', 'Effets', 'effets', null, k), (visuel || effet) && o('filtreclip', 'Filtre', 'filtres', null, k), (visuel || effet) && o('reglagesclip', 'Couleurs', 'reglages', null, k),
     dessine && o('floumouv', 'Flou de mouv.', 'floumouv', null, { ...k, titre: 'Flou de mouvement' }), visuel && o('zooms', 'Zooms', 'zooms', null, k),
     dessine && o('position', 'Position', 'position', null, k), visuel && o('recadrer', 'Recadrer', 'recadrer', null, k), (visuel || effet) && o('masque', 'Masque', 'masque', null, k), visuel && o('disposition', 'Disposition', 'disposition', null, k), visuel && o('bords', 'Bords', 'bords', null, k),
     piste === 'calques' && o('suivre', 'Suivre', 'suivre', null, { ...k, titre: 'Suit un objet de la vidéo' }),
-    visuel && o('detourer', 'Détourer', 'detourer', null, k), visuel && o('fondvert', 'Fond vert', 'fondvert', null, k),
+    visuel && o('detourer', 'Supprimer le fond', 'detourer', c.fondVert ? () => app.panneau('fondvert') : c.detourage && c.decoupe ? () => app.panneau('decouperfond') : null, { ...k, titre: 'Supprime l’arrière-plan : automatique, au pinceau ou par couleur' }),
     video && o('stabiliser', 'Stabiliser', 'stabiliser', null, k), video && o('suivrepersonne', 'Centrer', 'recadrageauto', null, { ...k, titre: 'Garde la personne au centre' }),
     o('avant', 'Enlever avant', 'avant', () => app.rognerIci('avant'), { ...k, titre: 'Enlève ce qui est avant la tête de lecture' }), o('apres', 'Enlever après', 'apres', () => app.rognerIci('apres'), { ...k, titre: 'Enlève ce qui est après la tête de lecture' }),
     video && o('plans', 'Couper aux plans', 'plans', () => couperAuxPlans(app, c, m), { ...k, non: !!c.courbe, titre: 'Coupe à chaque changement de plan' }),
@@ -55,7 +60,7 @@ export function outils(app) {
     o('dupliquer', 'Dupliquer', 'dupliquer', () => { const d = structuredClone(c); d.id = P.nouvelId(); if (piste === 'principale') app.p.principale.splice(app.p.principale.indexOf(c) + 1, 0, d); else { d.debut = P.finClip(c); app.p[piste].push(d); } app.change(); app.selectionner(d.id); }, k),
     !effet && g !== 'son' && o('copierstyle', 'Copier le style', 'copierstyle', () => copierStyle(app, c), k), app.styleCopie && !effet && g !== 'son' && o('collerstyle', 'Coller le style', 'collerstyle', () => collerStyle(app, c), k),
     video && o('inverser', 'À l’envers', 'inverser', () => mettreAEnvers(app, c, m), { ...k, titre: 'Lit le clip à l’envers (jusqu’en 1080p)' }),
-    video && piste === 'principale' && o('figer', 'Figer l’image', 'figer', () => figer(app, c, m), k),
+    video && piste === 'principale' && o('figer', 'Geler', 'figer', () => figer(app, c, m), { ...k, titre: 'Effet de gel : l’image s’arrête deux secondes, puis la vidéo reprend' }),
     video && m?.son && o('extraire', 'Séparer le son', 'ondes', () => { const s = P.nouveauClip('son', { media: c.media, de: c.de, a: c.a, debut: c.debut, vitesse: c.vitesse, courbe: c.courbe && structuredClone(c.courbe), volume: c.volume, parole: true }); c.volume = 0; app.p.sons.push(s); app.change(); app.selectionner(s.id); }, k),
     g === 'son' && o('rythme', 'Trouver le rythme', 'rythme', async () => { const pr = progression('Recherche du rythme', { annulable: false }); pr.avance(null); try { c.rythme = await trouverRythme(m, c.de, c.a); } finally { pr.fermer(); } app.change(); message(c.rythme.length ? `${c.rythme.length} temps marqués. Les autres clips s’y accrochent quand tu les déplaces.` : 'Aucun rythme net dans ce son.'); }, k),
     visuel && o('remplacer', 'Remplacer', 'remplacer', () => remplacer(app, c), k),
@@ -79,16 +84,21 @@ function collerStyle(app, c) {
 }
 
 // ---------- Actions longues ----------
+/** Une découpe au pinceau et des bandes noires repérées ne valent que pour le fichier où elles ont été mesurées. */
+const autreFichier = (c) => ({ ...(c.decoupe && { decoupe: null, detourage: false }), ...(c.recadrage.auto && { recadrage: { g: 0, d: 0, h: 0, b: 0 } }) });
 async function mettreAEnvers(app, c, m) {
   const pr = progression('Mise à l’envers', { annulable: false });
-  try { const f = await inverser(m, c.de, c.a, (v) => pr.avance(v)), n = await importer(f); app.oublierVideo(c.id); Object.assign(c, { media: n.id, de: 0, a: n.duree, courbe: c.courbe && c.courbe.map(([s, v]) => [1 - s, v]).reverse(), stab: 0 }); app.change(); app.selectionner(c.id); message('Clip mis à l’envers.'); }
+  try { const f = await inverser(m, c.de, c.a, (v) => pr.avance(v)), n = await importer(f); app.oublierVideo(c.id); Object.assign(c, { ...(c.decoupe && { decoupe: null, detourage: false }), media: n.id, de: 0, a: n.duree, courbe: c.courbe && c.courbe.map(([s, v]) => [1 - s, v]).reverse(), stab: 0 }); app.change(); app.selectionner(c.id); message('Clip mis à l’envers.'); }
   catch (e) { console.error(e); message(e.message, { erreur: true }); } finally { pr.fermer(); }
 }
 async function figer(app, c, m) {
   const local = app.t - c.debut, s = P.tempsSource(c, local), v = document.createElement('video'); Object.assign(v, { muted: true, playsInline: true, preload: 'auto', src: m.url });
   await new Promise((ok) => { v.onseeked = ok; v.onloadedmetadata = () => { v.currentTime = Math.max(0.001, s); }; setTimeout(ok, 5000); });
   const t = h('canvas', { width: m.largeur, height: m.hauteur }); t.getContext('2d').drawImage(v, 0, 0, m.largeur, m.hauteur);
-  const n = await importer(new File([await new Promise((ok) => t.toBlob(ok, 'image/png'))], 'Image figée.png', { type: 'image/png' })), d = P.diviser(app.p, c.id, app.t);
+  const n = await importer(new File([await new Promise((ok) => t.toBlob(ok, 'image/png'))], 'Image figée.png', { type: 'image/png' })), d = P.diviser(app.p, c.id, app.t), r = reliefA(m.id, s), z = r?.z, q = m.decoupes?.[c.decoupe];
+  // L'image gelée garde le relief et la découpe de l'instant choisi : rien ne change à l'écran quand la vidéo s'arrête
+  if (z) { const k = r.k; n.reliefs = [{ ...z, de: 0, a: Infinity, T: [0], D: [z.D[k]], I: [z.I[k]], E: [z.E[k]], bas: [z.bas[k]], haut: [z.haut[k]], coupes: [0], sol: null, id: `${n.id}-gel` }]; }
+  if (q) { let k = 0; while (k + 1 < q.T.length && q.T[k + 1] <= s + 0.05) k++; n.decoupes = { [c.decoupe]: { de: 0, a: Infinity, T: [0], M: [q.M[k]], C: [null] } }; } if (z || q) garder(n);
   const { id, media, genre, de, a, vitesse, courbe, transition, cles, ...style } = structuredClone(c), x = P.nouveauClip('image', { ...style, media: n.id, a: 2, animE: null, animS: null });
   app.p.principale.splice(app.p.principale.indexOf(c) + (d || local > P.dureeClip(c) / 2 ? 1 : 0), 0, x); app.change(); app.selectionner(x.id);
 }
@@ -112,7 +122,7 @@ async function couperSilences(app, c) {
 
 async function remplacer(app, c) {
   const f = await choisirFichiers('video/*,image/*'); if (!f.length) return; const [n] = await app.lireTout(f.slice(0, 1)); if (!n) return; if (n.genre === 'son') return message('Choisis une vidéo ou une photo.');
-  const d = c.a - c.de; app.oublierVideo(c.id); Object.assign(c, { media: n.id, genre: n.genre, de: 0, a: n.genre === 'image' ? P.dureeClip(c) : Math.min(n.duree, d), stab: 0 }); if (n.genre === 'image') Object.assign(c, { vitesse: 1, courbe: null }); app.change(); app.selectionner(c.id);
+  const d = c.a - c.de; app.oublierVideo(c.id); Object.assign(c, { ...autreFichier(c), media: n.id, genre: n.genre, de: 0, a: n.genre === 'image' ? P.dureeClip(c) : Math.min(n.duree, d), stab: 0 }); if (n.genre === 'image') Object.assign(c, { vitesse: 1, courbe: null }); app.change(); app.selectionner(c.id);
 }
 async function couperAuxPlans(app, c, m) {
   const pr = progression('Recherche des changements de plan'); pr.avance(null);
@@ -141,15 +151,15 @@ const regleur = (app) => ({ vif: () => app.rendreBientot(), fin: () => app.chang
 const { secondes } = I, NOM_EFFET = new Map(EFFETS.map((e) => [e[0], e[1]]));
 
 /** Panneaux qui s'ouvrent ensemble : leurs noms deviennent des onglets. */
-export const GROUPES = [['ecrire', 'polices', 'style', 'effetstexte', 'bulles', 'animations'], ['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut'], ['volume', 'voix', 'egaliseur'], ['position', 'recadrer', 'masque', 'disposition', 'bords']];
-export const ongletsDe = (app, id) => { const c = app.clip, g = GROUPES.find((l) => l.includes(id)); if (!g || !c || (id === 'animations' && c.genre !== 'texte')) return null; const permis = new Set(outils(app).map((o) => o.id)); return g.filter((x) => permis.has(x) || (g[0] === 'reglagesclip' && permis.has('reglagesclip'))); };
+export const GROUPES = [['ecrire', 'polices', 'style', 'effetstexte', 'bulles', 'animations'], ['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut'], ['volume', 'voix', 'egaliseur'], ['position', 'recadrer', 'masque', 'disposition', 'bords'], ['detourer', 'decouperfond', 'fondvert']];
+export const ongletsDe = (app, id) => { const c = app.clip, g = GROUPES.find((l) => l.includes(id)); if (!g || !c || (id === 'animations' && c.genre !== 'texte')) return null; const permis = new Set(outils(app).map((o) => o.id)); return g.filter((x) => permis.has(x) || (['reglagesclip', 'detourer'].includes(g[0]) && permis.has(g[0]))); };
 const reglagesOutil = { langue: 'french', precis: false, style: 'contour', mots: 4 };
 
 // ---------- Panneaux ----------
-export const PANNEAUX = { renduia,
+export const PANNEAUX = { renduia, styletiktok,
   texte: T.texte, ecrire: T.ecrire, polices: T.polices, style: T.style, effetstexte: T.effetstexte, bulles: T.bulles, autocollants: T.autocollants, forme: T.forme,
   reglagesclip: C.reglagesclip, roues: C.roues, courbes: C.courbes, hsl: C.hsl, isoler: C.isoler, lut: C.lut, filtres: C.filtres, filtreclip: C.filtreclip,
-  position: I.position, recadrer: I.recadrer, masque: I.masque, disposition: I.disposition, bords: I.bords, animations: I.animations, floumouv: I.floumouv, zooms: I.zooms, stabiliser: I.stabiliser, suivre: I.suivre, cacher: I.cacher, suivrepersonne: I.suivrepersonne, detourer: I.detourer, fondvert: I.fondvert,
+  position: I.position, recadrer: I.recadrer, masque: I.masque, disposition: I.disposition, bords: I.bords, animations: I.animations, floumouv: I.floumouv, zooms: I.zooms, stabiliser: I.stabiliser, suivre: I.suivre, cacher: I.cacher, suivrepersonne: I.suivrepersonne, detourer, decouperfond, fondvert,
   audio: S.audio, volume: S.volume, voix: S.voix, egaliseur: S.egaliseur,
   soustitres: {
     titre: 'Sous-titres', corps: (app) => {
@@ -170,9 +180,10 @@ export const PANNEAUX = { renduia,
     },
   },
   format: {
-    titre: 'Format de la vidéo', corps: (app) => { const p = app.p; requestAnimationFrame(() => document.querySelector('.formats [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return [
-      h('div.formats', {}, Object.entries(P.FORMATS).map(([k, nom]) => { const [l, H] = k === 'original' ? [3, 3] : k.split(':').map(Number), q = 28 / Math.max(l, H); return h('button', { type: 'button', 'aria-pressed': String(p.format === k), onclick: () => { p.format = k; if (!p.fond.choisi) p.fond.type = k === 'original' ? 'couleur' : 'remplir'; app.change(); app.panneau('format'); } }, h(`i${k === 'original' ? '.origine' : ''}`, { style: `width:${l * q}px;height:${H * q}px` }), h('strong', {}, k === 'original' ? 'Origine' : k), h('small', {}, nom)); })),
-      h('h3', {}, 'Si la vidéo n’a pas cette forme'), h('div.cadrage', {}, choix([['remplir', 'Remplir', 'zoomée'], ['flou', 'Bords flous', 'vidéo entière'], ['couleur', 'Bords unis', 'vidéo entière']], p.fond.type, (v) => { Object.assign(p.fond, { type: v, choisi: true }); app.change(); app.panneau('format'); })),
+    titre: 'Format de la vidéo', corps: (app) => { const p = app.p, recadrer = async () => { await cadrer(p); app.change(); if (app.p === p) app.panneau('format'); }; requestAnimationFrame(() => document.querySelector('.formats [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return [
+      h('div.formats', {}, Object.entries(P.FORMATS).map(([k, nom]) => { const [l, H] = k === 'original' ? [3, 3] : k.split(':').map(Number), q = 28 / Math.max(l, H); return h('button', { type: 'button', 'aria-pressed': String(p.format === k), onclick: () => { p.format = k; if (!p.fond.choisi) p.fond.type = k === 'original' ? 'couleur' : 'remplir'; recadrer(); } }, h(`i${k === 'original' ? '.origine' : ''}`, { style: `width:${l * q}px;height:${H * q}px` }), h('strong', {}, k === 'original' ? 'Origine' : k), h('small', {}, nom)); })),
+      h('h3', {}, 'Si la vidéo n’a pas cette forme'), h('div.cadrage', {}, choix([['remplir', 'Remplir', 'zoomée'], ['flou', 'Bords flous', 'vidéo entière'], ['couleur', 'Bords unis', 'vidéo entière']], p.fond.type, (v) => { Object.assign(p.fond, { type: v, choisi: true }); recadrer(); })),
+      p.principale.some((c) => medias.get(c.media)?.bandes) && interrupteur('Couper les bandes noires', p.fond.bandes !== false, (v) => { p.fond.bandes = v; recadrer(); }, 'Ta vidéo a des bandes noires autour de l’image. Sans elles, l’image prend toute la place.'),
       p.fond.type === 'remplir' && h('p.aide', {}, 'Fais glisser la vidéo dans l’image pour choisir ce qu’on voit.'),
       p.fond.type === 'couleur' && couleur('Couleur des bords', p.fond.couleur, (v) => { p.fond.couleur = v; app.rendreBientot(); }, () => app.change())]; },
   },

@@ -13,7 +13,7 @@ export const REGLAGES_NEUTRES = {
 };
 
 export const nouveauProjet = (nom = 'Mon montage') => ({
-  id: nouvelId(), nom, format: 'original', fond: { type: 'couleur', couleur: '#000000' },
+  id: nouvelId(), nom, format: 'original', fond: { type: 'couleur', couleur: '#000000' }, finition: 0,
   principale: [], calques: [], sons: [], modifie: Date.now(),
 });
 
@@ -309,8 +309,8 @@ export function etatLettres(c, t) {
 export const FORMATS = { original: 'Comme filmé', '9:16': 'TikTok', '16:9': 'YouTube', '1:1': 'Carré', '4:5': 'Instagram', '4:3': 'Classique', '21:9': 'Cinéma' };
 export function rapport(p, medias) {
   if (p.format !== 'original') { const [l, h] = p.format.split(':').map(Number); return l / h; }
-  const m = [...p.principale, ...p.calques].map((c) => medias.get(c.media)).find((x) => x?.largeur);
-  return m ? m.largeur / m.hauteur : 9 / 16;
+  const c = [...p.principale, ...p.calques].find((x) => medias.get(x.media)?.largeur), m = c && medias.get(c.media), r = c?.recadrage?.auto ? c.recadrage : { g: 0, d: 0, h: 0, b: 0 }; // sans les bandes noires coupées
+  return m ? (m.largeur * (1 - r.g - r.d)) / (m.hauteur * (1 - r.h - r.b)) : 9 / 16;
 }
 /** Dimensions pour un petit côté donné (2160 = 4K), grand côté limité à 3840 en 4K. Toujours paires. */
 export function dimensions(r, petit) {
