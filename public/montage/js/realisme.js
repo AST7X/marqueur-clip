@@ -19,7 +19,7 @@ const LOIN = `${TETE}uniform sampler2D uTex,uAB; uniform vec2 uPas; void main(){
 /** Pente de la surface, creux (occlusion) et ciel. */
 const FORME = `${TETE}uniform sampler2D uL0,uL1,uL2,uL3,uTex; uniform vec2 uPas; uniform float uAsp;
 vec3 pt(vec2 p){ float z=1./(texture(uL1,p).y+.07); return vec3((p.x-.5)/.9*z,(p.y-.5)/.9/uAsp*z,z); }
-void main(){ vec3 x=pt(uv+vec2(uPas.x,0))-pt(uv-vec2(uPas.x,0)), y=pt(uv+vec2(0,uPas.y))-pt(uv-vec2(0,uPas.y)), n=normalize(cross(y,x)+vec3(0,0,-1e-7)); if(dot(n,pt(uv))>0.) n=-n;
+void main(){ vec2 m=clamp(uv,vec2(.012,.02),vec2(.988,.97)); vec3 x=pt(m+vec2(uPas.x,0))-pt(m-vec2(uPas.x,0)), y=pt(m+vec2(0,uPas.y))-pt(m-vec2(0,uPas.y)), n=normalize(cross(y,x)+vec3(0,0,-1e-7)); if(dot(n,pt(m))>0.) n=-n;
   vec4 a=texture(uL0,uv), b=texture(uL1,uv), c=texture(uL2,uv), e=texture(uL3,uv); vec3 t=texture(uTex,uv).rgb; float bleu=smoothstep(.0,.09,t.b-t.g)*smoothstep(.3,.5,t.b), ciel=max(1.-smoothstep(.015,.045,b.y),(1.-smoothstep(.06,.14,b.y))*bleu*smoothstep(.75,.35,uv.y)), creux=clamp((a.x-b.x)*3.6,0.,1.)*.3+clamp((a.x-c.x)*3.6,0.,1.)*.35+clamp((a.x-e.x)*3.6,0.,1.)*.35;
   n=normalize(mix(n,vec3(0,0,-1),ciel)); sortie=vec4(n.xy,min(creux,.6)*smoothstep(.03,.12,a.y)*(1.-ciel),ciel); }`;
 /** Rouge : personnage, recalé sur l'image affichée à partir des deux mesures qui l'entourent. Vert : affichage du jeu, qui lui ne bouge pas. */
@@ -83,7 +83,7 @@ void main(){ vec4 s=texture(uTex,uv); if(s.a<.004){ sortie=s; return; } vec3 c=s
     if(arbre>.01){ // feuilles photographiées, regroupées en touffes que le soleil éclaire d'en haut à gauche
       float t=taille(lA,nv).r*uPoids.x+taille(lB,nv).r*uPoids.y; vec2 v=vec2(20.,20.)*tf; float a0=taches(lA,nv,6.)*uPoids.x+taches(lB,nv,6.)*uPoids.y, a1=taches(lA-v,nv,6.)*uPoids.x+taches(lB-v,nv,6.)*uPoids.y, touffe=clamp(a0-a1,-1.6,1.6)*.6+a0*.35;
       o*=exp(arbre*(clamp(.52*t,-1.5,.72)+.32*touffe-.10)); o=mix(o,o*vec3(1.13,1.04,.62),arbre*clamp(t*.22+touffe*.12,0.,.55)); o=mix(o,o*vec3(.86,.98,1.02),arbre*clamp(-t*.25,0.,.5)); }
-    float mb=brun*plat*(1.-arbre)*reste, tronc=1.-smoothstep(.28,.42,d); if(mb>.01){ float nb=clamp(log2(max(d,.001)/.06)*1.38+.67,0.,6.); float t=tronc>.5?taille(lA,nb).g*uPoids.x+taille(lB,nb).g*uPoids.y:taille(sA,nb).a*uPoids.x+taille(sB,nb).a*uPoids.y; o*=exp(mb*mix(.24,.42,tronc)*t); }
+    float mb=brun*plat*(1.-arbre)*reste, tronc=(1.-smoothstep(.28,.42,d))*(1.-dansol(q,g.y,d))*smoothstep(.01,.06,bosquet.z); if(mb>.01){ float nb=clamp(log2(max(d,.001)/.06)*1.38+.67,0.,6.); float t=tronc>.5?taille(lA,nb).g*uPoids.x+taille(lB,nb).g*uPoids.y:taille(sA,nb).a*uPoids.x+taille(sB,nb).a*uPoids.y; o*=exp(mb*mix(.24,.42,tronc)*t); }
     float mg=(1.-smoothstep(.02,.05,C))*plat*(1.-arbre)*reste*smoothstep(.05,.2,d); if(mg>.01){ float nb=clamp(log2(max(d,.001)/.06)*1.38+.67,0.,6.); o*=exp(.13*mg*(taille(sA,nb).a*uPoids.x+taille(sB,nb).a*uPoids.y)); }
   }
   if(P*M>.01){ // tissu, cuir usé et mèches de cheveux, accrochés au personnage
@@ -97,7 +97,7 @@ void main(){ vec4 s=texture(uTex,uv); if(s.a<.004){ sortie=s; return; } vec3 c=s
   vec3 ha=lin(texture(uHalo,q).rgb); o+=ha*ha*.13*uForce.x*(1.-.6*P);
   o*=.86; o=mix(vec3(lum(o)),o,1.06); vec3 film=clamp(o*(2.51*o+.03)/(o*(2.43*o+.59)+.14),0.,1.); vec3 r=gam(film); r=mix(r,r*r*(3.-2.*r),.22); r=mix(c,r,max(uForce.x,uForce.y));
   // Ciel : un vrai bleu, plus profond en haut, et des nuages clairs ; les taches de la compression disparaissent
-  if(cl*uCiel>.01){ vec3 w=texture(uHalo,q).rgb; float L0=lab(lin(w)).x, L1=lab(lin(F)).x, Lc=lab(lin(c)).x, nuage=smoothstep(.84,.96,L0), det=(Lc-L1)*(1.-lisiere)*(1.-pres); L1=mix(L1,.76,max(lisiere,pres)); float Y=mix(.61,.77,smoothstep(.0,.62,uv.y))+(L1-.76)*.5+nuage*.10+det*smoothstep(.02,.06,abs(det)), Cc=mix(.135,.09,smoothstep(0.,.62,uv.y))*(1.-.7*nuage); r=mix(r,clamp(gam(max(rgb(vec3(Y,Cc*vec2(cos(radians(246.)),sin(radians(246.))))),0.)),0.,1.),cl*uCiel); }
+  if(cl*uCiel>.01){ vec3 w=texture(uHalo,q).rgb; float L0=lab(lin(w)).x, L1=lab(lin(F)).x, Lc=lab(lin(c)).x, nuage=smoothstep(.84,.96,L0); L1=mix(L0,L1,smoothstep(.018,.05,abs(L1-L0))); float det=(Lc-L1)*(1.-lisiere)*(1.-pres); L1=mix(L1,.76,max(lisiere,pres)); float Y=mix(.61,.77,smoothstep(.0,.62,uv.y))+(L1-.76)*.5+nuage*.10+det*smoothstep(.02,.06,abs(det)), Cc=mix(.135,.09,smoothstep(0.,.62,uv.y))*(1.-.7*nuage); r=mix(r,clamp(gam(max(rgb(vec3(Y,Cc*vec2(cos(radians(246.)),sin(radians(246.))))),0.)),0.,1.),cl*uCiel); }
   vec2 v=uv-.5; r*=1.-uForce.x*.36*(v.x*v.x+v.y*v.y*.6);
   r+=(alea(gl_FragCoord.xy)+alea(gl_FragCoord.yx+17.)-1.)*.016*uForce.x*(1.-r);
   sortie=vec4(clamp(r,0.,1.)*s.a,s.a); }`;
