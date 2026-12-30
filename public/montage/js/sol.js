@@ -33,9 +33,9 @@ function retrouver(A, B, P) {
 export function correspondances(im, avant) { // avant : pyramide de l'image d'avant, ou null
   const p = pyramide(im, 4), l = avant ? retrouver(p, avant, coins(im)) : []; return { p, P: Float32Array.from(l.flatMap(([x, y, X, Y]) => [(x + 0.5) / im.l - 0.5, (y + 0.5) / im.h - 0.5, (X + 0.5) / im.l - 0.5, (Y + 0.5) / im.h - 0.5])) };
 }
-function resoudre(M) { // pivot de Gauss, 8 inconnues
-  for (let i = 0; i < 8; i++) { let g = i; for (let k = i + 1; k < 8; k++) if (Math.abs(M[k][i]) > Math.abs(M[g][i])) g = k; [M[i], M[g]] = [M[g], M[i]]; if (Math.abs(M[i][i]) < 1e-14) return null; for (let k = i + 1; k < 8; k++) { const q = M[k][i] / M[i][i]; for (let n = i; n < 9; n++) M[k][n] -= q * M[i][n]; } }
-  const b = new Float64Array(8); for (let i = 7; i >= 0; i--) { let q = M[i][8]; for (let k = i + 1; k < 8; k++) q -= M[i][k] * b[k]; b[i] = q / M[i][i]; } return b.every(Number.isFinite) ? b : null;
+function resoudre(M) { // pivot de Gauss, une ligne par inconnue
+  const N = M.length; for (let i = 0; i < N; i++) { let g = i; for (let k = i + 1; k < N; k++) if (Math.abs(M[k][i]) > Math.abs(M[g][i])) g = k; [M[i], M[g]] = [M[g], M[i]]; if (Math.abs(M[i][i]) < 1e-14) return null; for (let k = i + 1; k < N; k++) { const q = M[k][i] / M[i][i]; for (let n = i; n <= N; n++) M[k][n] -= q * M[i][n]; } }
+  const b = new Float64Array(N); for (let i = N - 1; i >= 0; i--) { let q = M[i][N]; for (let k = i + 1; k < N; k++) q -= M[i][k] * b[k]; b[i] = q / M[i][i]; } return b.every(Number.isFinite) ? b : null;
 }
 /** Perspective (3 × 3) qui envoie les points du sol de l'image courante sur la précédente. Le personnage, les murs et l'affichage du jeu (hud) sont écartés. */
 export function ajusterSol(plat, hud = null) {
@@ -53,9 +53,24 @@ export function ajusterSol(plat, hud = null) {
   }
   if (Math.abs(mieux[6]) > 0.6 || Math.abs(mieux[7]) > 0.6) return SUR_PLACE; return [1 + mieux[0], mieux[1], mieux[2], mieux[3], 1 + mieux[4], mieux[5], mieux[6], mieux[7], 1];
 }
-/** Accroche des matières à l'instant s : deux jeux se relaient chaque seconde, pour ne jamais s'étirer. sol = { T, H } : H[i] va de l'image i à la précédente. */
-export function accroche(sol, s) {
-  if (!sol?.T.length) return { A: SUR_PLACE, B: SUR_PLACE }; const { T, H } = sol; let n = 0, b = T.length - 1; while (n < b) { const c = (n + b + 1) >> 1; if (T[c] <= s + 1e-4) n = c; else b = c - 1; }
-  const suivre = (d) => { const debut = Math.floor(s + d) - d; let r = SUR_PLACE; if (n + 1 < T.length && s > T[n] + 1e-4) { const u = (s - T[n]) / (T[n + 1] - T[n]); r = H[n + 1].map((v, i) => SUR_PLACE[i] + (v - SUR_PLACE[i]) * u); } for (let i = n; i > 0 && T[i] > debut; i--) r = produit(H[i], r); return r; };
+/** Accroche des matières à l'instant s : deux jeux se relaient chaque seconde, pour ne jamais s'étirer. sol = { T, H, C } : H[i] va de l'image i à la précédente pour le sol, C[i] pour n'importe quel objet, selon son relief d. */
+export function accroche(sol, s, d = null) {
+  if (!sol?.T.length) return { A: SUR_PLACE, B: SUR_PLACE }; const { T, C } = sol, H = (i) => (d !== null && C?.[i] ? camera(C[i], d) : sol.H[i]); let n = 0, b = T.length - 1; while (n < b) { const c = (n + b + 1) >> 1; if (T[c] <= s + 1e-4) n = c; else b = c - 1; }
+  const suivre = (o) => { const debut = Math.floor(s + o) - o; let r = SUR_PLACE; if (n + 1 < T.length && s > T[n] + 1e-4) { const u = (s - T[n]) / (T[n + 1] - T[n]); r = H(n + 1).map((v, i) => SUR_PLACE[i] + (v - SUR_PLACE[i]) * u); } for (let i = n; i > 0 && T[i] > debut; i--) r = produit(H(i), r); return r; };
   return { A: suivre(0), B: suivre(0.5) };
 }
+/** Mouvement de la caméra d'une image à la précédente quand on connaît la distance de chaque point : une perspective pour l'infini (8 valeurs) et un déplacement (3 valeurs) qui compte d'autant plus que le point est proche.
+    P : [x, y, X, Y…] entre -0,5 et 0,5 ; d : relief de chaque point (0 : loin, 1 : tout près) ; poids : importance de chacun. Renvoie 11 valeurs, ou null. */
+export function ajusterCamera(P, d, poids) {
+  const n = d.length; if (n < 12) return null; const total = poids.reduce((s, v) => s + v, 0), milieu = (c) => { let s = 0; for (const [v, w] of d.map((_, i) => [P[i * 4 + 2 + c] - P[i * 4 + c], poids[i]]).sort((a, b) => a[0] - b[0])) if ((s += w) >= total / 2) return v; return 0; };
+  const L = d.map((z, i) => { const [x, y, X, Y] = P.slice(i * 4, i * 4 + 4); return [[x, y, 1, 0, 0, 0, -x * X, -y * X, z, 0, -z * X, X - x], [0, 0, 0, x, y, 1, -x * Y, -y * Y, 0, z, -z * Y, Y - y]]; }), frein = [5e-4, 5e-4, 1e-7, 5e-4, 5e-4, 1e-7, 5e-4, 5e-4, 1e-6, 1e-6, 1e-5].map((v) => v * total);
+  let r = [0, 0, milieu(0), 0, 0, milieu(1), 0, 0, 0, 0, 0], seuil = 0.02;
+  for (let t = 0; t < 12; t++) {
+    const M = frein.map((v, i) => { const l = new Float64Array(12); l[i] = v; return l; });
+    for (let j = 0; j < n; j++) { const [A, B] = L[j]; let e = -A[11], f = -B[11]; for (let i = 0; i < 11; i++) { e += A[i] * r[i]; f += B[i] * r[i]; } const w = poids[j] / (1 + (e * e + f * f) / (seuil * seuil)) ** 2; for (const q of [A, B]) for (let i = 0; i < 11; i++) if (q[i]) for (let k = i; k < 12; k++) M[i][k] += w * q[i] * q[k]; }
+    for (let i = 0; i < 11; i++) for (let k = 0; k < i; k++) M[i][k] = M[k][i]; const e = resoudre(M); if (!e) return null; r = e; seuil = Math.max(0.0012, seuil * 0.72);
+  }
+  return Math.abs(r[6]) > 0.6 || Math.abs(r[7]) > 0.6 ? null : Array.from(r);
+}
+/** Perspective à appliquer à un objet dont le relief vaut d. */
+export const camera = (c, d) => [1 + c[0], c[1], c[2] + d * c[8], c[3], 1 + c[4], c[5] + d * c[9], c[6], c[7], 1 + d * c[10]];

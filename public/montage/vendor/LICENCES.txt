@@ -2260,3 +2260,11 @@ Photos d'exemple des filtres, effets et transitions (exemples/*.webp)
 
 Kodak Lossless True Color Image Suite, images released by the Eastman Kodak
 Company for unrestricted usage. Recadrées, réduites et légèrement recolorées.
+
+
+Matières du rendu réaliste (vendor/matieres/*.jpg)
+
+feuilles, ecorce, tissu, roche : tirées de photos de Poly Haven (polyhaven.com),
+licence CC0 1.0, domaine public : forest_leaves_03, bark_brown_02, rough_linen,
+rock_face_03 et brown_leather. Passées en gris et égalisées pour cette
+application. herbe : dessinée pour cette application.

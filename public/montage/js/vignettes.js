@@ -5,6 +5,7 @@ import { Moteur } from './moteur.js';
 import { TEXTE_BASE, dessinerTexte, etatTexte } from './texte.js';
 import { chargerPolice } from './polices.js';
 import { RENDUS, reglagesRendu } from './rendu.js';
+import { chargerMatieres } from './matieres.js';
 
 /** Appelle fn une seule fois, quand l'élément approche de l'écran. */
 const attentes = new WeakMap(), oeil = new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting) { oeil.unobserve(e.target); attentes.get(e.target)?.(); attentes.delete(e.target); } }, { rootMargin: '250px' });
@@ -36,7 +37,7 @@ function meilleurInstant(image, clip) {
 }
 // Relief de la photo d'exemple, mesuré à l'avance : la vignette « Ultra réaliste » montre le vrai résultat sans télécharger le réseau
 let relief; const reliefExemple = () => (relief ??= (async () => {
-  const i = new Image(); i.src = new URL('../exemples/riviere-relief.webp', import.meta.url).href; await i.decode(); const n = 160, lire = (s, k) => { const x = h('canvas', { width: k, height: k }).getContext('2d', { willReadFrequently: true }); x.drawImage(s, 0, 0, k, k); return x.getImageData(0, 0, k, k).data; }, g = lire(i, n);
+  const i = new Image(); i.src = new URL('../exemples/riviere-relief.webp', import.meta.url).href; await Promise.all([i.decode(), chargerMatieres()]); const n = 160, lire = (s, k) => { const x = h('canvas', { width: k, height: k }).getContext('2d', { willReadFrequently: true }); x.drawImage(s, 0, 0, k, k); return x.getImageData(0, 0, k, k).data; }, g = lire(i, n);
   const D = Uint16Array.from({ length: n * n }, (_, k) => g[k * 4] * 257), t = Float32Array.from(D, (v) => v / 65535).sort(); return { s: 0, k: 0, u: 0, z: { id: 'exemple', de: 0, a: Infinity, T: [0], D: [D], I: [new Uint8Array(lire(await photo('riviere'), 128))], E: [1], bas: [t[Math.floor(n * n * 0.01)]], haut: [t[Math.floor(n * n * 0.995)]], coupes: [0], l: n, h: n, rl: 128, rh: 128, hud: null } };
 })().catch((e) => { relief = null; throw e; }));
 export const vignetteRendu = (v) => v && illustration(`r-${v}`, 'riviere', { rendu: { ...reglagesRendu(v), agrandir: false } }, undefined, undefined, false, RENDUS[v].reel > 0 && reliefExemple);

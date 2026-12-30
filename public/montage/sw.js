@@ -1,8 +1,8 @@
 // Hors ligne : l'appli est prise sur le réseau quand il répond, sinon dans le cache.
 // Les grosses bibliothèques (vendor/), les polices et les images d'exemple ne changent pas : cache d'abord. Change CACHE si tu en remplaces une.
-const CACHE = 'braise-v8';
+const CACHE = 'braise-v9';
 const BASE = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg', 'vendor/mediabunny.js', 'vendor/aac.js', 'vendor/reconstruction/x2.bin',
-  ...['app', 'analyse', 'cadrage', 'decoupe', 'detourage', 'ecriture', 'etalonnage', 'export', 'fond', 'frise', 'icones', 'lecture', 'medias', 'moteur', 'panneau-couleur', 'panneau-fond', 'panneau-image', 'panneau-rendu', 'panneau-son', 'panneau-texte', 'panneaux', 'plaque', 'polices', 'preparation', 'projet', 'realisme', 'relief', 'relief-ouvrier', 'rendu', 'shaders', 'sol', 'son', 'soustitres', 'stabilisation', 'texte', 'ui', 'vignettes'].map((n) => `js/${n}.js`),
+  ...['affichage', 'app', 'analyse', 'arbres', 'cadrage', 'decoupe', 'detourage', 'ecriture', 'etalonnage', 'export', 'fond', 'frise', 'icones', 'lecture', 'matieres', 'medias', 'moteur', 'panneau-couleur', 'panneau-fond', 'panneau-image', 'panneau-rendu', 'panneau-son', 'panneau-texte', 'panneaux', 'personnage', 'plaque', 'polices', 'preparation', 'projet', 'realisme', 'relief', 'relief-ouvrier', 'rendu', 'shaders', 'sol', 'son', 'soustitres', 'stabilisation', 'texte', 'ui', 'vignettes'].map((n) => `js/${n}.js`),
   // Les autres polices sont gardées dès qu'elles ont servi une fois
   ...['mona-sans', 'gabarito', 'anton', 'bangers', 'bebas-neue', 'pacifico', 'permanent-marker', 'press-start-2p', 'poppins', 'playfair'].map((n) => `polices/${n}.woff2`),
   ...['avion', 'casquettes', 'cote', 'epave', 'fenetre', 'ferme', 'ile', 'maisons', 'motos', 'perroquets', 'phare', 'pierre', 'plage', 'regates', 'riviere', 'riviere-relief', 'statue', 'voiles', 'voilier'].map((n) => `exemples/${n}.webp`)];

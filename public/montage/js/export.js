@@ -11,6 +11,7 @@ import { chargerPolicesDe } from './polices.js';
 import { chargerReseau, veutRelief } from './rendu.js';
 import { mesurerRelief, reliefManquant, fermerRelief } from './relief.js';
 import { suspendre } from './fond.js';
+import { chargerMatieres } from './matieres.js';
 import { TACTILE } from './ui.js';
 
 export class Annule extends Error {}
@@ -176,6 +177,7 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
   await chargerPolicesDe(p);
   if (visuels.some((c) => c.detourage)) { suivi({ etape: 'Chargement du détourage', avance: 0 }); await chargerDetourage(); }
   if (visuels.some((c) => (c.rendu ?? rendu)?.agrandir)) { suivi({ etape: 'Chargement du rendu IA', avance: 0 }); try { await chargerReseau(); } catch (e) { console.warn(e); throw new Error('Le rendu IA n’a pas pu se charger. Vérifie ta connexion et réessaie.'); } }
+  if (visuels.some((c) => veutRelief(c.rendu ?? rendu))) { suivi({ etape: 'Chargement des matières', avance: 0 }); try { await chargerMatieres(); } catch (e) { console.warn(e); throw new Error('Les matières du Style DLSS 5 n’ont pas pu se charger. Vérifie ta connexion et réessaie.'); } }
   await suspendre(); // une analyse en arrière-plan ? l'export reprend là où elle en est
   const plats = visuels.filter((c) => veutRelief(c.rendu ?? rendu) && reliefManquant(medias.get(c.media), c.de, c.a).length), aVoir = plats.reduce((s, c) => s + Math.max(0.5, c.a - c.de), 0); let vus = 0;
   try { for (const c of plats) { const d = Math.max(0.5, c.a - c.de); await mesurerRelief(medias.get(c.media), c.de, c.a, (v) => suivi({ etape: `Analyse du relief, ${Math.floor(((vus + v * d) / aVoir) * 100)} %`, avance: (vus + v * d) / aVoir }), signal); vus += d; } }

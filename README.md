@@ -53,8 +53,9 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | --- | --- |
 | `projet.js` | Modèle et calculs : durées, courbes de vitesse, images clés |
 | `moteur.js`, `shaders.js` | Rendu WebGL 2 : effets, filtres, transitions, flou de mouvement, images intermédiaires |
-| `rendu.js`, `panneau-rendu.js` | Rendu IA : agrandissement ×2 par réseau de neurones (WebGL 2, par morceaux) puis lumière et matières. « 4K HDR » (par défaut) : contraste local par échelle, couleur renforcée plus que la lumière. Style TikTok |
-| `relief.js`, `relief-ouvrier.js`, `sol.js`, `realisme.js` | « Ultra réaliste » : distance de chaque point (Depth Anything V2), mouvement du sol, puis soleil, ombres, herbe, brume et couleurs de photo |
+| `rendu.js`, `panneau-rendu.js` | Rendu IA : agrandissement ×2 par réseau de neurones (WebGL 2, par morceaux) puis lumière et matières. « 4K HDR » : contraste local par échelle, couleur renforcée plus que la lumière. Style TikTok |
+| `relief.js`, `relief-ouvrier.js`, `sol.js`, `realisme.js` | « Ultra réaliste » (par défaut) : distance de chaque point (Depth Anything V2), mouvement du sol, puis soleil, ombres, herbe, feuilles, brume et couleurs de photo. La dose de HDR dépend de la zone : presque rien sur le personnage, le ciel et les arbres |
+| `personnage.js`, `arbres.js`, `affichage.js`, `matieres.js` | Ce que « Ultra réaliste » doit reconnaître : le personnage, le mouvement propre aux arbres, les panneaux du jeu qui vont et viennent ; et les matières posées sur l'image (`vendor/matieres/`) |
 | `fond.js` | Analyses en arrière-plan : file, pastille d'avancement, reprise après fermeture de la page |
 | `version.txt` | Numéro de version, à augmenter à chaque mise en ligne avec `VERSION` dans `app.js` : les pages restées ouvertes proposent alors la mise à jour |
 | `cadrage.js` | Repère et coupe les bandes noires d'une vidéo quand on change de format |

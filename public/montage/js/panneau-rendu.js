@@ -8,12 +8,12 @@ import { reliefManquant } from './relief.js';
 import { analyserEnFond, enAnalyse } from './fond.js';
 import { cadrer } from './cadrage.js';
 
-const CURSEURS = [['hdr', 'Force du 4K HDR'], ['reel', 'Réalisme'], ['photo', 'Couleurs de photo'], ['matiere', 'Herbe et matières'], ['brume', 'Brume au loin'], ['details', 'Détails'], ['contours', 'Effacer les contours noirs']], PLUS = [['lumiere', 'Lumière et ombres'], ['eclat', 'Éclat'], ['couleurs', 'Couleurs vives'], ['peinture', 'Textures lissées']];
+const CURSEURS = [['hdr', 'Force du 4K HDR'], ['reel', 'Réalisme'], ['photo', 'Couleurs de photo'], ['matiere', 'Arbres, herbe et matières'], ['brume', 'Brume au loin'], ['details', 'Détails'], ['contours', 'Effacer les contours noirs']], PLUS = [['lumiere', 'Lumière et ombres'], ['eclat', 'Éclat'], ['couleurs', 'Couleurs vives'], ['peinture', 'Textures lissées']];
 const aMesurer = (c) => { const m = medias.get(c.media); return m && veutRelief(c.rendu) && reliefManquant(m, c.de, c.a).length > 0; };
 /** Mesure en arrière-plan le relief des clips qui en ont besoin. À appeler dans l'appui. */
 const analyser = (clips) => analyserEnFond(clips.filter(aMesurer).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
 export const renduia = {
-  titre: 'Style DLSS 5', aide: 'Rend l’image bien plus nette et réaliste : détails sculptés, couleurs fortes, ciel azur, herbe et matières.', corps: (app) => {
+  titre: 'Style DLSS 5', aide: 'Rend l’image réaliste : vraies feuilles sur les arbres, brins d’herbe, tissu, mèches de cheveux, roche et ciel bleu.', corps: (app) => {
     const c = app.clip; if (!c) return []; const r = c.rendu, refaire = () => { app.change(); app.panneau('renduia'); }, fin = () => app.change(), vif = () => app.rendreBientot();
     const mesurer = (l = [c]) => { analyser(l); app.panneau('renduia'); };
     const pareil = r && Object.keys(RENDUS).find((k) => [...CURSEURS, ...PLUS].every(([n]) => (RENDUS[k][n] ?? 0) === (r[n] ?? 0))), reglette = ([n, nom]) => curseur(nom, { min: 0, max: 1, valeur: r[n] ?? 0, defaut: 0, change: (v) => { r[n] = v; vif(); }, fin });

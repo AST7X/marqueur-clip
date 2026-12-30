@@ -3,6 +3,7 @@ import { medias, garder, garderPartiel, lirePartiels, oublierPartiels } from './
 import { parcourir, Arret } from './analyse.js';
 import { borner } from './projet.js';
 import { correspondances, ajusterSol } from './sol.js';
+import { suivreArbres } from './arbres.js';
 
 const COTE = 518, GARDE = 320, REPERE = 256; // image donnée au réseau, relief gardé, petite image qui sert à recaler le relief sur le mouvement
 let ouvrier, numero = 0; const attentes = new Map();
@@ -83,7 +84,7 @@ async function relever(m, de, a, [L, H, rl, rh, toile], suivi, signal) {
     J.push(new Uint8Array(await (await new Promise((ok) => g.canvas.toBlob(ok, 'image/jpeg', 0.94))).arrayBuffer()));
   }, { ips: 60, signal });
   if (!T.length) throw new Error('Aucune image lisible dans ce clip.');
-  const hud = zonesFixes(vues, vl, vh), zones = hud && { d: hud, l: vl, h: vh }; return { de, a, T, J, coupes, hud: zones, sol: { T: TS, H: PS.map((p) => ajusterSol(p, zones)) } };
+  const hud = zonesFixes(vues, vl, vh), zones = hud && { d: hud, l: vl, h: vh }; return { de, a, T, J, coupes, hud: zones, sol: { T: TS, H: PS.map((p) => ajusterSol(p, zones)) }, P: PS };
 }
 async function passage(m, de, a, gardes, suivi, signal) {
   const photo = m.genre === 'image', asp = m.largeur / m.hauteur, pair = (v) => Math.max(14, Math.round(v / 14) * 14), L = pair(asp >= 1 ? COTE : COTE * asp), H = pair(asp >= 1 ? COTE / asp : COTE), k = GARDE / COTE, l = Math.round(L * k), h = Math.round(H * k), q = REPERE / COTE, rl = Math.round(L * q), rh = Math.round(H * q);
@@ -112,7 +113,8 @@ async function passage(m, de, a, gardes, suivi, signal) {
   // L'échelle des distances varie un peu d'une image à l'autre : on l'adoucit, sauf d'un plan à l'autre
   const plan = []; let c = 0; for (const x of r.coupes) plan.push(c += x); const doux = (v) => v.map((_, i) => { let s = 0, w = 0; for (let j = Math.max(0, i - 8); j <= Math.min(v.length - 1, i + 8); j++) if (plan[j] === plan[i]) { const p = Math.exp(-((i - j) ** 2) / 18); s += v[j] * p; w += p; } return s / w; });
   const b = doux(bas), z = doux(haut);
-  return { de: photo ? 0 : de, a: photo ? Infinity : a, T: r.T, D, I, E, bas: b, haut: z.map((v, i) => Math.max(v, b[i] + 1e-3)), coupes: r.coupes, l, h, rl, rh, hud: r.hud, sol: r.sol, id: `${m.id}-${de.toFixed(2)}-${a.toFixed(2)}` };
+  const fini = { de: photo ? 0 : de, a: photo ? Infinity : a, T: r.T, D, I, E, bas: b, haut: z.map((v, i) => Math.max(v, b[i] + 1e-3)), coupes: r.coupes, l, h, rl, rh, hud: r.hud, sol: r.sol, id: `${m.id}-${de.toFixed(2)}-${a.toFixed(2)}` };
+  if (r.P) fini.sol = { ...r.sol, C: suivreArbres(fini, r.P) }; return fini;
 }
 /** Relief utile à l'instant source s : { z, k, u } — entre la mesure k et la suivante, à la fraction u — ou null. */
 export function reliefA(id, s) {
