@@ -1,8 +1,8 @@
 // Hors ligne : l'appli est prise sur le réseau quand il répond, sinon dans le cache.
 // Les grosses bibliothèques (vendor/) et les polices ne changent pas : cache d'abord. Change CACHE si tu en remplaces une.
-const CACHE = 'braise-v1';
-const BASE = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg', 'vendor/mediabunny.js', 'vendor/aac.js', 'polices/gabarito.woff2', '../hanken.woff2',
-  ...['app', 'projet', 'moteur', 'shaders', 'texte', 'lecture', 'frise', 'panneaux', 'medias', 'son', 'export', 'detourage', 'soustitres', 'ui', 'icones'].map((n) => `js/${n}.js`),
+const CACHE = 'braise-v2';
+const BASE = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg', 'vendor/mediabunny.js', 'vendor/aac.js', 'polices/mona-sans.woff2', 'polices/gabarito.woff2',
+  ...['app', 'projet', 'moteur', 'shaders', 'texte', 'lecture', 'frise', 'panneaux', 'medias', 'son', 'export', 'detourage', 'soustitres', 'ui', 'icones', 'plaque'].map((n) => `js/${n}.js`),
   ...['anton', 'bangers', 'bebas-neue', 'pacifico', 'permanent-marker', 'press-start-2p', 'poppins', 'playfair'].map((n) => `polices/${n}.woff2`)];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((l) => Promise.all(l.filter((c) => c.startsWith('braise-') && c !== CACHE).map((c) => caches.delete(c)))).then(() => self.clients.claim())));

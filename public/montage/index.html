@@ -5,27 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Braise, montage vidéo</title>
 <meta name="description" content="Monte tes vidéos et exporte-les en 4K 120 images par seconde, gratuitement, directement sur ton appareil.">
-<meta name="theme-color" content="#2b1824">
+<meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icones/icone-192.png">
-<link rel="preload" href="polices/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="polices/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{ "imports": { "mediabunny": "./vendor/mediabunny.js" } }</script>
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
 <main id="accueil">
-  <header>
-    <svg class="marque" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3c3 8 14 13 14 26a14 14 0 0 1-28 0c0-6 3-9 5-13 1 4 3 5 4 5 1-6 1-12 5-18z" fill="#ff9d6c"/><path d="M20 24.5v13l11-6.500z" fill="#2b1824" stroke="#2b1824" stroke-width="3" stroke-linejoin="round"/></svg>
-    <h1>Braise</h1>
-  </header>
-  <div class="departs">
-    <button type="button" id="nouveau"><svg viewBox="0 0 300 74" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><rect x="58" width="120" height="16" rx="5" fill="#7b4fc4"/><rect y="21" width="104" height="30" rx="7" fill="#3a1a0c"/><rect x="108" y="21" width="74" height="30" rx="7" fill="#b5522a"/><rect x="186" y="21" width="96" height="30" rx="7" fill="#3a1a0c"/><rect y="56" width="282" height="14" rx="5" fill="#5c8a2e"/><path d="M146-2v78" stroke="#fff0e2" stroke-width="4" stroke-linecap="round"/></svg><strong>Nouveau montage</strong><span>Choisis tes vidéos et tes photos, on les met bout à bout pour toi.</span></button>
-    <button type="button" id="convertir"><svg viewBox="0 0 300 74" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><rect x="222.0" y="8" width="58" height="58" rx="9" fill="#3a1a0c" stroke="#ff9d6c" stroke-width="3"/><rect x="203.5" y="8" width="58" height="58" rx="9" fill="#e8763f" stroke="#ff9d6c" stroke-width="3"/><rect x="185.0" y="8" width="58" height="58" rx="9" fill="#e8763f" stroke="#ff9d6c" stroke-width="3"/><rect x="166.5" y="8" width="58" height="58" rx="9" fill="#e8763f" stroke="#ff9d6c" stroke-width="3"/><rect x="148.0" y="8" width="58" height="58" rx="9" fill="#3a1a0c" stroke="#ff9d6c" stroke-width="3"/><rect x="129.5" y="8" width="58" height="58" rx="9" fill="#e8763f" stroke="#ff9d6c" stroke-width="3"/><rect x="111.0" y="8" width="58" height="58" rx="9" fill="#e8763f" stroke="#ff9d6c" stroke-width="3"/><rect x="92.5" y="8" width="58" height="58" rx="9" fill="#e8763f" stroke="#ff9d6c" stroke-width="3"/><rect x="74.0" y="8" width="58" height="58" rx="9" fill="#3a1a0c" stroke="#ff9d6c" stroke-width="3"/><rect x="55.5" y="8" width="58" height="58" rx="9" fill="#e8763f" stroke="#ff9d6c" stroke-width="3"/><rect x="37.0" y="8" width="58" height="58" rx="9" fill="#e8763f" stroke="#ff9d6c" stroke-width="3"/><rect x="18.5" y="8" width="58" height="58" rx="9" fill="#e8763f" stroke="#ff9d6c" stroke-width="3"/><rect x="0.0" y="8" width="58" height="58" rx="9" fill="#3a1a0c" stroke="#ff9d6c" stroke-width="3"/></svg><strong>Passer une vidéo en 4K 120 i/s</strong><span>Une vidéo entre, la même ressort en 4K, avec des mouvements plus fluides.</span></button>
+  <header><svg class="marque" viewBox="96 56 330 400" aria-hidden="true"><path d="M256 438L196 265L263 103" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L265 258L292 72" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L334 265L321 103" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L127 272L234 134" fill="none" stroke="#fffaf4" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L403 272L350 134" fill="none" stroke="#fffaf4" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/></svg><strong>Braise</strong></header>
+  <div class="plaque"><canvas id="plaque" role="img" aria-label="Un coureur saute. Chaque trait est une image de la vidéo : en blanc celles qui sont filmées, en ambre celles que Braise crée entre elles."></canvas></div>
+  <div class="cadence">
+    <div><div id="cadence"></div>images par seconde</div>
+    <p><span class="filmees">Images filmées</span><span class="creees">Images créées par Braise</span></p>
+  </div>
+  <div class="intro">
+    <h1>Monte tes vidéos. Exporte-les en 4K, 120&nbsp;images par seconde.</h1>
+    <div class="departs">
+      <button type="button" id="nouveau"><strong>Nouveau montage</strong><span>Choisis tes vidéos et tes photos</span></button>
+      <button type="button" id="convertir"><strong>Passer une vidéo en 4K 120</strong><span>Sans montage, en deux gestes</span></button>
+    </div>
   </div>
   <section id="projets" hidden><h2>Tes montages</h2><ul id="liste"></ul></section>
-  <p class="note">Tout se passe sur ton appareil : tes vidéos ne sont envoyées nulle part. Pas de compte, pas de filigrane.</p>
+  <p class="note">Gratuit, sans compte et sans filigrane. Tes vidéos restent sur ton appareil.</p>
 </main>
 
 <main id="atelier" hidden>
@@ -41,7 +46,7 @@
     <div id="scene"><canvas id="ecran"></canvas><div id="cadre" hidden><i data-coin></i></div><i id="axe-v" hidden></i><i id="axe-h" hidden></i></div>
   </section>
   <div id="transport">
-    <span id="temps">0:00</span>
+    <span id="temps"><b>0:00,0</b> <span>0:00</span></span>
     <button type="button" id="debut" class="rond" aria-label="Revenir au début" title="Revenir au début"></button>
     <button type="button" id="jouer" class="rond" aria-label="Lire" title="Lire (Espace)"></button>
     <button type="button" id="cle" class="rond" aria-label="Image clé" title="Image clé : enregistre la position ici pour créer un mouvement" hidden></button>

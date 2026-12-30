@@ -14,15 +14,15 @@ import { Moteur } from './moteur.js';
 export function outils(app) {
   const c = app.clip, o = (id, nom, ic, fait, plus) => ({ id, nom, ic, fait, ...plus });
   if (!c) return [
-    o('ajouter', 'Vidéo ou photo', 'plus', () => app.importer('principale'), { c: COULEURS.video }),
-    o('pardessus', 'Par-dessus', 'calque', () => app.importer('calque'), { c: COULEURS.calque, titre: 'Ajoute une vidéo ou une image par-dessus la vidéo principale' }),
-    o('texte', 'Texte', 'texte', null, { c: COULEURS.texte }),
-    o('soustitres', 'Sous-titres', 'soustitres', null, { c: COULEURS.texte }),
-    o('audio', 'Son', 'musique', null, { c: COULEURS.son }),
-    o('autocollants', 'Autocollants', 'autocollant', null, { c: COULEURS.autocollant }),
-    o('effets', 'Effets', 'effets', null, { c: COULEURS.effet }),
-    o('filtres', 'Filtres', 'filtres', null, { c: COULEURS.effet }),
-    o('reglages', 'Couleurs', 'reglages', () => { app.ajouterCalque('effet', { nom: 'Couleurs' }, Math.max(1, P.dureeProjet(app.p) - app.t)); app.panneau('reglagesclip'); }, { c: COULEURS.effet }),
+    o('ajouter', 'Ajouter', 'plus', () => app.importer('principale')),
+    o('pardessus', 'Par-dessus', 'calque', () => app.importer('calque'), { titre: 'Ajoute une vidéo ou une image par-dessus la vidéo principale' }),
+    o('texte', 'Texte', 'texte'),
+    o('soustitres', 'Sous-titres', 'soustitres'),
+    o('audio', 'Son', 'musique'),
+    o('autocollants', 'Autocollants', 'autocollant'),
+    o('effets', 'Effets', 'effets'),
+    o('filtres', 'Filtres', 'filtres'),
+    o('reglages', 'Couleurs', 'reglages', () => { app.ajouterCalque('effet', { nom: 'Couleurs' }, Math.max(1, P.dureeProjet(app.p) - app.t)); app.panneau('reglagesclip'); }),
     o('format', 'Format', 'format', null),
   ];
   const g = c.genre, piste = P.pisteDe(app.p, c.id), m = medias.get(c.media), video = g === 'video', visuel = video || g === 'image', texte = g === 'texte', son = m?.son && (video || g === 'son'), k = { c: COULEURS[visuel && piste === 'calques' ? 'calque' : g] };
@@ -149,7 +149,7 @@ export const PANNEAUX = {
     titre: 'Sous-titres automatiques', aide: 'L’appli écoute ta vidéo et écrit ce qui est dit, mot par mot. La première fois, elle télécharge un outil d’écoute.',
     corps: (app) => {
       const o = { langue: 'french', precis: false, style: 'contour' };
-      return [h('h3', {}, 'Langue parlée'), choix([['french', 'Français'], ['english', 'Anglais'], ['spanish', 'Espagnol'], ['arabic', 'Arabe'], ['german', 'Allemand'], ['italian', 'Italien'], ['portuguese', 'Portugais']], o.langue, (v) => { o.langue = v; }),
+      return [h('h3', {}, 'Langue parlée'), choix([['french', 'Français'], ['english', 'Anglais'], ['spanish', 'Espagnol'], ['arabic', 'Arabe'], ['german', 'Allemand'], ['italian', 'Italien'], ['portuguese', 'Portugais']], o.langue, (v) => { o.langue = v; }, { classe: 'large' }),
         h('h3', {}, 'Précision'), choix([[false, 'Rapide', 'environ 80 Mo'], [true, 'Précise', 'environ 250 Mo']], o.precis, (v) => { o.precis = v; }),
         h('h3', {}, 'Style'), choix(['contour', 'tiktok', 'jaune', 'simple'].map((k) => [k, STYLES_TEXTE[k].nom]), o.style, (v) => { o.style = v; }),
         bouton('Créer les sous-titres', () => sousTitrer(app, o), { ic: 'soustitres', classe: 'plein' }),
@@ -159,7 +159,7 @@ export const PANNEAUX = {
   audio: {
     titre: 'Ajouter un son', corps: (app) => [
       bouton('Importer une musique', () => app.importer('son'), { ic: 'musique', classe: 'plein' }), boutonMicro(app),
-      h('h3', {}, 'Bruitages'), h('div.choix', {}, Object.entries(BRUITAGES).map(([k, nom]) => h('button', { type: 'button', onclick: async () => app.ajouter([await importer(await bruitage(k), { nom })], 'son') }, h('span', {}, nom)))),
+      h('h3', {}, 'Bruitages'), h('div.bruitages', {}, Object.entries(BRUITAGES).map(([k, nom]) => h('button', { type: 'button', onclick: async () => app.ajouter([await importer(await bruitage(k), { nom })], 'son') }, h('span', {}, nom)))),
       h('p.aide', {}, 'Ces bruitages sont fabriqués par l’appli : utilise-les librement, même dans une vidéo monétisée.')],
   },
   autocollants: { titre: 'Autocollants', aide: 'Appuie pour ajouter. Pour une image à toi, utilise « Par-dessus ».', corps: (app) => h('div.emojis', {}, AUTOCOLLANTS.map((e) => h('button', { type: 'button', 'aria-label': e, onclick: () => { app.ajouterCalque('autocollant', { ...TEXTE_BASE, texte: e, taille: 0.28, ombre: 0 }); } }, e))) },
@@ -200,7 +200,7 @@ export const PANNEAUX = {
   },
   masque: {
     titre: 'Masque', aide: 'Ne montre qu’une partie du clip.', corps: (app) => { const c = app.clip, { vif, fin } = regleur(app), m = c.masque, s = (nom, k, min, max, lire) => curseur(nom, { min, max, valeur: m[k], lire, change: (v) => { m[k] = v; vif(); }, fin });
-      return [choix([[null, 'Aucun'], ['cercle', 'Cercle'], ['rectangle', 'Rectangle'], ['lineaire', 'Moitié'], ['bande', 'Bande'], ['coeur', 'Cœur'], ['etoile', 'Étoile']], m?.forme ?? null, (v) => { c.masque = v && { x: 0, y: 0, l: 0.35, h: 0.35, rot: 0, douceur: 0.02, inverse: false, ...m, forme: v }; fin(); app.panneau('masque'); }),
+      return [choix([[null, 'Aucun'], ['cercle', 'Cercle'], ['rectangle', 'Rectangle'], ['lineaire', 'Moitié'], ['bande', 'Bande'], ['coeur', 'Cœur'], ['etoile', 'Étoile']], m?.forme ?? null, (v) => { c.masque = v && { x: 0, y: 0, l: 0.35, h: 0.35, rot: 0, douceur: 0.02, inverse: false, ...m, forme: v }; fin(); app.panneau('masque'); }, { classe: 'large' }),
         m && [m.forme !== 'lineaire' && m.forme !== 'bande' && s('Largeur', 'l', 0.02, 1), m.forme !== 'lineaire' && s('Hauteur', 'h', 0.02, 1), s('Gauche, droite', 'x', -0.5, 0.5), s('Haut, bas', 'y', -0.5, 0.5), curseur('Rotation', { min: -180, max: 180, pas: 1, valeur: m.rot, defaut: 0, lire: (v) => `${v}°`, change: (v) => { m.rot = v; vif(); }, fin }), s('Bords doux', 'douceur', 0, 1), interrupteur('Inverser', m.inverse, (v) => { m.inverse = v; fin(); })]]; },
   },
   fondvert: {
@@ -225,7 +225,7 @@ export const PANNEAUX = {
     return [c.auto && h('p.aide', {}, 'Ces changements s’appliquent à tous les sous-titres automatiques.'),
       h('div.styles.polices', {}, Object.entries(POLICES).map(([k, nom]) => h('button', { type: 'button', style: `font-family:"${k}"`, 'aria-pressed': String(c.police === k), onclick: () => { appliquerStyle(app, c, { police: k }); app.panneau('style'); } }, nom))),
       s('Taille', 'taille', 0.02, 0.5, 0.11), couleur('Couleur du texte', c.couleur, mettre('couleur'), tous('couleur')), c.mots && couleur('Couleur du mot prononcé', c.surligne, mettre('surligne'), tous('surligne')), s('Contour', 'epaisseur', 0, 0.4, 0), c.epaisseur > 0 && couleur('Couleur du contour', c.contour, mettre('contour'), tous('contour')), s('Ombre', 'ombre', 0, 2, 0.4),
-      interrupteur('Fond derrière le texte', !!c.boite, (v) => { appliquerStyle(app, c, { boite: v ? '#1b1016' : null }); app.panneau('style'); }), c.boite && couleur('Couleur du fond', c.boite, mettre('boite'), tous('boite')), interrupteur('Tout en majuscules', c.majuscules, (v) => appliquerStyle(app, c, { majuscules: v })),
+      interrupteur('Fond derrière le texte', !!c.boite, (v) => { appliquerStyle(app, c, { boite: v ? '#000000' : null }); app.panneau('style'); }), c.boite && couleur('Couleur du fond', c.boite, mettre('boite'), tous('boite')), interrupteur('Tout en majuscules', c.majuscules, (v) => appliquerStyle(app, c, { majuscules: v })),
       h('h3', {}, 'Alignement'), choix([['left', 'Gauche'], ['center', 'Centre'], ['right', 'Droite']], c.aligne, (v) => appliquerStyle(app, c, { aligne: v })), s('Espace entre les lettres', 'espacement', -0.05, 0.4, 0), s('Espace entre les lignes', 'interligne', 0.8, 2, 1.15)]; } },
 };
 const styleCss = (s) => { const c = { ...TEXTE_BASE, ...s }; return `font-family:"${c.police}";color:${c.couleur};${c.boite ? `background:${c.boite};` : ''}${c.epaisseur ? `-webkit-text-stroke:${Math.min(5, c.epaisseur * 26)}px ${c.contour};paint-order:stroke fill;` : ''}${c.ombreCouleur ? `text-shadow:0 0 12px ${c.ombreCouleur};` : ''}${c.majuscules ? 'text-transform:uppercase;' : ''}${c.police === 'Press Start' ? 'font-size:.7rem;' : ''}`; };

@@ -17,7 +17,7 @@ export function h(sel, attrs = {}, ...enfants) {
 }
 export function icone(nom) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONES[nom] ?? '';
+  s.setAttribute('viewBox', '0 0 256 256'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONES[nom] ?? '';
   return s;
 }
 export const bouton = (texte, onclick, { ic, classe = '', ...a } = {}) => h(`button${classe ? `.${classe}` : ''}`, { type: 'button', onclick, ...a }, ic && icone(ic), h('span', {}, texte));

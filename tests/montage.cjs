@@ -66,6 +66,11 @@ const serveur = require('./serveur.cjs')(), partie = process.argv[2], ok = (n) =
 
     await app(() => app.aller(0)); await page.click('#jouer'); await page.waitForFunction(() => app.t > 0.5); await page.click('#jouer'); assert.equal(await page.getAttribute('#jouer', 'aria-label'), 'Lire'); ok('lecture et pause');
 
+    const place = () => app(() => { const t = document.querySelector('#tete').getBoundingClientRect(), c = document.querySelector('.r-principale .clip').getBoundingClientRect(); return (t.left + t.width / 2 - c.left) / (c.width / app.outilsTests.P.dureeClip(app.p.principale[0])); });
+    for (const v of [{ width: 844, height: 390 }, { width: 390, height: 844 }, { width: 1300, height: 820 }]) { await page.setViewportSize(v); await page.waitForTimeout(250); proche(await place(), await app(() => app.t), 0.05, 'frise calée après rotation'); }
+    await app(() => app.selectionner(null)); await outil('Filtres'); await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(250); assert.ok((await page.locator('#apercu').boundingBox()).height > 200, 'aperçu visible à côté du panneau');
+    await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1300, height: 820 }); ok('rotation du téléphone, aperçu visible avec un panneau ouvert');
+
     await page.waitForTimeout(900); await page.click('#quitter'); await page.waitForSelector('.projet');
     await page.evaluate(() => navigator.serviceWorker.ready); await page.waitForTimeout(500); await ctx.setOffline(true);
     await ouvrir(); await page.click('.projet'); await page.waitForSelector('.r-texte .clip'); assert.equal(await page.locator('.r-principale .clip').count(), 2);

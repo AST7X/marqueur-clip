@@ -3,8 +3,9 @@ import { h, icone } from './ui.js';
 import { medias, apercus } from './medias.js';
 import * as P from './projet.js';
 
-export const COULEURS = { video: '#ff9d6c', image: '#ff9d6c', calque: '#7cc7ea', calques: '#7cc7ea', autocollant: '#7cc7ea', texte: '#c8a4ff', effet: '#ff86a8', son: '#a8d879' };
-const HAUT = { principale: 64, calques: 40, texte: 30, effet: 30, son: 40 };
+// Une teinte par type de contenu, sourde pour laisser la place aux images. Le fond en est tiré en CSS.
+export const COULEURS = { video: '#d8c7b0', image: '#d8c7b0', calque: '#8cc0e4', calques: '#8cc0e4', autocollant: '#8cc0e4', texte: '#b9adf2', effet: '#ee9db0', son: '#8fd0a6' };
+const HAUT = { principale: 64, calques: 40, texte: 30, effet: 30, son: 44 };
 
 export class Frise {
   constructor(app) {
@@ -21,7 +22,7 @@ export class Frise {
     let ecart = 0, z0;
     this.boite.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { ecart = Math.abs(e.touches[0].clientX - e.touches[1].clientX) || 1; z0 = this.zoom; } }, { passive: true });
     this.boite.addEventListener('touchmove', (e) => { if (e.touches.length === 2 && ecart) { if (e.cancelable) e.preventDefault(); this.zoomer(z0 * Math.abs(e.touches[0].clientX - e.touches[1].clientX) / ecart); } }, { passive: false });
-    new ResizeObserver(() => { this.placer(); this.peindre(); }).observe(this.boite);
+    new ResizeObserver(() => { if (this.p) { this.dessiner(); this.placer(); } }).observe(this.boite);
   }
   get p() { return this.app.p; }
   get marge() { return this.boite.clientWidth / 2; }
@@ -174,22 +175,22 @@ export class Frise {
         }
       }
       if (m?.ondes && ho) {
-        const { parS, o } = m.ondes; x.fillStyle = visuel ? '#ffd9a8' : '#2f4a1a'; if (visuel) { x.fillStyle = '#5a2d1b'; x.fillRect(0, H - ho, W, ho); x.fillStyle = '#ffc9a3'; }
+        const { parS, o } = m.ondes; x.fillStyle = COULEURS.son; if (visuel) { x.fillStyle = '#17130f'; x.fillRect(0, H - ho, W, ho); x.fillStyle = COULEURS.video; }
         for (let i = 0; i < W; i += 2) {
           const s = P.tempsSource(c, (g + i) / this.zoom), k = Math.floor(s * parS), n = Math.max(1, Math.floor((2 / this.zoom) * parS * c.vitesse)); let a = 0;
           for (let j = 0; j < Math.min(n, 60); j++) a = Math.max(a, o[k + j] ?? 0);
-          const hh = Math.max(1, Math.min(1, a * c.volume) * (ho - 3)); visuel ? x.fillRect(i, H - hh, 1.3, hh) : x.fillRect(i, (H - hh) / 2, 1.3, hh);
+          const hh = Math.max(1, Math.min(1, a * c.volume) * (ho - (visuel ? 3 : 18))); x.fillRect(i, H - hh - (visuel ? 0 : 2), 1.3, hh);
         }
       }
     }
     // Règle
     const r = this.regle, x = r.getContext('2d'); r.width = Math.round(large * dpr); r.height = 22 * dpr; x.scale(dpr, dpr);
     const pas = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => s * this.zoom >= 62) ?? 1200;
-    x.font = '600 11px Hanken, sans-serif'; x.textBaseline = 'middle';
+    x.font = '500 10.5px "Mona Sans", sans-serif'; x.textBaseline = 'middle';
     for (let t = Math.max(0, Math.floor((vue - this.marge) / this.zoom / pas) * pas); ; t += pas) {
       const px = this.marge + t * this.zoom - vue; if (px > large) break;
-      x.fillStyle = '#c9a6ab'; x.fillText(pas < 1 ? `${t.toFixed(pas < 0.5 && pas !== 0.1 ? 2 : 1).replace('.', ',')} s` : P.duree(t), px + 5, 11);
-      x.fillStyle = '#6d4a5c'; x.fillRect(px, 4, 1, 14); for (let i = 1; i < 5; i++) x.fillRect(px + (i * pas * this.zoom) / 5, 9, 1, 4);
+      x.fillStyle = '#a79d92'; x.fillText(pas < 1 ? `${t.toFixed(pas < 0.5 && pas !== 0.1 ? 2 : 1).replace('.', ',')} s` : P.duree(t), px + 5, 8);
+      x.fillStyle = '#4a433c'; x.fillRect(px, 3, 1, 19); for (let i = 1; i < 5; i++) x.fillRect(px + (i * pas * this.zoom) / 5, 18, 1, 4);
     }
   }
 }
