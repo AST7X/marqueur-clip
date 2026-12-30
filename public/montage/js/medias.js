@@ -23,6 +23,12 @@ const preparations = async (mode, fn) => {
 };
 /** Garde ce qui a été préparé : version légère, vignettes, forme d'onde, mesure des tremblements. */
 export const garder = (m) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ id: m.id, legere: m.legere, versionLegere: m.versionLegere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab, reliefs: m.reliefs, bandes: m.bandes, decoupes: m.decoupes })).catch((e) => console.warn('Préparation non gardée', e)));
+// Analyses commencées, rangées par morceaux sous « fichier~passage~morceau » : si la page est fermée, elles reprennent où elles en étaient
+const suite = (debut) => IDBKeyRange.bound(`${debut}~`, `${debut}~\uffff`);
+export const garderPartiel = (m, cle, o) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ ...o, id: `${m.id}~${cle}` })).catch((e) => console.warn('Analyse non gardée', e)));
+export const lirePartiels = (m) => preparations('readonly', (s) => s.getAll(suite(m.id))).catch(() => []);
+export const oublierPartiels = (m) => preparations('readwrite', (s) => s.delete(suite(m.id))).catch(() => {});
+export const analysesCommencees = async () => [...new Set((await preparations('readonly', (s) => s.getAllKeys()).catch(() => [])).filter((k) => String(k).includes('~')).map((k) => k.split('~')[0]))];
 export const lireProjets = () => requete('projets', 'readonly', (m) => m.getAll());
 export const ecrireProjet = (p) => requete('projets', 'readwrite', (m) => m.put(p));
 export async function supprimerProjet(id) {
@@ -33,7 +39,7 @@ export async function supprimerProjet(id) {
 export async function nettoyer() {
   const utiles = new Set((await lireProjets()).flatMap((p) => p.medias ?? []));
   for (const id of await requete('medias', 'readonly', (m) => m.getAllKeys())) if (!utiles.has(id)) await requete('medias', 'readwrite', (m) => m.delete(id));
-  for (const id of await preparations('readonly', (m) => m.getAllKeys())) if (!utiles.has(id)) await preparations('readwrite', (m) => m.delete(id));
+  for (const id of await preparations('readonly', (m) => m.getAllKeys())) if (!utiles.has(String(id).split('~')[0])) await preparations('readwrite', (m) => m.delete(id));
 }
 /** Reprend la copie gardée sur l'appareil quand le fichier d'origine n'est plus lisible. */
 export async function relire(m) {

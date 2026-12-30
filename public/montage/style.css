@@ -56,7 +56,7 @@ h1 { font-size: clamp(1.72rem, 7.4vw, 2.5rem); font-weight: 520; font-stretch: 1
 #exporter { margin-left: 6px; min-height: 36px; padding: 6px 14px; } #exporter .ic { display: none; }
 #apercu { grid-area: apercu; display: grid; place-items: center; min-height: 0; overflow: hidden; background: var(--noir); touch-action: none; position: relative; padding: 12px; }
 #apercu.cadre-choisi { background: var(--g2); } .cadre-choisi #scene { box-shadow: 0 0 0 1px var(--g4); }
-#scene { position: relative; } #ecran { width: 100%; height: 100%; display: block; }
+#scene { position: relative; isolation: isolate; } #ecran { width: 100%; height: 100%; display: block; }
 #cadre { position: absolute; left: 0; top: 0; border: 1.5px solid var(--ivoire); cursor: move; box-shadow: 0 0 0 1px #0006; }
 #cadre i { position: absolute; right: -11px; bottom: -11px; width: 20px; height: 20px; border-radius: 50%; background: var(--ivoire); box-shadow: 0 0 0 1px #0008; cursor: nwse-resize; } #cadre i::after { content: ""; position: absolute; inset: -12px; }
 #axe-v, #axe-h { position: absolute; background: var(--ambre); } #axe-v { left: 50%; top: 0; bottom: 0; width: 1px; } #axe-h { top: 50%; left: 0; right: 0; height: 1px; }
@@ -65,6 +65,12 @@ h1 { font-size: clamp(1.72rem, 7.4vw, 2.5rem); font-weight: 520; font-stretch: 1
 #jouer { width: 48px; height: 44px; margin: 0 4px; grid-column: 3; } #jouer .ic { width: 25px; height: 25px; } #debut { grid-column: 2; } #cle { grid-column: 4; }
 #glisse { display: none; grid-column: 1 / -1; grid-row: 1; height: 26px; --g: 0%; padding-right: 8px; } #glisse::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--ivoire) var(--d), var(--g3) var(--d)); } #glisse::-moz-range-track { background: linear-gradient(90deg, var(--ivoire) var(--d), var(--g3) var(--d)); } @media (max-width: 899px) and (min-height: 521px) { .avec-panneau #glisse { display: block; } .avec-panneau #transport > :not(#glisse) { grid-row: 2; } }
 #cle.actif { color: var(--ambre); }
+#version { background: none; min-height: 0; padding: 12px 4px; margin: -12px 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+/* Vidéos sources de l'aperçu : dans la page et « visibles » pour que Safari les lise à pleine vitesse, mais cachées derrière l'aperçu */
+#lecteurs { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; } #lecteurs video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; }
+/* Analyse en arrière-plan */
+.fond-tache { position: fixed; z-index: 30; top: calc(env(safe-area-inset-top, 0px) + 60px); left: 50%; translate: -50%; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 0 4px 0 16px; min-height: 44px; border-radius: 22px; overflow: hidden; background: var(--g2); color: var(--ivoire); box-shadow: 0 0 0 1px #fff2, 0 6px 20px #0009; font-size: .88rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fond-tache i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; transform-origin: 0 50%; scale: var(--part, 0) 1; background: var(--ambre); transition: scale .4s; } .fond-tache small { color: var(--gris); margin-left: 8px; font-size: inherit; } .fond-tache button { background: none; min-height: 44px; width: 40px; padding: 0; color: var(--gris); } .fond-tache button span { display: none; }
 /* Plein écran : l'image, la barre de lecture et rien d'autre */
 #atelier.plein.plein { grid-template: "apercu" minmax(0, 1fr) "transport" auto / minmax(0, 1fr); background: var(--noir); padding-top: env(safe-area-inset-top); } #atelier.plein > :not(#apercu, #transport) { display: none !important; }
 #atelier.plein #apercu { padding: 0; background: var(--noir); } #atelier.plein #scene { box-shadow: none; } #atelier.plein #cadre, #atelier.plein .zoom > :not(#plein), #atelier.plein #cle { display: none; } #atelier.plein #glisse { display: block; } #atelier.plein #transport > :not(#glisse) { grid-row: 2; } #plein[aria-pressed=true] { background: none; color: var(--ivoire); }

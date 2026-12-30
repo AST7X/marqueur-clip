@@ -1,5 +1,6 @@
 // Aperçu : images prises dans des éléments <video>, son planifié par morceaux.
-// L'horloge avance toujours à la vitesse de la montre de l'appareil. Le son la retouche à peine (2 % au plus) : un son en panne ne ralentit jamais l'image.
+// L'horloge avance à la vitesse de la montre de l'appareil. La vidéo garde sa vitesse normale : c'est l'horloge qui glisse vers elle et vers le son, de 2,5 % au plus.
+// Changer la vitesse d'une vidéo ou la faire sauter la bloque un moment dans Safari : on ne le fait que si elle est vraiment loin.
 import * as MB from '../vendor/mediabunny.js';
 import { medias, relire, adresse, ouvrirEntree } from './medias.js';
 import { melanger, wav, CADENCE } from './son.js';
@@ -15,7 +16,7 @@ export class Lecteur {
   constructor(moteur, auChangement, auProbleme = () => {}) {
     this.moteur = moteur; this.auChangement = auChangement; this.auProbleme = auProbleme;
     this.videos = new Map(); this.images = new Map(); this.libres = []; this.visibles = new Set(); this.numero = 0; this.version = 0;
-    this.t = 0; this.numeroPaire = 0; this.joue = false; this.attente = null; this.p = null;
+    this.t = 0; this.numeroPaire = 0; this.joue = false; this.attente = null; this.p = null; this.bilan = { sauts: 0, vitesses: 0, images: 0 };
   }
   // ---------- Images ----------
   fournir = (clip, local) => {
@@ -26,7 +27,7 @@ export class Lecteur {
       return clip.detourage ? { ...x, masque: this.masque(clip, x, m.image, 'image') } : x;
     }
     const fin = Math.max(0, m.duree - 0.5 / borner(m.ips || 30, 10, 60)), brut = tempsSource(clip, local), s = borner(brut, 0, fin), x = this.video(clip, m, s), v = x.el, ici = performance.now();
-    x.vu = ici; x.numero = this.numero; x.voulu = s; x.vitesse = vitesseA(clip, local);
+    x.vu = ici; x.numero = this.numero; x.voulu = s; x.instant = this.t; x.clip = clip; x.vitesse = vitesseA(clip, local);
     x.fige = brut < 0 || brut > fin; // autour d'une transition, la première ou la dernière image reste affichée
     if (v.readyState < 1 && ici - x.ouvert > 4000) this.reparer(x);
     if (this.joue && !x.fige) this.suivre(x, fin); else { if (!v.paused) v.pause(); if (!this.joue || Math.abs(v.currentTime - s) > 0.1) this.chercher(x, s); }
@@ -45,9 +46,9 @@ export class Lecteur {
   };
   /** En pause : l'image exacte de la vidéo d'origine, en pleine définition, remplace celle de la version légère dès qu'elle est décodée. */
   nette(m, x, s) {
-    if (this.joue || !m.legere || x.sansNette) return null;
+    if (this.joue || x.sansNette > 3 || (!m.legere && !(x.depuis && performance.now() - x.depuis > 500))) return null; // sans version légère, l'original n'est décodé à part que si la vidéo reste coincée
     if (x.pleine && Math.abs(x.pleine.s - s) < 0.002) return x.pleine;
-    if (x.attendue !== s) { x.attendue = s; clearTimeout(x.minuteur); x.minuteur = setTimeout(() => { this.suite = (this.suite ?? Promise.resolve()).then(() => this.decoderNette(m, x, s)).catch((e) => { console.warn('Image d’origine', e); x.sansNette = true; }); }, 140); }
+    if (x.attendue !== s) { x.attendue = s; clearTimeout(x.minuteur); x.minuteur = setTimeout(() => { this.suite = (this.suite ?? Promise.resolve()).then(() => this.decoderNette(m, x, s)).catch((e) => { console.warn('Image d’origine', e); x.sansNette = (x.sansNette ?? 0) + 1; x.attendue = undefined; this.originaux?.get(m.id)?.e.dispose(); this.originaux?.delete(m.id); setTimeout(this.auChangement, 300); }); }, 90); }
     return null;
   }
   async decoderNette(m, x, s) {
@@ -88,7 +89,7 @@ export class Lecteur {
     const v = x.el; if (v.readyState < 1 || v.seeking) return;
     if (x.demande === undefined && Math.abs(v.currentTime - s) < 0.02) x.demande = s;
     if (x.demande !== undefined && Math.abs(x.demande - s) <= 0.004) return;
-    x.demande = s; x.depuis = performance.now(); v.currentTime = s;
+    x.demande = s; x.depuis = performance.now(); v.currentTime = s; clearTimeout(x.garde2); x.garde2 = setTimeout(() => { if (v.seeking && v.braise === x && !this.joue) this.auChangement(); }, 600);
   }
   /** En lecture : garde la vidéo calée sur l'horloge, en ajustant un peu sa vitesse, en sautant seulement si elle est loin. */
   suivre(x, fin) {
@@ -97,12 +98,14 @@ export class Lecteur {
     if (v.paused && !v.seeking && Math.abs(v.currentTime - x.voulu) > 0.3) v.currentTime = x.voulu; // clip repris ailleurs
     if (v.paused && ici - (x.essai ?? -1e9) > 400) { x.essai = ici; x.depart = v.currentTime; v.play().then(() => { x.refus = false; }, (e) => { if (e.name === 'NotAllowedError') x.refus = true; }); }
     if (x.refus) { if (!v.seeking && Math.abs(v.currentTime - x.voulu) > 0.03) v.currentTime = x.voulu; return; } // lecture interdite (économie d'énergie) : image par image
+    if (v.seeking && x.saut && ici - x.saut > 2500 && ici - (x.relance ?? -1e9) > 4000) { x.relance = x.ouvert = ici; x.demande = undefined; v.src = adresse(medias.get(x.media)); v.load(); v.currentTime = x.voulu; x.essai = undefined; return; } // saut qui ne finit jamais : on rouvre la vidéo
+    if (v.currentTime !== x.courant) { x.courant = v.currentTime; x.frais = ici; } else if (ici - x.frais < 1500) return; // Safari ne rafraîchit pas toujours la position : on n'agit que sur une position fraîche
     if (v.seeking || v.readyState < 2 || this.attente !== null) return;
     const ecart = x.voulu - v.currentTime, loin = Math.abs(ecart);
-    if (loin > Math.max(0.6, vitesse * 0.4) && ici - (x.saut ?? -1e9) > 900) { x.saut = x.depuis = ici; v.currentTime = Math.min(fin, x.voulu + vitesse * (x.latence ?? 0.15)); return; } // vise un peu devant : le saut prend du temps
-    x.corrige = loin > (x.corrige ? 0.015 : 0.045);
-    const r = borner(vitesse * (x.corrige ? 1 + Math.sign(ecart) * (loin > 0.2 ? 0.25 : 0.07) : 1), 0.0625, 16);
-    if (Math.abs(v.playbackRate - r) > 0.005) { try { v.playbackRate = r; } catch {} }
+    if (loin > Math.max(0.6, vitesse * 0.4) && ici - (x.saut ?? -1e9) > 900) { x.saut = x.depuis = ici; this.bilan.sauts++; v.currentTime = Math.min(fin, x.voulu + vitesse * (x.latence ?? 0.15)); return; } // vise un peu devant : le saut prend du temps
+    if (ici - (x.reglage ?? -1e9) > 350) { const avant = x.corrige; x.corrige = loin > (x.corrige ? 0.04 : 0.13); if (avant !== x.corrige) x.reglage = ici; }
+    const r = borner(vitesse * (x.corrige ? 1 + Math.sign(ecart) * (loin > 0.3 ? 0.25 : 0.1) : 1), 0.0625, 16);
+    if (Math.abs(v.playbackRate - r) > 0.005) { this.bilan.vitesses++; try { v.playbackRate = r; } catch {} }
   }
   masque(clip, x, source, s) { // s : instant de l'image dans le fichier (« image » pour une photo)
     const cle = `${s}|${clip.decoupe ?? ''}`;
@@ -136,7 +139,8 @@ export class Lecteur {
   }
   /** Les éléments <video> resservent : sur iPhone, seuls ceux touchés par un appui sur Lire ont le droit de démarrer. */
   creer() {
-    const el = document.createElement('video'); Object.assign(el, { muted: true, defaultMuted: true, playsInline: true, preload: 'auto', disableRemotePlayback: true }); el.setAttribute('playsinline', ''); el.setAttribute('muted', '');
+    const el = document.createElement('video'); Object.assign(el, { muted: true, defaultMuted: true, playsInline: true, preload: 'auto', disableRemotePlayback: true }); el.setAttribute('playsinline', ''); el.setAttribute('muted', ''); el.tabIndex = -1; el.setAttribute('aria-hidden', 'true');
+    document.querySelector('#lecteurs')?.append(el); // Safari bloque ou ralentit une vidéo qui n'est pas posée dans la page
     const pret = () => {
       const x = el.braise; if (!x) return; x.temps = NaN;
       if (x.depuis) { x.latence = borner(((x.latence ?? 0.15) + (performance.now() - x.depuis) / 1000) / 2, 0.02, 0.8); x.depuis = 0; }
@@ -204,7 +208,7 @@ export class Lecteur {
       this.ctx ??= new AudioContext({ sampleRate: CADENCE, latencyHint: 'playback' });
       if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     } catch (e) { console.warn('Son indisponible', e); this.ctx = null; }
-    this.joue = true; this.attente = performance.now(); for (const x of this.videos.values()) { x.essai = undefined; x.refus = false; }
+    this.joue = true; this.attente = performance.now(); this.bilan = { debut: this.attente, sauts: 0, vitesses: 0, images: 0 }; for (const x of this.videos.values()) { x.essai = undefined; x.refus = false; }
     this.hp ??= [new Audio(), new Audio()]; for (const a of this.hp) a.load(); // l'appui les autorise à jouer plus tard, si le son principal est en panne
     while (this.libres.length < 2) this.libres.push(this.creer());
     for (const el of this.libres) el.load(); // autorise aussi les lecteurs des clips suivants
@@ -214,27 +218,34 @@ export class Lecteur {
   parti(ici) {
     const l = [...this.videos.values()].filter((x) => x.numero === this.numero && !x.fige), depuis = ici - this.attente;
     if (depuis > 2500) return true;
-    if (!l.every((x) => x.refus || (!x.el.paused && !x.el.seeking && x.el.readyState >= 3 && (x.el.currentTime !== x.depart || depuis > 600)))) return false;
-    const x = l[0]; if (x && !x.refus) this.t += borner((x.el.currentTime - x.voulu) / Math.max(0.1, x.vitesse), 0, 0.4); // part de l'image déjà atteinte
+    if (!l.every((x) => x.refus || (!x.el.paused && !x.el.seeking && x.el.readyState >= 3 && x.el.currentTime !== x.depart))) return false;
+    const x = l[0]; if (x && !x.refus) this.t += borner((x.el.currentTime - x.voulu) / Math.max(0.1, x.vitesse), 0, 1.5); // part de l'image déjà atteinte
     return true;
   }
+  /** Lecteur du clip principal, s'il montre vraiment la vidéo. */
+  get pilote() { for (const x of this.videos.values()) if (x.numero === this.numero && x.clip && !x.fige && !x.refus && x.tex && this.p.principale.includes(x.clip)) return x; return null; }
   /** À appeler à chaque image pendant la lecture ; renvoie false quand le montage est fini. */
   avancer() {
     const ici = performance.now();
-    if (this.attente !== null) { if (!this.parti(ici)) return true; this.attente = null; this.horloge = ici; }
-    const passe = (ici - this.horloge) / 1000, dt = Math.min(0.5, passe); let t = this.t + dt; this.horloge = ici;
+    if (this.attente !== null) { if (!this.parti(ici)) return true; this.attente = null; this.horloge = ici; Object.assign(this.bilan, { depart: ici, t: this.t, precis: this.pilote?.precis }); }
+    this.bilan.images++;
+    const passe = (ici - this.horloge) / 1000, dt = Math.min(0.5, passe); let t = this.t + dt, glisse = 0; this.horloge = ici;
     if (this.origine !== undefined) {
       const c = this.ctx.currentTime; if (c !== this.dernierSon) { this.dernierSon = c; this.sonVu = ici; }
-      if (this.ctx.state === 'running' && ici - this.sonVu < 250) { const e = c - this.origine - this.latence - t; if (e > 0.25 && passe > 0.3) t += e; else if (Math.abs(e) <= 0.25) t += borner(e * 0.15, -0.02 * dt, 0.02 * dt); else this.relancerSon(); } // le son dérive : c'est lui qu'on recale
+      if (this.ctx.state === 'running' && ici - this.sonVu < 250) { const e = c - this.origine - this.latence - t; if (e > 0.25 && passe > 0.3) t += e; else if (Math.abs(e) <= 0.25) glisse = borner(e * 0.15, -0.02 * dt, 0.02 * dt); else this.relancerSon(); } // le son dérive : c'est lui qu'on recale
       else if (ici - this.sonVu > 700) this.relancerSon(); // son interrompu (appel, autre appli) : la vidéo continue, le son reviendra
     }
-    this.t = Math.max(this.t, t);
+    const x = this.pilote, v = x?.el; if (v && !v.paused && !v.seeking && x.vitesse > 0.05 && v.currentTime !== x.vuA) { x.vuA = v.currentTime; const e = x.instant + (v.currentTime - x.voulu) / x.vitesse - this.t; if (Math.abs(e) < 0.5) x.glisse = e; }
+    if (x?.glisse) { const g = borner(x.glisse * 0.1, -0.025 * dt, 0.025 * dt); glisse += g; x.glisse = Math.abs(x.glisse) < 0.004 ? 0 : x.glisse - g; }
+    this.t = Math.max(this.t, t + borner(glisse, -0.025 * dt, 0.025 * dt));
     const fin = dureeProjet(this.p);
     if (this.t >= fin) { this.t = fin; this.pause(); return false; }
     return true;
   }
   pause() {
     if (!this.joue) return;
+    const x = this.pilote; if (x && this.t < dureeProjet(this.p) - 0.02 && Math.abs(x.image - x.voulu) < 1.5 * Math.max(1, x.vitesse)) this.t = borner(x.instant + (x.image - x.voulu) / Math.max(0.05, x.vitesse), x.clip.debut, finClip(x.clip) - 0.01); // on s'arrête sur l'image qu'on voit
+    const b = this.bilan, s = (performance.now() - b.depart) / 1000; if (s > 1.5) this.dernierBilan = `compteur ${Math.round(((this.t - b.t) / s) * 100)} %, vidéo ${x?.precis > b.precis ? Math.round(((x.precis - b.precis) / s / Math.max(0.05, x.vitesse)) * 100) : '?'} %, départ ${Math.round(b.depart - b.debut)} ms, ${Math.round(b.images / s)} images par seconde, ${b.vitesses} changements de vitesse, ${b.sauts} sauts, son ${this.fige ? 'de secours' : this.origine === undefined ? 'absent' : 'normal'}`;
     this.joue = false; this.attente = null; this.couperSon(); this.ctx?.suspend().catch(() => {}); // un son laissé en marche se fige quand on passe par une autre appli
     for (const x of this.videos.values()) { x.el.pause(); x.demande = undefined; }
   }

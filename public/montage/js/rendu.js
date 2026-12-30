@@ -3,16 +3,17 @@
 
 import { realiser } from './realisme.js';
 
-const SANS_REEL = { reel: 0, photo: 0, matiere: 0, brume: 0 }, SANS_STYLE = { peinture: 0, couleurs: 0, eclat: 0, contours: 0, ...SANS_REEL };
+const SANS_REEL = { hdr: 0, reel: 0, photo: 0, matiere: 0, brume: 0 }, SANS_STYLE = { peinture: 0, couleurs: 0, eclat: 0, contours: 0, ...SANS_REEL };
 export const RENDUS = {
-  ultra: { nom: 'Ultra réaliste', details: 0.35, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, reel: 1, photo: 1, matiere: 0.8, brume: 0.5 },
+  hdr: { nom: '4K HDR', details: 0, lumiere: 0, peinture: 0.6, couleurs: 0, eclat: 0, contours: 1, hdr: 1, reel: 0.5, photo: 0, matiere: 1, brume: 0.3 },
+  ultra: { nom: 'Ultra réaliste', details: 0.35, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, hdr: 0, reel: 1, photo: 1, matiere: 0.8, brume: 0.5 },
   dlss5: { nom: 'Lumineux', details: 0.8, lumiere: 0.8, peinture: 0.8, couleurs: 1, eclat: 1, contours: 1, ...SANS_REEL },
   naturel: { nom: 'Naturel', details: 0.35, lumiere: 0.3, ...SANS_STYLE }, realiste: { nom: 'Réaliste', details: 0.6, lumiere: 0.65, ...SANS_STYLE },
   jeu: { nom: 'Jeu vidéo', details: 0.75, lumiere: 0.5, ...SANS_STYLE }, extreme: { nom: 'Extrême', details: 1, lumiere: 1, ...SANS_STYLE },
 };
 /** Réglages d'un rendu tout prêt, sans son nom. */
 export const reglagesRendu = (nom) => { const { nom: _, ...r } = RENDUS[nom]; return r; };
-export const RENDU_NEUTRE = () => ({ ...reglagesRendu('ultra'), agrandir: true, cadres: true });
+export const RENDU_NEUTRE = () => ({ ...reglagesRendu('hdr'), agrandir: true, cadres: true });
 
 // ---------- Réseau de reconstruction (×2) ----------
 // Architecture Anime4K CNN, poids WebSR (licence MIT). C = nombre de textures de 4 canaux par couche.
@@ -197,6 +198,26 @@ void main(){ vec4 s=textureLod(uTex,uv,0.); if(s.a<.004){ sortie=s; return; } ve
   o*=1.+uForce*.55*(lum(e)-.42);                                                         // grandes nappes de lumière et d'ombre
   o+=uForce*(b*max(0.,lum(b)-l)*.62+d*max(0.,lum(d)-l)*.32); o=mix(o,o*o*(3.-2.*o),.22*uForce);                               // lumière qui enveloppe les formes sombres
   o=1.-(1.-clamp(o,0.,1.))*(1.-clamp(v*uForce*.6*(1.-.9*clair),0.,.9)); vec2 z=uv-.5; o*=1.-uForce*.3*smoothstep(.2,.62,dot(z,z)*1.2); o+=uForce*vec3(.020,.026,.050)*(1.-smoothstep(0.,.4,lum(o))); sortie=vec4(clamp(o,0.,1.)*s.a,s.a); }`;
+/** 4K HDR : chaque échelle de détail est renforcée, la couleur bien plus que la lumière ; les bords déjà francs le sont peu, donc sans gros halo. Puis tons denses, ciel turquoise et rouges vifs. */
+const HDR = `${COMMUN}uniform sampler2D uTex,uH0,uH1,uH2,uH3; uniform float uForce; uniform vec4 uGL,uGC;
+float monte(float y,float g,float k,float s){ if(y<0.) k*=2.4; return y*g/(1.+abs(y)*k)*smoothstep(0.,s,abs(y)); }
+vec3 teinte(vec3 d,float g,float k,float s){ vec3 c=d-lum(d); float m=length(c); return c*g/(1.+m*k)*smoothstep(0.,s,m); }
+float azur(vec3 c){ return smoothstep(.035,.095,length(c-lum(c)))*smoothstep(.02,.1,c.b-c.r)*smoothstep(-.02,.07,c.b-c.g); }
+void main(){ vec4 s=textureLod(uTex,uv,0.); if(s.a<.004){ sortie=s; return; } vec3 c=s.rgb/s.a, a=texture(uH0,uv).rgb, b=texture(uH1,uv).rgb, d=texture(uH2,uv).rgb, e=texture(uH3,uv).rgb;
+  float vie=abs(lum(c-a))+abs(lum(a-b))+abs(lum(b-d)), plat=1.-smoothstep(.008,.03,vie); c=mix(c,b,plat*.85*uForce); // aplats et ciel : les carrés de la compression disparaissent
+  float l=lum(c), y=l+uForce*(monte(lum(c-a),uGL.x,5.,.006)+monte(lum(a-b),uGL.y,5.,.008)+monte(lum(b-d),uGL.z,4.,.012)+monte(lum(d-e),uGL.w,3.,.016));
+  y=clamp(y,0.,1.15); y-=uForce*.52*y*max(0.,1.-y)*max(0.,1.-y); // tons moyens plus denses, lumières gardées
+  vec3 k=(c-l)*mix(1.,clamp((y+.05)/(l+.05),.3,2.2),.75)+uForce*(teinte(c-a,uGC.x,5.,.004)+teinte(a-b,uGC.y,5.,.006)+teinte(b-d,uGC.z,4.,.01)+teinte(d-e,uGC.w,3.,.014));
+  // Ciel et ombres bleues vers l'azur, verts plus profonds, rouges plus vifs
+  float bleu=azur(c)*mix(.12,1.,azur(e)), rouge=smoothstep(.1,.35,c.r-max(c.g,c.b)), vert=smoothstep(.02,.12,c.g-max(c.r,c.b)), r=length(k);
+  k=mix(k,vec3(-.713,.143,.686)*clamp(r*2.3,.4,max(r,.5)),bleu*.92*uForce); y*=1.-uForce*(.09*bleu*smoothstep(.45,.7,l)+.2*vert); k*=1.+uForce*(.22*rouge-.2*vert); k+=uForce*vert*vec3(-.022,.004,.012); vec3 o=y+k-lum(k);
+  float m=lum(o), x=max(o.r,max(o.g,o.b)), n=min(o.r,min(o.g,o.b)); if(x>1.) o=m+(o-m)*max(.35,(1.-m)/max(x-m,1e-3)); if(n<0.) o=m+(o-m)*max(.35,m/max(m-n,1e-3));
+  sortie=vec4(clamp(o,0.,1.)*s.a,s.a); }`;
+/** Applique le 4K HDR à une image et le range dans `cle`. */
+function pousser(mo, cle, im, force) {
+  mo.mip(im.tex); const f = [0.0011, 0.0032, 0.009, 0.026].map((r, i) => mo.flouter(`hd-${i}`, im, r)), c = travail(mo, cle, im.l, im.h);
+  mo.passe(HDR, c, { uTex: im, uH0: f[0], uH1: f[1], uH2: f[2], uH3: f[3], uForce: force, uGL: [1.6, 0.85, 0.6, 0.3], uGC: [5, 3.4, 1.9, 0.6] }); mo.mip(c.tex); return c;
+}
 /** Image de travail avec ses réductions, complète dès sa création : sinon la puce graphique la lit en noir. */
 const travail = (mo, cle, l, h) => { const c = mo.cible(cle, l, h, 'RGBA8', true); if (!c.complete) { mo.mip(c.tex); c.complete = true; } return c; };
 /** Image sans les contours noirs. */
@@ -215,6 +236,7 @@ export function styliser(mo, cle, img, { peinture = 0, couleurs = 0, eclat = 0 }
     mo.passe(TRAITS, a, { uTex: im, uPas: [1 / l, 1 / h] }); mo.passe(MOYENNE, b, { uTex: a, uPas: [0.6 / l, 0] }); mo.passe(MOYENNE, a, { uTex: b, uPas: [0, 0.6 / h] });
     suite(PINCEAU, { uTraits: a, uPas: pas, uForce: peinture }); suite(CISEAU, { uTraits: a, uPas: pas.map((x) => x * 1.2), uForce: peinture });
   }
+  if (!(couleurs > 0 || eclat > 0)) { mo.mip(im.tex); return im; }
   suite(TEINTES, { uForce: [couleurs, eclat] }); mo.mip(im.tex);
   const halos = [0.004, 0.014, 0.045, 0.13].map((r, i) => mo.flouter(`st-h${i}`, im, r)); suite(ECLAT, { uH0: halos[0], uH1: halos[1], uH2: halos[2], uH3: halos[3], uForce: eclat });
   mo.mip(im.tex); return im;
@@ -229,5 +251,6 @@ export function rendreIA(mo, nom, img, r, agrandi, fixe = null, relief = null) {
   for (let i = 0; r.agrandir && i < 2 && agrandi > 1.12 && im.l * im.h <= (i ? 2.1e6 : plafond) && Math.max(im.l, im.h) * 2 <= mo.maxTexture; i++) { const x = reconstruire(mo, `${nom}-x${i}`, im); if (!x) break; im = x; agrandi /= 2; }
   const q = Math.min(1, (Math.max(mo.l, mo.h) * 1.5) / Math.max(im.l, im.h)); im = eclairer(mo, `${nom}-ec`, im, r, [Math.max(2, im.l * q), Math.max(2, im.h * q)]); im = styliser(mo, nom, im, r, im !== img);
   if (relief && mo.flottant && veutRelief(r)) { im = realiser(mo, nom, im, img, relief, r, mo.cible(`${nom}-re`, im.l, im.h, 'RGBA8', true)); mo.mip(im.tex); }
+  if (r.hdr > 0 && mo.flottant) im = pousser(mo, `${nom}-hd`, im, r.hdr);
   if (im === img) return img; const s = { tex: im.tex, l: im.l, h: im.h }; mo.rendus.set(nom, { cle, tex: img.tex, r: s }); return { ...s, masque: img.masque };
 }

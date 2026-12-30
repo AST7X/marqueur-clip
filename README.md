@@ -53,8 +53,10 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | --- | --- |
 | `projet.js` | Modèle et calculs : durées, courbes de vitesse, images clés |
 | `moteur.js`, `shaders.js` | Rendu WebGL 2 : effets, filtres, transitions, flou de mouvement, images intermédiaires |
-| `rendu.js`, `panneau-rendu.js` | Rendu IA : agrandissement ×2 par réseau de neurones (WebGL 2, par morceaux) puis lumière et matières. Style TikTok |
+| `rendu.js`, `panneau-rendu.js` | Rendu IA : agrandissement ×2 par réseau de neurones (WebGL 2, par morceaux) puis lumière et matières. « 4K HDR » (par défaut) : contraste local par échelle, couleur renforcée plus que la lumière. Style TikTok |
 | `relief.js`, `relief-ouvrier.js`, `sol.js`, `realisme.js` | « Ultra réaliste » : distance de chaque point (Depth Anything V2), mouvement du sol, puis soleil, ombres, herbe, brume et couleurs de photo |
+| `fond.js` | Analyses en arrière-plan : file, pastille d'avancement, reprise après fermeture de la page |
+| `version.txt` | Numéro de version, à augmenter à chaque mise en ligne avec `VERSION` dans `app.js` : les pages restées ouvertes proposent alors la mise à jour |
 | `cadrage.js` | Repère et coupe les bandes noires d'une vidéo quand on change de format |
 | `texte.js`, `polices.js` | Textes, effets, bulles, modèles animés, 161 polices chargées à la demande |
 | `etalonnage.js` | Couleur : roues, courbes, teintes, LUT, réglage automatique, accord entre deux clips |

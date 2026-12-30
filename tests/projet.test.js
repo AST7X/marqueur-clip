@@ -91,3 +91,8 @@ test('sous-titres : lecture des fichiers SRT et VTT', () => {
   assert.equal(l.length, 2); assert.deepEqual([l[0].t0, l[0].t1, l[0].texte.replace(/\s+/g, ' ')], [1.5, 2.75, 'Bonjour à tous']); assert.equal(l[1].t0, 60);
   assert.equal(P.lireSrt('WEBVTT\n\n00:01.000 --> 00:02.000 align:start\nYo\n')[0].t0, 1); assert.deepEqual(P.lireSrt('rien du tout'), []);
 });
+
+test('le numéro de version est le même dans app.js et version.txt', async () => {
+  const { readFile } = await import('node:fs/promises'), lire = (f) => readFile(new URL(`../public/montage/${f}`, import.meta.url), 'utf8');
+  assert.equal(/const VERSION = (\d+);/.exec(await lire('js/app.js'))[1], (await lire('version.txt')).trim());
+});

@@ -65,11 +65,11 @@ export function bloc(titre, contenu, { cle = titre, ouvert = false, actif = fals
 export const bascules = (l) => h('div.bascules', { role: 'group' }, l.map(([actif, ic, nom, fait]) => h('button', { type: 'button', 'aria-pressed': String(!!actif), 'aria-label': nom, title: nom, onclick: fait }, typeof ic === 'string' && ICONES[ic] ? icone(ic) : h('span', {}, ic))));
 
 let minuteur;
-export function message(texte, { erreur = false, action } = {}) {
+export function message(texte, { erreur = false, action, duree } = {}) {
   const m = document.querySelector('#message');
   m.replaceChildren(h('span', {}, texte), action ? h('button', { type: 'button', onclick: () => { action[1](); m.hidden = true; } }, action[0]) : '');
   m.classList.toggle('erreur', erreur); m.hidden = false;
-  clearTimeout(minuteur); minuteur = setTimeout(() => { m.hidden = true; }, erreur ? 9000 : 3500);
+  clearTimeout(minuteur); minuteur = setTimeout(() => { m.hidden = true; }, duree ?? (erreur ? 9000 : 3500));
 }
 /** Fenêtre de progression ; renvoie { avance, fermer, signal }. */
 export function progression(titre, { annulable = true } = {}) {

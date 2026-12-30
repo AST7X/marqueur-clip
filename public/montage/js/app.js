@@ -8,6 +8,8 @@ import { chargerPolicesDe } from './polices.js';
 import { RENDU_NEUTRE } from './rendu.js';
 import { ecran, preparerMedias, mediasDe } from './preparation.js';
 import { cadrer } from './cadrage.js';
+import { reprendre as reprendreAnalyses, surFin, enCours } from './fond.js';
+import { laisserPasser } from './relief.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
 import { exporter, choisirEncodeur, NOMS_CODECS, Annule } from './export.js';
 import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, reste, poids, enregistrerFichier, IOS, TACTILE } from './ui.js';
@@ -403,8 +405,16 @@ addEventListener('keydown', (e) => {
   else if ((k === 'arrowleft' || k === 'arrowright') && e.target.type !== 'range') { app.pause(); app.aller(app.t + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } else return;
   e.preventDefault();
 });
+laisserPasser(() => !!lecteur?.joue); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
+// Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
+const VERSION = 8; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+let vueLe = 0; async function nouveaute() {
+  if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
+  if (!app.p && !enCours() && !document.querySelector('dialog[open]')) return location.reload(); message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });
+}
+document.addEventListener('visibilitychange', nouveaute); setInterval(nouveaute, 300000);
 if ('serviceWorker' in navigator && !/[?&]sanscache/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});
 app.outilsTests = { dialogueExport, exporter, P, medias, lireFichier, choisirEncodeur, conversionDirecte };
-await Promise.all([document.fonts.load('500 16px "Mona Sans"').catch(() => {}), accueil().then(nettoyer).catch(() => {})]).then(() => app.rendreBientot());
+await Promise.all([document.fonts.load('500 16px "Mona Sans"').catch(() => {}), accueil().then(nettoyer).then(reprendreAnalyses).catch((e) => console.warn('Démarrage', e))]).then(() => app.rendreBientot());
 document.documentElement.dataset.pret = '';

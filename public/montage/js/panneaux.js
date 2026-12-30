@@ -92,9 +92,9 @@ async function mettreAEnvers(app, c, m) {
   catch (e) { console.error(e); message(e.message, { erreur: true }); } finally { pr.fermer(); }
 }
 async function figer(app, c, m) {
-  const local = app.t - c.debut, s = P.tempsSource(c, local), v = document.createElement('video'); Object.assign(v, { muted: true, playsInline: true, preload: 'auto', src: m.url });
+  const local = app.t - c.debut, s = P.tempsSource(c, local), v = document.createElement('video'); Object.assign(v, { muted: true, playsInline: true, preload: 'auto', src: m.url }); document.querySelector('#lecteurs').append(v);
   await new Promise((ok) => { v.onseeked = ok; v.onloadedmetadata = () => { v.currentTime = Math.max(0.001, s); }; setTimeout(ok, 5000); });
-  const t = h('canvas', { width: m.largeur, height: m.hauteur }); t.getContext('2d').drawImage(v, 0, 0, m.largeur, m.hauteur);
+  const t = h('canvas', { width: m.largeur, height: m.hauteur }); t.getContext('2d').drawImage(v, 0, 0, m.largeur, m.hauteur); v.remove();
   const n = await importer(new File([await new Promise((ok) => t.toBlob(ok, 'image/png'))], 'Image figée.png', { type: 'image/png' })), d = P.diviser(app.p, c.id, app.t), r = reliefA(m.id, s), z = r?.z, q = m.decoupes?.[c.decoupe];
   // L'image gelée garde le relief et la découpe de l'instant choisi : rien ne change à l'écran quand la vidéo s'arrête
   if (z) { const k = r.k; n.reliefs = [{ ...z, de: 0, a: Infinity, T: [0], D: [z.D[k]], I: [z.I[k]], E: [z.E[k]], bas: [z.bas[k]], haut: [z.haut[k]], coupes: [0], sol: null, id: `${n.id}-gel` }]; }
