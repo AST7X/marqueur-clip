@@ -1,5 +1,5 @@
 // Export : rend chaque image à la taille finale puis l'encode sur l'appareil (WebCodecs).
-import * as MB from '../vendor/mediabunny.js';
+import * as MB from '../vendor/mediabunny-1.66.8.js';
 import { Moteur } from './moteur.js';
 import { medias, ouvrirEntree } from './medias.js';
 import { melanger, lirePassage, CADENCE } from './son.js';

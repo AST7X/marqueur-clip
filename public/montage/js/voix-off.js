@@ -24,7 +24,7 @@ async function fabriquer(o) {
   const phrases = enPhrases(o.texte); if (!phrases.length) { message('Écris d’abord ce que la voix doit dire.'); return null; } const cle = JSON.stringify([o.texte, o.voix, o.vitesse, o.prise]); if (dernier?.cle === cle) return dernier;
   const pr = progression('La voix lit ton texte'); pr.avance(null);
   try {
-    const r = await parler({ phrases, voix: o.voix, vitesse: o.vitesse, prise: o.prise }, (d) => (d.part === undefined ? pr.avance(d.charge < 1 ? d.charge : null, d.charge < 1 ? `La première fois, les voix sont téléchargées (68 Mo) : ${Math.round(d.charge * 100)} %` : 'Préparation des voix') : pr.avance(d.part, ' ')), pr.signal);
+    const r = await parler({ phrases, voix: o.voix, vitesse: o.vitesse, prise: o.prise }, (d) => (d.part === undefined ? pr.avance(d.charge < 1 ? d.charge : null, d.charge < 1 ? `La première fois, les voix sont téléchargées (58 Mo) : ${Math.round(d.charge * 100)} %` : 'Préparation des voix') : pr.avance(d.part, ' ')), pr.signal);
     const b = new AudioBuffer({ length: r.son.length, numberOfChannels: 1, sampleRate: r.cadence }); b.copyToChannel(r.son, 0); return dernier = { cle, morceaux: r.morceaux, duree: b.duration, fichier: new File([wav(b)], 'Voix off.wav', { type: 'audio/wav' }) };
   } catch (e) { if (e) { console.error(e); message(`La voix n’a pas pu être créée. Vérifie ta connexion et réessaie. (${e.message})`, { erreur: true }); } return null; } finally { pr.fermer(); }
 }

@@ -215,7 +215,7 @@ vec3 teinte(vec3 d,float g,float k,float s){ vec3 c=d-lum(d); float m=length(c);
 float azur(vec3 c){ return smoothstep(.035,.095,length(c-lum(c)))*smoothstep(.02,.1,c.b-c.r)*smoothstep(-.02,.07,c.b-c.g); }
 void main(){ vec4 s=textureLod(uTex,uv,0.); if(s.a<.004){ sortie=s; return; } vec3 c=s.rgb/s.a, a=texture(uH0,uv).rgb, b=texture(uH1,uv).rgb, d=texture(uH2,uv).rgb, e=texture(uH3,uv).rgb;
   float F=uForce*mix(1.,texture(uDose,uv).r,uParZone); float vie=abs(lum(c-a))+abs(lum(a-b))+abs(lum(b-d)), plat=1.-smoothstep(.008,.03,vie); c=mix(c,b,plat*.85*F); // aplats et ciel : les carrés de la compression disparaissent
-  float l=lum(c), y=l+F*(monte(lum(c-a),uGL.x,5.,.006)+monte(lum(a-b),uGL.y,5.,.008)+monte(lum(b-d),uGL.z,4.,.012)+monte(lum(d-e),uGL.w,3.,.016));
+  float l=lum(c), y=l+F*mix(1.,.25+.75*smoothstep(.02,.14,l),uParZone)*(monte(lum(c-a),uGL.x,5.,.006)+monte(lum(a-b),uGL.y,5.,.008)+monte(lum(b-d),uGL.z,4.,.012)+monte(lum(d-e),uGL.w,3.,.016));
   y=clamp(y,0.,1.15); y-=F*.52*y*max(0.,1.-y)*max(0.,1.-y); // tons moyens plus denses, lumières gardées
   vec3 k=(c-l)*mix(1.,clamp((y+.05)/(l+.05),.3,2.2),.75)+F*(teinte(c-a,uGC.x,5.,.007)+teinte(a-b,uGC.y,5.,.006)+teinte(b-d,uGC.z,4.,.01)+teinte(d-e,uGC.w,3.,.014));
   // Ciel et ombres bleues vers l'azur, verts plus profonds, rouges plus vifs

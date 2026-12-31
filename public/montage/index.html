@@ -9,19 +9,23 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icones/icone-192.png">
-<link rel="preload" href="polices/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="polices/mona-sans-2.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script type="importmap">{ "imports": { "mediabunny": "./vendor/mediabunny.js" } }</script>
+<script type="importmap">{ "imports": { "mediabunny": "./vendor/mediabunny-1.66.8.js" } }</script>
 <script>
 // L'appli gardée sur l'appareil ne démarre pas (fichier perdu ou abîmé) : on jette cette copie et on recharge depuis le réseau, une seule fois
 addEventListener('error', function (e) {
   if ('pret' in document.documentElement.dataset || (e.target !== window && e.target.tagName !== 'SCRIPT') || !navigator.onLine || !(navigator.serviceWorker && navigator.serviceWorker.controller) || sessionStorage.getItem('braise-repare')) return;
   sessionStorage.setItem('braise-repare', '1'); caches.keys().then(function (l) { return Promise.all(l.filter(function (c) { return c.indexOf('braise-appli-') === 0; }).map(function (c) { return caches.delete(c); })); }).then(function () { location.reload(); });
 }, true);
-// Une fois la page affichée, tout ce qu'il faut pour démarrer est demandé d'un coup, au lieu d'être découvert fichier après fichier
+// Une fois la page affichée, tout ce qu'il faut pour démarrer est demandé d'un coup, au lieu d'être découvert fichier après fichier. Les panneaux du montage viennent ensuite, demandés par app.js
+function demanderTout(l) { l.split(' ').forEach(function (f) { var l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f + '.js'; document.head.append(l); }); }
 requestAnimationFrame(function () { setTimeout(function () {
-  ('vendor/mediabunny js/projet js/montage-auto js/ui js/icones js/medias js/preparation js/export js/moteur js/shaders js/texte js/polices js/stickers js/etalonnage js/stabilisation js/rendu js/realisme js/sol js/personnage js/affichage js/ciel js/matieres js/relief js/parcours js/grilles js/releve js/chaleur js/apercu-vif js/son js/detourage js/decoupe js/analyse js/fond js/cadrage js/kills js/kills-donnees js/effets-kills js/identifiant js/plan-montage js/marque js/lecture js/nette js/prerendu js/frise js/allure js/tache-export js/dire js/panneaux js/vignettes js/favoris js/panneau-texte js/panneau-couleur js/panneau-image js/panneau-fond js/panneau-son js/panneau-rendu js/panneau-recherche js/panneau-kills js/voix-off js/miniature js/plaque').split(' ').forEach(function (f) { var l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f + '.js'; document.head.append(l); });
+  demanderTout('vendor/mediabunny-1.66.8 js/projet js/ui js/icones js/medias js/preparation js/export js/moteur js/shaders js/texte js/polices js/stickers js/etalonnage js/stabilisation js/rendu js/realisme js/sol js/personnage js/affichage js/ciel js/matieres js/relief js/relief-vite js/parcours js/grilles js/releve js/chaleur js/apercu-vif js/son js/detourage js/decoupe js/modeles js/analyse js/fond js/cadrage js/kills-donnees js/identifiant js/lecture js/nette js/prerendu js/frise js/allure js/tache-export js/dire js/plaque');
 }); });
+function demanderSuite() {
+  demanderTout('js/panneaux js/vignettes js/favoris js/panneau-texte js/panneau-couleur js/panneau-image js/panneau-fond js/panneau-son js/panneau-rendu js/panneau-recherche js/panneau-kills js/marque js/voix-off js/miniature js/montage-auto js/kills js/effets-kills js/plan-montage');
+}
 </script>
 <script type="module" src="js/app.js"></script>
 </head>
@@ -69,5 +73,21 @@ requestAnimationFrame(function () { setTimeout(function () {
   <section id="zone-frise" aria-label="Frise du montage"><canvas id="regle" aria-hidden="true"></canvas><div id="frise"><div id="pistes"></div></div><i id="tete" aria-hidden="true"></i></section>
 </main>
 <div id="message" role="status" hidden></div>
+<script>
+// Les trois grands boutons marchent dès que la page est affichée : on choisit ses vidéos pendant que l'éditeur arrive. app.js prend ensuite le relais avec window.avance
+(function () {
+  var l = [].slice.call(document.querySelectorAll('.departs button')), dit = function (b, t) { var s = b.querySelector('span'); b.dataset.dit = b.dataset.dit || s.textContent; s.textContent = t || b.dataset.dit; b.toggleAttribute('aria-busy', !!t); };
+  l.forEach(function (b) { b.onclick = function () {
+    var a = window.avance = { id: b.id, a: performance.now(), fini: function () { a.a = -1e9; l.forEach(function (x) { dit(x); }); } }; l.forEach(function (x) { dit(x); });
+    if (b.id === 'auto') { dit(b, 'L’éditeur arrive…'); a.choix = Promise.resolve([]); return; }
+    a.choix = new Promise(function (ok) {
+      var i = document.createElement('input'), fin = function () { a.a = -1e9; var f = [].slice.call(i.files); i.remove(); if (f.length && !('pret' in document.documentElement.dataset)) dit(b, 'L’éditeur arrive…'); ok(f); };
+      i.type = 'file'; i.accept = (b.id === 'nouveau' ? 'video/*,image/*' : 'video/*') + ',.mov,.mp4,.mkv,.webm'; i.multiple = b.id === 'nouveau'; i.hidden = true; i.onchange = fin; i.oncancel = fin; document.body.append(i); i.click();
+    });
+  }; });
+  // Un fichier de l'éditeur n'est pas arrivé : on le dit, et toucher un bouton recommence
+  addEventListener('error', function (e) { if (e.target.tagName === 'SCRIPT' && !('pret' in document.documentElement.dataset)) l.forEach(function (b) { dit(b, 'La connexion a coupé. Touche pour réessayer.'); b.onclick = function () { location.reload(); }; }); }, true);
+})();
+</script>
 </body>
 </html>

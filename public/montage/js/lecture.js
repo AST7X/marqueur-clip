@@ -1,7 +1,7 @@
 // Aperçu : images prises dans des éléments <video>, son planifié par morceaux.
 // L'horloge avance à la vitesse de la montre de l'appareil. La vidéo garde sa vitesse normale : c'est l'horloge qui glisse vers elle et vers le son, de 2,5 % au plus.
 // Changer la vitesse d'une vidéo ou la faire sauter la bloque un moment dans Safari : on ne le fait que si elle est vraiment loin.
-import * as MB from '../vendor/mediabunny.js';
+import * as MB from '../vendor/mediabunny-1.66.8.js';
 import { medias, relire, adresse, ouvrirEntree } from './medias.js';
 import { melanger, wav, CADENCE } from './son.js';
 import { tempsSource, vitesseA, finClip, dureeProjet, principaleA, borner } from './projet.js';
@@ -88,7 +88,7 @@ export class Lecteur {
   }
   secours(x, m, s) {
     const v = m.vignettes, i = v && Math.min(Math.round(m.duree / v.pas) - 1, Math.floor(s / v.pas)); if (!v?.liste[i]) return null;
-    x.sec ??= {}; if (x.sec.i !== i || x.sec.media !== m.id) { x.sec.tex = this.moteur.envoyer(x.sec.tex, v.liste[i]); Object.assign(x.sec, { i, media: m.id, l: v.l, h: v.h, version: ++this.compte }); }
+    x.sec ??= {}; if (x.sec.i !== i || x.sec.media !== m.id) { x.sec.tex = this.moteur.envoyer(x.sec.tex, v.liste[i]); Object.assign(x.sec, { i, media: m.id, l: v.l, h: v.h, version: ++this.compte, basse: true }); } // basse : trop petite pour le réseau de netteté, qui en ferait des traits hachés
     return x.sec;
   }
   /** En pause : va à l'image demandée. On compare à la dernière demande, car l'appareil arrondit la position obtenue. */

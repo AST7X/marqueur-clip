@@ -1,13 +1,14 @@
 // Mesure la distance de chaque point d'une image (Depth Anything V2 Small, licence Apache 2.0). Tourne à part pour ne pas figer l'écran.
 import * as ort from '../vendor/ia/ort.js';
 import { reduire, pinceau } from './grilles.js';
+import { modele } from './modeles.js';
 const ici = new URL('../vendor/', import.meta.url).href;
 ort.env.wasm.wasmPaths = { mjs: `${ici}ia/ort-wasm.js`, wasm: `${ici}ia/ort-wasm.wasm` };
 ort.env.wasm.numThreads = 1;
 let session;
 /** Le modèle est coupé en deux : l'hébergeur refuse les fichiers de plus de 25 Mo. */
 async function ouvrir() {
-  const parts = await Promise.all([1, 2].map(async (i) => { const r = await fetch(`${ici}profondeur/profondeur-${i}.bin`); if (!r.ok) throw new Error(`Modèle de profondeur : ${r.status}`); return new Uint8Array(await r.arrayBuffer()); }));
+  const parts = await Promise.all([1, 2].map(async (i) => { return new Uint8Array(await (await modele(`profondeur/profondeur-${i}.bin`)).arrayBuffer()); }));
   const tout = new Uint8Array(parts[0].length + parts[1].length); tout.set(parts[0]); tout.set(parts[1], parts[0].length);
   return ort.InferenceSession.create(tout, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
 }

@@ -1,6 +1,6 @@
 // En pause : l'image exacte de la vidéo d'origine, en pleine définition. Sur un téléphone, le décodeur peut manquer de mémoire, se bloquer, ou perdre l'accès au fichier
 // quand l'appli est passée en arrière-plan : on ne l'attend pas sans fin, et un lecteur vidéo ordinaire prend alors le relais.
-import * as MB from '../vendor/mediabunny.js';
+import * as MB from '../vendor/mediabunny-1.66.8.js';
 import { ouvrirEntree, relire } from './medias.js';
 
 const COTE = 2560, ouverts = new Map(); let boude = -1e9;

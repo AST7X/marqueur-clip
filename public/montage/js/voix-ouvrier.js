@@ -1,11 +1,12 @@
 // Voix off : lit un texte à voix haute, à côté de la page (Supertonic 2, licence OpenRAIL-M : voir vendor/voix/LICENCE.txt).
 import * as ort from '../vendor/ia/ort.js';
+import { modele } from './modeles.js';
 const ici = new URL('../vendor/', import.meta.url).href; ort.env.wasm.wasmPaths = { mjs: `${ici}ia/ort-wasm.js`, wasm: `${ici}ia/ort-wasm.wasm` }; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
 export const CADENCE_VOIX = 44100; const BLOC = 512 * 6, CANAUX = 24 * 6, STYLE = 50 * 256, RYTHME = 8 * 16, PAS = 6;
 let outils;
 const ouvrir = (suivi) => (outils ??= (async () => {
-  const lire = async (n) => { const r = await fetch(`${ici}voix/${n}`); if (!r.ok) throw new Error(`Voix : ${r.status}`); return r; }, { taille, places, signes } = await (await lire('index.json')).json(), tout = new Uint8Array(taille), part = Math.ceil(taille / 3); let recu = 0;
-  await Promise.all([0, 1, 2].map(async (i) => { const f = (await lire(`voix-${i}.bin`)).body.getReader(); let o = i * part; for (let x; !(x = await f.read()).done;) { tout.set(x.value, o); o += x.value.length; recu += x.value.length; suivi(recu / taille); } if (o !== Math.min(taille, (i + 1) * part)) throw new Error('Voix : téléchargement incomplet'); }));
+  const { taille, places, signes } = await (await fetch(`${ici}voix/index.json`)).json(), tout = new Uint8Array(taille), part = Math.ceil(taille / 3); let recu = 0;
+  await Promise.all([0, 1, 2].map(async (i) => { const f = (await modele(`voix/voix-${i}.bin`)).body.getReader(); let o = i * part; for (let x; !(x = await f.read()).done;) { tout.set(x.value, o); o += x.value.length; recu += x.value.length; suivi(recu / taille); } if (o !== Math.min(taille, (i + 1) * part)) throw new Error('Voix : téléchargement incomplet'); }));
   const bout = (n) => tout.subarray(places[n][0], places[n][0] + places[n][1]), s = {}; for (const n of ['duration_predictor', 'text_encoder', 'vector_estimator', 'vocoder']) s[n] = await ort.InferenceSession.create(bout(n), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   return { ...s, signes, styles: new Float32Array(bout('voix').slice().buffer) };
 })().catch((e) => { outils = null; throw e; }));

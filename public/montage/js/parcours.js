@@ -1,5 +1,5 @@
 // Lecture d'une vidéo image par image, en petit. Marche dans la page et dans un ouvrier.
-import * as MB from '../vendor/mediabunny.js';
+import * as MB from '../vendor/mediabunny-1.66.8.js';
 import { ouvrirEntree } from './medias.js';
 import { borner } from './projet.js';
 import { toileDe } from './grilles.js';

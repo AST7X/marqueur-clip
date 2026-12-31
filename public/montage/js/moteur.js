@@ -9,6 +9,7 @@ import { medias } from './medias.js';
 import { rendreIA, veutRelief } from './rendu.js';
 import { reliefA } from './relief.js';
 import { styleVif } from './apercu-vif.js';
+import { estimer, tailleEstimee } from './relief-vite.js';
 
 export const FUSIONS = { normal: 0, produit: 1, ecran: 2, ajout: 3, incrustation: 4, sombre: 5, clair: 6, difference: 7, douce: 8, eclat: 9, brulage: 10, dure: 11, exclusion: 12, retrait: 13, teinte: 14 };
 const FORMES = { cercle: 1, rectangle: 2, lineaire: 3, bande: 4, coeur: 5, etoile: 6, triangle: 7, losange: 8, hexagone: 9 };
@@ -293,11 +294,11 @@ export class Moteur {
       const vrai = Math.max(b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), b.h / Math.max(1, img.h * (1 - clip.recadrage.h - clip.recadrage.b))), agrandi = img.paire && clip.cles.length ? 2 ** (Math.ceil(Math.log2(vrai) * 4) / 4) : vrai; this.lourd = true;
       // Le style d'abord, le flou ensuite : les brins d'herbe et les feuilles filent avec le mouvement
       const styler = (x, s = null) => {
-        if (this.direct && rendu && clip.rendu && clip.genre === 'video') { const v = styleVif(this, `vf-${nom}`, x, clip, medias.get(clip.media), agrandi, s ?? x.s ?? tempsSource(clip, t)); if (v) return v; }
-        const base = this.reduire(`pt-${nom}`, x, agrandi); if (!rendu) return base; const la = clip.genre === 'image' ? 0 : s ?? x.s ?? tempsSource(clip, t), relief = veutRelief(rendu) ? x.relief ?? reliefA(clip.media, la) : null; if (!relief && x.s !== undefined && clip.genre === 'video' && veutRelief(rendu)) this.manques?.push({ media: clip.media, s: la, img: x }); this.zone = !G && !stab && !b.rot && !clip.effets?.length && !(img.paire && clip.cles.length) ? this.visible(clip, b, base) : null;
-        const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}` : null, relief, x); this.zone = null; return r;
+        if ((this.direct || x.basse) && rendu && clip.rendu && clip.genre === 'video') { const v = styleVif(this, `vf-${nom}`, x, clip, medias.get(clip.media), agrandi, s ?? x.s ?? tempsSource(clip, t)); if (v) return v; if (x.basse) return x; }
+        const base = this.reduire(`pt-${nom}`, x, agrandi); if (!rendu) return base; const la = clip.genre === 'image' ? 0 : s ?? x.s ?? tempsSource(clip, t), relief = veutRelief(rendu) ? x.relief ?? reliefA(clip.media, la) : null; if (!relief && x.s !== undefined && clip.genre === 'video' && veutRelief(rendu)) this.manques?.push({ media: clip.media, s: la, img: x }); const plan = relief ?? (this.vite && this.finesse >= 1 && veutRelief(rendu) ? this.estimation(x, medias.get(clip.media), la) : null); this.zone = !G && !stab && !b.rot && !clip.effets?.length && !(img.paire && clip.cles.length) ? this.visible(clip, b, base) : null;
+        const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}` : null, plan, x); this.zone = null; return r;
       };
-      im = img.paire && rendu ? this.creerStylee(clip, img, nom, agrandi, styler) : styler(img); if (!this.direct) im = this.flouMouvement(`fx-${nom}`, { tex: im.tex, l: im.l, h: im.h, masque: im.masque, version: im.version, voisin: img.voisin, origine: img, stylee: !!rendu }, clip, t, img.version); // plus léger sur un clip stylé : l'herbe et les feuilles restent lisibles
+      im = img.paire && rendu ? this.creerStylee(clip, img, nom, agrandi, styler) : styler(img); if (!this.direct && !img.basse) im = this.flouMouvement(`fx-${nom}`, { tex: im.tex, l: im.l, h: im.h, masque: im.masque, version: im.version, voisin: img.voisin, origine: img, stylee: !!rendu }, clip, t, img.version); // plus léger sur un clip stylé : l'herbe et les feuilles restent lisibles
     }
     im = this.traiter(`fx-${nom}`, im, clip, t);
     if (!texte) im = this.trainee(im, clip, t);
@@ -315,6 +316,11 @@ export class Moteur {
   }
   /** Copie d'une image de la puce, pour la mesurer. */
   photographier(img, l, h) { const { gl } = this, c = this.cible('photo', l, h), d = new Uint8ClampedArray(l * h * 4); this.meler(false); this.passe(S.REDUIRE, c, { uTex: img, uPas: [1 / l, 1 / h] }); gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbo); gl.readPixels(0, 0, l, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buffer)); for (let o = 3; o < d.length; o += 4) d[o] = 255; return new ImageData(d, l, h); }
+  /** Relief estimé de l'image affichée, en attendant celui qui est mesuré. Gardé tant que l'image ne change pas. */
+  estimation(x, m, s) {
+    const cle = x.version ?? x.tex, l = this.estimes ??= []; let e = l.find((v) => v.cle === cle && v.hud === m?.affichage); if (!e) { const [L, H] = tailleEstimee(x.l, x.h); l.unshift(e = { cle, hud: m?.affichage, z: estimer(this.photographier(x, L, H).data, L, H, s, m?.affichage ?? null) }); l.length = Math.min(l.length, 4); }
+    return { z: e.z, s, k: 0, u: 0 };
+  }
   /** Image ramenée à la taille où le style est calculé : celle de l'écran en aperçu, 1920 points au plus à l'export. Au-delà, on paierait des points que personne ne voit. */
   reduire(nom, img, agrandi) {
     const cote = Math.max(img.l, img.h), vise = Math.ceil(Math.max(480, Math.min(1920, cote * agrandi * this.finesse)) / 64) * 64, k = vise / cote; if (k > 0.93) return img;

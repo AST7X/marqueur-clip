@@ -101,7 +101,7 @@ export function progression(titre, { annulable = true } = {}) {
 }
 let ouvertA = -1e9;
 /** Vrai pendant qu'on choisit un fichier. Certains téléphones ne disent pas quand on ferme la fenêtre sans rien choisir : au bout de deux minutes, on n'attend plus. */
-export const choixOuvert = () => performance.now() - ouvertA < 120000;
+export const choixOuvert = () => performance.now() - Math.max(ouvertA, globalThis.avance?.a ?? -1e9) < 120000;
 export function choisirFichiers(accept, multiple = false) {
   ouvertA = performance.now(); return new Promise((ok) => {
     const i = h('input', { type: 'file', accept, multiple, hidden: true, onchange: () => { ouvertA = -1e9; ok([...i.files]); i.remove(); }, oncancel: () => { ouvertA = -1e9; ok([]); i.remove(); } });

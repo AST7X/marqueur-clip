@@ -1,6 +1,6 @@
 // Avant d'entrer dans le montage : tout ce qui rendrait le début lent est fait ici, avec un écran d'avancement.
-import * as MB from '../vendor/mediabunny.js';
-import { medias, ouvrirEntree, apercus, garder } from './medias.js';
+import * as MB from '../vendor/mediabunny-1.66.8.js';
+import { medias, ouvrirEntree, apercus, vignettesAuPassage, garder } from './medias.js';
 import { choisirEncodeur } from './export.js';
 import { trouverBandes } from './cadrage.js';
 import { h, bouton, reste, logoTournant } from './ui.js';
@@ -15,8 +15,8 @@ export async function lourde(m) {
   const e = ouvrirEntree(m);
   try { const v = await e.getPrimaryVideoTrack(), s = new MB.EncodedPacketSink(v), a = await s.getFirstPacket(), b = a && await s.getNextKeyPacket(a); return b ? b.timestamp - a.timestamp > 2.6 : m.duree > 4; } catch { return false; } finally { e.dispose(); }
 }
-/** Copie de travail, seulement pour l'aperçu en lecture : 1080p (720p sans puce vidéo), 60 images par seconde au plus, une image complète toutes les demi-secondes. En pause et à l'export, c'est l'original qui sert. */
-export async function alleger(m, suivi = () => {}, signal) {
+/** Copie de travail, seulement pour l'aperçu en lecture : 1080p (720p sans puce vidéo), 60 images par seconde au plus, une image complète toutes les demi-secondes. En pause et à l'export, c'est l'original qui sert. vue(s) : appelée avec chaque image lue. direct : une image déjà à la bonne taille passe telle quelle à l'encodeur, sans être redessinée. */
+export async function alleger(m, suivi = () => {}, signal, vue = () => {}, direct = true) {
   const ips = Math.min(60, Math.max(10, Math.round(m.ips || 30))); let l, H, enc;
   for (const cote of [1080, 720]) {
     const k = Math.min(1, cote / Math.min(m.largeur, m.hauteur)); l = Math.round((m.largeur * k) / 2) * 2; H = Math.round((m.hauteur * k) / 2) * 2;
@@ -30,13 +30,16 @@ export async function alleger(m, suivi = () => {}, signal) {
     sortie.addVideoTrack(piste); await sortie.start(); let dernier = -1, n = 0;
     for await (const s of new MB.VideoSampleSink(v).samples()) {
       if (signal?.aborted) { s.close(); throw new Stop(); }
-      const t = s.timestamp; if (t < 0 || t - dernier < 0.75 / ips) { s.close(); continue; } dernier = t;
-      s.draw(x, 0, 0, l, H); const image = new MB.VideoSample(toile, { timestamp: t, duration: Math.max(s.duration, 1 / ips) }); s.close();
-      await piste.add(image); image.close(); if (++n % 10 === 0) suivi(Math.min(1, t / m.duree));
+      vue(s); const t = s.timestamp; if (t < 0 || t - dernier < 0.75 / ips) { s.close(); continue; } dernier = t;
+      const duration = Math.max(s.duration, 1 / ips); let image = s; if (direct && telle(s, l, H)) s.setDuration(duration); else { s.draw(x, 0, 0, l, H); image = new MB.VideoSample(toile, { timestamp: t, duration }); s.close(); }
+      try { await piste.add(image); } finally { image.close(); } if (++n % 10 === 0) suivi(Math.min(1, t / m.duree));
     }
     if (!n || dernier < m.duree - 1.5) return false; await sortie.finalize(); m.legere = new File([cible.buffer], 'legere.mp4', { type: 'video/mp4' }); m.versionLegere = VERSION; m.urlLegere = null; return true;
-  } catch (er) { await sortie.cancel?.().catch(() => {}); if (er instanceof Stop) return false; console.warn('Version légère impossible', m.nom, er); return false; } finally { e.dispose(); toile.width = 1; }
+  } catch (er) { await sortie.cancel?.().catch(() => {}); if (er instanceof Stop) return false; if (direct) return alleger(m, suivi, signal, vue, false); console.warn('Version légère impossible', m.nom, er); return false; } finally { e.dispose(); toile.width = 1; }
 }
+
+/** Vrai si une image peut être encodée sans être redessinée : ni réduite, ni tournée, ni en HDR (que la toile ramène à des couleurs ordinaires). */
+const telle = (s, l, h) => s.displayWidth === l && s.displayHeight === h && s.codedWidth >= l && s.codedHeight >= h && !s.rotation && !s.flip && !/P1[02]/.test(s.format ?? '') && !['pq', 'hlg'].includes(s.colorSpace?.transfer);
 
 /** Écran plein pendant la préparation. Reste affiché jusqu'à fermer() : l'atelier s'ouvre derrière. */
 export function ecran(titre) {
@@ -51,13 +54,13 @@ export function ecran(titre) {
 /** Prépare les fichiers d'un montage : vignettes, forme d'onde, version légère. */
 export async function preparerMedias(liste, e) {
   const l = liste.filter((m) => ['video', 'son'].includes(m.genre)), plan = [];
-  for (const m of l) { const lourd = await lourde(m); plan.push({ m, lourd, cout: (m.apercusFaits ? 0 : m.genre === 'video' ? 3 + m.duree * 0.12 : 1 + m.duree * 0.02) + (lourd ? 2 + m.duree * (m.ips || 30) * m.largeur * m.hauteur / 9e8 : 0) }); }
+  for (const m of l) { const lourd = await lourde(m); plan.push({ m, lourd, cout: (m.apercusFaits ? 0 : m.genre === 'video' && !lourd ? 3 + m.duree * 0.12 : 1 + m.duree * 0.02) + (lourd ? 2 + m.duree * (m.ips || 30) * m.largeur * m.hauteur / 9e8 : 0) }); }
   const total = plan.reduce((s, x) => s + x.cout, 0); if (!total) return; let fait = 0; const debut = performance.now(), nom = (m, i) => (l.length > 1 ? ` (${i + 1} sur ${l.length})` : '');
   const dire = (v, texte) => { const p = v / total, s = (performance.now() - debut) / 1000; e.avance(p * 0.95, s > 3 && p > 0.04 && p < 0.97 ? `${texte}, ${reste((s / p) * (1 - p))}` : texte); };
   for (const [i, { m, lourd, cout }] of plan.entries()) {
-    const part = m.apercusFaits ? 0 : lourd ? 0.3 : 1;
-    if (part) { await Promise.race([apercus(m, undefined, (v) => dire(fait + cout * part * v, `Lecture de tes images et du son${nom(m, i)}`)), arret(e.signal)]); }
-    if (lourd && !e.signal.aborted) { e.sauter(true); await alleger(m, (v) => { dire(fait + cout * (part + (1 - part) * v), `Version légère pour un montage fluide${nom(m, i)}`); }, e.signal); }
+    const part = m.apercusFaits ? 1 : lourd ? 0.9 : 0; // la version légère d'abord : ses images donnent aussi les vignettes de la frise
+    if (lourd) { e.sauter(true); const v = m.apercusFaits ? null : vignettesAuPassage(m), titre = `Version légère pour un montage fluide${nom(m, i)}`; dire(fait, titre); if (await alleger(m, (x) => dire(fait + cout * part * x, titre), e.signal, v?.image)) await v?.finir(); }
+    if (!m.apercusFaits && !e.signal.aborted) await Promise.race([apercus(m, undefined, (v) => dire(fait + cout * (part + (1 - part) * v), `Lecture de tes images et du son${nom(m, i)}`)), arret(e.signal)]);
     if (m.genre === 'video' && !e.signal.aborted) await trouverBandes(m).catch((x) => console.warn('Bandes noires', x));
     fait += cout; e.avance((fait / total) * 0.95); if (lourd && m.legere) garder(m);
     if (e.signal.aborted) break;

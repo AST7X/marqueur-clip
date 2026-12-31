@@ -1,5 +1,5 @@
 /* Braise. Noir de plaque photographique ; ivoire pour ce qui est à toi ; ambre pour ce que l'appli crée ou règle. */
-@font-face { font-family: "Mona Sans"; src: url(polices/mona-sans.woff2); font-weight: 200 900; font-stretch: 75% 125%; font-display: swap; }
+@font-face { font-family: "Mona Sans"; src: url(polices/mona-sans-2.woff2); font-weight: 400 900; font-stretch: 100% 125%; font-display: swap; }
 :root { color-scheme: dark; --noir: #000; --g1: #141210; --g2: #211e1b; --g3: #342f2a; --g4: #5d554c; --ivoire: #fffaf4; --gris: #a79d92; --ambre: #ffb26b; --bord: max(20px, env(safe-area-inset-left)); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -277,7 +277,7 @@ progress { appearance: none; -webkit-appearance: none; width: 100%; height: 3px;
 /* Accueil d'un téléphone couché : les boutons tiennent sur le premier écran */
 @media (max-height: 520px) and (min-width: 560px) { #accueil header { height: 52px; } .plaque, .connu .plaque { min-height: 96px; height: 27dvh; } .intro, .connu .intro { padding-top: 10px; gap: 14px; grid-template-columns: minmax(0, 1fr); } h1 { font-size: 1.45rem; } .departs button { min-height: 60px; padding: 10px 16px; } }
 @media (max-width: 350px) { #transport { padding: 4px 2px 4px 10px; } #jouer { margin: 0; } }
-html:not([data-pret]) .departs button { opacity: .5; pointer-events: none; } .departs button { transition: scale .12s, opacity .25s; } /* l'appli se charge encore */
+.departs button { transition: scale .12s, opacity .25s; } .departs [aria-busy] { opacity: .6; } /* touché pendant que l'éditeur se charge encore */
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* Kills et montage auto : en ivoire ce que tu as filmé, en ambre ce que Braise pose dessus */

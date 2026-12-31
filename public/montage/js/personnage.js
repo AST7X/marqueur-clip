@@ -54,6 +54,7 @@ function apprendre(z) {
 }
 /** Le personnage dans la mesure i du relief z, ou null. Caché par un effet : on reprend l'image d'avant tant que le relief y est encore. */
 export function personnageA(z, i) {
+  if (z.estime) return z.qui;
   let a = appris.get(z); if (!a) appris.set(z, a = apprendre(z)); if (a.faits.has(i)) return a.faits.get(i); const { l, h } = z;
   const teinte = (k) => { const t = new Float32Array(l * h); for (let o = 0; o < t.length; o++) t[o] = a.part[couleur(z.I[k], a.ou[o])]; return t; }, seul = (k) => { if (!a.seuls.has(k)) a.seuls.set(k, personnage(relief(z, k), l, h, teinte(k))); return a.seuls.get(k); }; let p = seul(i);
   if (!p && i > 0 && !z.coupes[i] && z.T[i] - z.T[i - 1] < 0.4) { const v = personnageA(z, i - 1); if (v) { const d = relief(z, i), e = relief(z, i - 1), m = v.m.map((x, o) => (Math.abs(d[o] - e[o]) < 0.09 ? x : 0)); let x = 0, y = 0; for (let o = 0; o < m.length; o++) { if (m[o]) x++; if (v.m[o]) y++; } if (x > y * 0.7) p = { ...v, m }; } }

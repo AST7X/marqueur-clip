@@ -54,14 +54,16 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `projet.js` | Modèle et calculs : durées, courbes de vitesse, images clés |
 | `moteur.js`, `shaders.js` | Rendu WebGL 2 : effets, filtres, transitions, flou de mouvement, images intermédiaires |
 | `rendu.js`, `panneau-rendu.js` | Rendu IA : agrandissement ×2 par réseau de neurones (WebGL 2, par morceaux) puis lumière et matières. « 4K HDR » : contraste local par échelle, couleur renforcée plus que la lumière. Style TikTok |
-| `relief.js`, `relief-ouvrier.js`, `sol.js`, `realisme.js` | « Ultra réaliste » (par défaut) : distance de chaque point (Depth Anything V2), mouvement du sol, puis soleil, ombres, herbe, feuilles, brume et couleurs de photo. La dose de HDR dépend de la zone : presque rien sur le personnage, le ciel et les arbres |
+| `relief.js`, `relief-ouvrier.js`, `sol.js`, `realisme.js` | « Ultra réaliste » (par défaut) : distance de chaque point (Depth Anything V2), mouvement du sol, puis soleil, ombres, herbe, feuilles, brume et couleurs de photo. À l'arrêt, une image qui reste à l'écran est mesurée ainsi ; l'export mesure tout. La dose de HDR dépend de la zone : presque rien sur le personnage, le ciel et les arbres |
+| `relief-vite.js` | Le même relief, estimé en 10 ms d'après l'image seule (ciel, horizon, personnage) : « Ultra réaliste » se voit dès qu'on le touche, et la lecture en tire ses couleurs. Le ciel qu'il reconnaît corrige aussi le relief mesuré |
+| `apercu-vif.js`, `prerendu.js` | Style pendant la lecture : une table de couleurs apprise sur quelques vignettes, en une seule étape ; ou la lecture complète, calculée d'avance si on la demande |
 | `personnage.js`, `arbres.js`, `affichage.js`, `ciel.js`, `matieres.js` | Ce que « Ultra réaliste » doit reconnaître : le personnage, le vrai ciel (une mer vue d'en haut n'en est pas), le mouvement propre aux arbres, les panneaux du jeu qui vont et viennent ; et les matières posées sur l'image (`vendor/matieres/`) |
 | `fond.js` | Analyses en arrière-plan : file, pastille d'avancement, reprise après fermeture de la page. Sur un téléphone, rien n'est calculé d'avance (il chaufferait) : seule l'image arrêtée est mesurée, le clip entier l'est à l'export, ou quand on touche « Préparer la lecture complète » |
 | `mots-kills.js`, `lecture-ouvrier.js`, `kills.js`, `effets-kills.js`, `panneau-kills.js` | Kills : lit l'écran du jeu (PaddleOCR, `vendor/lecture`), comprend les annonces en plusieurs langues, puis pose zooms, sons, stickers, ralentis et compteur sur chaque kill |
 | `plan-montage.js`, `montage-auto.js` | Montage auto : tempo de la musique, choix des passages, coupes et kills calés sur les temps, modèles |
 | `miniature.js` | Miniature TikTok ou YouTube : choix de l'image, personnage détaché, titre, enregistrée ou mise au début |
 | `marque.js` | Intro et fin au pseudo de la personne (gardé dans `localStorage`, clé `braise-marque`), posées en un geste ou par le montage auto |
-| `dire.js`, `voix-ouvrier.js`, `voix-off.js` | Voix off : texte préparé (nombres, argot), lu sur l'appareil par Supertonic 2 (`vendor/voix`, 68 Mo chargés à la première utilisation), jeu et musique baissés pendant qu'elle parle |
+| `dire.js`, `voix-ouvrier.js`, `voix-off.js` | Voix off : texte préparé (nombres, argot), lu sur l'appareil par Supertonic 2 (`vendor/voix`, 58 Mo chargés à la première utilisation), jeu et musique baissés pendant qu'elle parle |
 | `favoris.js`, `panneau-recherche.js` | Favoris (étoiles) et recherche dans tout l'éditeur |
 | `version.txt` | Numéro de version, à augmenter à chaque mise en ligne avec `VERSION` dans `app.js` : les pages restées ouvertes proposent alors la mise à jour |
 | `cadrage.js` | Repère et coupe les bandes noires d'une vidéo quand on change de format |
@@ -82,10 +84,12 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 
 - Export 4K 120 : HEVC si l'appareil sait l'encoder, sinon H.264, AV1 ou VP9. Chrome, Edge ou Safari récent. Si la puce s'arrête en route, seule la tranche en cours est refaite.
 - Avant d'entrer dans le montage, les vidéos lourdes (4K, 60 images par seconde et plus, images complètes trop rares) sont copiées en 1080p (720p sans encodeur rapide) pour l'aperçu. En pause, l'image affichée vient de l'original, et l'export aussi.
-- « Ultra réaliste » analyse chaque clip une seule fois (réseau de 27 Mo, chargé à la première utilisation) ; le résultat est gardé avec le fichier. Les modèles de plus de 25 Mo sont coupés en deux, car Cloudflare refuse les fichiers plus gros.
+- « Ultra réaliste » analyse chaque clip une seule fois (réseau de 21 Mo une fois compressé, chargé à la première utilisation) ; le résultat est gardé avec le fichier.
+- Les modèles d'IA sont en `.gz` dans `vendor/` et ouverts par `js/modeles.js` : Cloudflare ne compresse pas ces fichiers lui-même et refuse ceux de plus de 25 Mo, d'où ceux coupés en deux.
 - Les sous-titres téléchargent le modèle Whisper depuis huggingface.co à la première utilisation (80 ou 250 Mo).
-- `public/_headers` active le calcul sur plusieurs cœurs, utilisé par les sous-titres.
-- L'éditeur se met à jour tout seul. Change `CACHE` dans `public/montage/sw.js` seulement si tu remplaces un fichier de `vendor/`, `polices/` ou `exemples/`.
+- `public/_headers` active le calcul sur plusieurs cœurs, utilisé par les sous-titres, et dit aux navigateurs de garder `vendor/`, `polices/` et `exemples/` pour de bon : un fichier de ces dossiers ne change jamais. Pour en remplacer un, donne-lui un nouveau nom et note l'ancien dans `PERIMES` (`sw.js`).
+- L'accueil se charge en premier, les panneaux ensuite : les listes `demanderTout` et `demanderSuite` de `index.html` doivent suivre les `import` (vérifié par `tests/version.test.js`).
+- L'éditeur se met à jour tout seul.
 - Bibliothèques incluses et licences : `public/montage/vendor/LICENCES.txt`.
 - Design : noir, ivoire pour ce qui vient de l'utilisateur, ambre pour ce que l'appli crée ou règle. Chaque type de contenu a sa teinte sur la frise (`COULEURS` dans `frise.js`).
 - Images d'exemple des filtres, effets et transitions : `public/montage/exemples/` (correspondance dans `vignettes.js`).

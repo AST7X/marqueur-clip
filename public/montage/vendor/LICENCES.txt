@@ -32,6 +32,9 @@ SOFTWARE.
 ======================================================================
 mediabunny 1.66.8, licence MPL-2.0
 Source : https://www.npmjs.com/package/mediabunny
+Version allégée, sans autre changement : seules les fonctions utilisées par Braise sont gardées.
+Pour la refaire : npm i mediabunny@1.66.8, un fichier e.js qui réexporte ces fonctions,
+puis npx esbuild e.js --bundle --minify --format=esm --target=safari16.4
 ======================================================================
 Mozilla Public License Version 2.0
 ==================================

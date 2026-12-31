@@ -4,23 +4,26 @@ import { REDUIRE, TETE } from './shaders.js';
 import { rendreIA, veutRelief } from './rendu.js';
 import { reliefA } from './relief.js';
 import { matieres } from './matieres.js';
+import { estimer, tailleEstimee } from './relief-vite.js';
 
 const N = 17, IMAGES = 8, L = 64, H = 36, PETIT = 480; // points de la table par couleur, vignettes regardées, points relevés par vignette, côté de l'image réduite qui donne les flous
 const FLOUS = `vec3 flou(vec2 p,float n){ vec2 d=exp2(n)*.5/vec2(textureSize(uPetit,0)); return (textureLod(uPetit,p+d,n).rgb+textureLod(uPetit,p-d,n).rgb+textureLod(uPetit,p+vec2(d.x,-d.y),n).rgb+textureLod(uPetit,p+vec2(-d.x,d.y),n).rgb)*.25; }`;
 /** Cinq petites images côte à côte : avec style, sans style, puis de plus en plus floue. */
 const RELEVE = `${TETE}uniform sampler2D uTex,uStyle,uPetit; ${FLOUS}
 void main(){ float k=uv.x*5.; int i=int(k); vec2 p=vec2(fract(k),uv.y); sortie=vec4(i==0?textureLod(uStyle,p,0.).rgb:i==1?textureLod(uTex,p,0.).rgb:flou(p,float(i)*2.-3.),1); }`;
-const VIF = `${TETE}uniform sampler2D uTex,uPetit; uniform highp sampler3D uTable; uniform vec4 uLum; uniform vec3 uCoul; ${FLOUS}
-void main(){ vec4 s=texture(uTex,uv); vec3 c=s.rgb, a=flou(uv,1.), b=flou(uv,3.), d=flou(uv,5.), o=texture(uTable,c*${((N - 1) / N).toFixed(6)}+${(0.5 / N).toFixed(6)}).rgb, y=vec3(lum(c-a),lum(a-b),lum(b-d)); vec2 v=uv-.5;
+const VIF = `${TETE}uniform sampler2D uTex,uPetit; uniform highp sampler3D uTable; uniform vec4 uLum; uniform vec3 uCoul; uniform float uDoux; ${FLOUS}
+/** Agrandissement sans marches d'escalier, pour une vignette. */
+vec4 lisse(vec2 p){ vec2 T=vec2(textureSize(uTex,0)), q=p*T-.5, f=fract(q); q-=f; vec2 a=f*f, b=a*f, w0=(1.-3.*f+3.*a-b)/6., w1=(4.-6.*a+3.*b)/6., w3=b/6., w2=1.-w0-w1-w3, g=w0+w1, h=w2+w3, u=(q-.5+w1/g)/T, v=(q+1.5+w3/h)/T; return (texture(uTex,u)*g.x+texture(uTex,vec2(v.x,u.y))*h.x)*g.y+(texture(uTex,vec2(u.x,v.y))*g.x+texture(uTex,v)*h.x)*h.y; }
+void main(){ vec4 s=uDoux>.5?lisse(uv):texture(uTex,uv); vec3 c=s.rgb, a=flou(uv,1.), b=flou(uv,3.), d=flou(uv,5.), o=texture(uTable,c*${((N - 1) / N).toFixed(6)}+${(0.5 / N).toFixed(6)}).rgb, y=vec3(lum(c-a),lum(a-b),lum(b-d)); vec2 v=uv-.5;
   o+=dot(y,uLum.xyz)+(c-a-y.x)*uCoul.x+(a-b-y.y)*uCoul.y+(b-d-y.z)*uCoul.z-dot(v,v)*uLum.w*o; sortie=vec4(clamp(o,0.,1.)*s.a,s.a); }`;
 
 const modeles = new Map(), lum = (a, o) => a[o] * 0.2126 + a[o + 1] * 0.7152 + a[o + 2] * 0.0722;
 /** Passage analysé qui contient l'instant s : le style y est bien plus poussé qu'ailleurs, il s'apprend à part. */
-const zoneA = (clip, m, s) => (veutRelief(clip.rendu) ? (m.reliefs ?? []).find((z) => s >= z.de - 0.05 && s <= z.a + 0.05) ?? m.vues : null) ?? null;
-const cleDe = (clip, m, z) => `${m.id}|${JSON.stringify(clip.rendu)}|${z ? `${z.id}|${!!matieres}` : ''}`;
+const zoneA = (clip, m, s) => (veutRelief(clip.rendu) ? (m.reliefs ?? []).find((z) => s >= z.de - 0.05 && s <= z.a + 0.05) : null) ?? null;
+const cleDe = (clip, m, z) => `${m.id}|${JSON.stringify(clip.rendu)}|${z?.id ?? ''}`;
 /** Parties des passages [de, a] qui sont dans la zone, ou hors de toutes les zones. */
 function garderDans(bornes, clip, m, z) {
-  if (z && !z.vues) return bornes.map(([a, b]) => [Math.max(a, z.de), Math.min(b, z.a)]).filter(([a, b]) => b > a);
+  if (z) return bornes.map(([a, b]) => [Math.max(a, z.de), Math.min(b, z.a)]).filter(([a, b]) => b > a);
   let l = bornes; if (veutRelief(clip.rendu)) for (const x of m.reliefs ?? []) l = l.flatMap(([a, b]) => (x.a <= a || x.de >= b ? [[a, b]] : [[a, x.de], [x.a, b]])).filter(([a, b]) => b - a > 0.05); return l;
 }
 function modele(clip, m, z) { const k = cleDe(clip, m, z); let x = modeles.get(k); if (!x) { if (modeles.size > 24) modeles.delete(modeles.keys().next().value); modeles.set(k, x = { k, vus: new Set(), P: [], v: 0 }); } return x; }
@@ -31,16 +34,17 @@ function reduite(mo, nom, img) { const k = PETIT / Math.max(img.l, img.h), l = M
 /** Regarde une vignette de plus, sur n'importe quelle partie des passages utilisés dans le montage. Renvoie faux quand il n'y a plus rien à apprendre. */
 export function apprendre(mo, clip, m, bornes = [[clip.de, clip.a]]) {
   if (!m || !clip.rendu) return false; const zones = veutRelief(clip.rendu) ? (m.reliefs ?? []).filter((z) => bornes.some(([a, b]) => z.a > a && z.de < b)) : [];
-  return [...zones, (veutRelief(clip.rendu) && m.vues) || null].some((z) => { const l = garderDans(bornes, clip, m, z); return l.length > 0 && regarder(mo, clip, m, z, l); });
+  return [...zones, null].some((z) => { const l = garderDans(bornes, clip, m, z); return l.length > 0 && regarder(mo, clip, m, z, l); });
 }
 /** Instant qui tombe à la fraction q des passages donnés. */
 const placer = (bornes) => { const total = bornes.reduce((s, [a, b]) => s + b - a, 0); return (q) => { let d = q * total; for (const [a, b] of bornes) { if (d <= b - a) return a + d; d -= b - a; } return bornes.at(-1)[1]; }; };
 function regarder(mo, clip, m, z, bornes) {
-  const v = m.vignettes, x = v?.liste?.length && mo.flottant ? modele(clip, m, z) : null; if (!x || x.vus.size >= IMAGES || x.fini) return false;
-  const n = v.liste.length, au = placer(bornes); let i; for (const q of PLACES) { const j = Math.max(0, Math.min(n - 1, Math.floor(au(q) / v.pas))); if (!x.vus.has(j) && v.liste[j] && !(z?.vues && !z.vues.has(j))) { i = j; break; } } if (i === undefined) { x.fini = !!m.apercusFaits && !z?.vues; return false; }
-  x.vus.add(i); const gl = mo.gl, avant = [mo.finesse, mo.zone], s = z && !z.vues ? Math.min(z.a, Math.max(z.de, (i + 0.5) * v.pas)) : (i + 0.5) * v.pas; mo.finesse = 0.99; mo.zone = null; mo.meler(false);
+  const v = m.vignettes, x = v?.liste?.length && mo.flottant ? modele(clip, m, z) : null, pose = veutRelief(clip.rendu) && !!matieres; if (x && x.pose !== pose) { x.pose = pose; x.vus.clear(); x.P = []; x.fini = false; } // les matières viennent d'arriver : on réapprend, sans perdre la table en attendant
+  if (!x || x.vus.size >= IMAGES || x.fini) return false;
+  const n = v.liste.length, au = placer(bornes); let i; for (const q of PLACES) { const j = Math.max(0, Math.min(n - 1, Math.floor(au(q) / v.pas))); if (!x.vus.has(j) && v.liste[j]) { i = j; break; } } if (i === undefined) { x.fini = !!m.apercusFaits; return false; }
+  x.vus.add(i); const gl = mo.gl, avant = [mo.finesse, mo.zone], s = z ? Math.min(z.a, Math.max(z.de, (i + 0.5) * v.pas)) : (i + 0.5) * v.pas; mo.finesse = 0.99; mo.zone = null; mo.meler(false);
   try {
-    const img = { tex: mo.vigVif = mo.envoyer(mo.vigVif, v.liste[i], true), l: v.l, h: v.h }, relief = z?.vues ? { z: z.vues.get(i), s, k: 0, u: 0 } : z ? reliefA(m.id, s) : null, st = rendreIA(mo, 'vif', img, clip.rendu, 1, null, relief), p = reduite(mo, 'vif-p', img), c = mo.cible('vif-r', L * 5, H), px = new Uint8Array(L * 5 * H * 4);
+    const img = { tex: mo.vigVif = mo.envoyer(mo.vigVif, v.liste[i], true), l: v.l, h: v.h }, relief = z ? reliefA(m.id, s) : mo.vite && veutRelief(clip.rendu) ? { z: estimerToile(v.liste[i], s, m.affichage), s, k: 0, u: 0 } : null, st = rendreIA(mo, 'vif', img, clip.rendu, 1, null, relief), p = reduite(mo, 'vif-p', img), c = mo.cible('vif-r', L * 5, H), px = new Uint8Array(L * 5 * H * 4);
     mo.passe(RELEVE, c, { uTex: img, uStyle: st, uPetit: p }); gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbo); gl.readPixels(0, 0, L * 5, H, gl.RGBA, gl.UNSIGNED_BYTE, px); x.P.push(px);
   } catch (e) { console.warn('Style de lecture', e); x.fini = true; return false; } finally { [mo.finesse, mo.zone] = avant; }
   if (x.P.length === 1 || x.P.length % 4 === 0) resoudre(x); else x.attend = true; return true;
@@ -73,24 +77,19 @@ function regler(M, vers, n) {
   for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) if (b !== a) { const f = M[b][a] / M[a][a]; for (let c = a; c <= k; c++) M[b][c] -= f * M[a][c]; }
   for (let a = 0; a < k; a++) vers[a] = Math.max(-0.6, Math.min(1.8, M[a][k] / M[a][a]));
 }
-const PLACES = [0.5, 0.15, 0.85, 0.32, 0.68, 0.03, 0.97, 0.42], VUES = 3;
-/** Vignettes à mesurer pour que la lecture ait les couleurs du style réaliste, sans analyser le clip : la prochaine, ou null si c'est fait. */
-export function vignetteAMesurer(clip, m, bornes) {
-  const v = m.vignettes, x = m.vues; if (!m.apercusFaits || !v?.liste?.length || (x && x.vues.size >= VUES)) return null; const l = garderDans(bornes, clip, m, null), au = placer(l); if (!l.length) return null;
-  for (const q of PLACES.slice(0, VUES)) { const j = Math.max(0, Math.min(v.liste.length - 1, Math.floor(au(q) / v.pas))); if (!x?.vues.has(j)) return j; } return null;
-}
-/** Range le relief d'une vignette. */
-export function garderVue(m, i, z) { m.vues ??= { id: 'vues', vues: new Map() }; m.vues.vues.set(i, z); }
+const PLACES = [0.5, 0.15, 0.85, 0.32, 0.68, 0.03, 0.97, 0.42];
+/** Relief estimé d'une vignette. */
+function estimerToile(v, s, hud) { const [l, h] = tailleEstimee(v.width, v.height), c = new OffscreenCanvas(l, h), x = c.getContext('2d'); x.drawImage(v, 0, 0, l, h); const d = x.getImageData(0, 0, l, h).data; c.width = 1; return estimer(d, l, h, s, hud ?? null); }
 /** Une image du clip avec son style appris, à la taille où elle est montrée. Renvoie null si rien n'a pu être appris. */
 export function styleVif(mo, nom, img, clip, m, agrandi, s) {
-  if (!m) return null; let z = zoneA(clip, m, s), x = modele(clip, m, z); if (z?.vues && !x.v) { z = null; x = modele(clip, m, z); } if (!x.v) { regarder(mo, clip, m, z, garderDans([[clip.de, clip.a]], clip, m, z).concat([[s, s + 0.01]])); if (!x.v) return null; } else if (x.attend) resoudre(x);
+  if (!m) return null; const z = zoneA(clip, m, s), x = modele(clip, m, z); if (!x.v) { regarder(mo, clip, m, z, garderDans([[clip.de, clip.a]], clip, m, z).concat([[s, s + 0.01]])); if (!x.v) return null; } else if (x.attend) resoudre(x);
   const gl = mo.gl; mo.vifs ??= new Map(); let t = mo.vifs.get(x.k);
   if (t?.v !== x.v) {
     if (!t) { if (mo.vifs.size > 12) { const [k, y] = mo.vifs.entries().next().value; gl.deleteTexture(y.tex); mo.vifs.delete(k); } mo.vifs.set(x.k, t = { tex: gl.createTexture() }); }
     t.v = x.v; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, t.tex); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, N, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, x.table);
     for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, f, gl.LINEAR); for (const f of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, f, gl.CLAMP_TO_EDGE);
   }
-  const k = Math.min(1, agrandi, 1920 / Math.max(img.l, img.h)), l = Math.max(2, Math.round((img.l * k) / 2) * 2), h = Math.max(2, Math.round((img.h * k) / 2) * 2), c = mo.cible(nom, l, h), cle = img.version && `${clip.id}|${img.version}|${x.k}|${x.v}`;
-  if (!cle || c.cle !== cle) { mo.meler(false); mo.passe(VIF, c, { uTex: img, uPetit: reduite(mo, `${nom}-p`, img), uTable: t.tex, uLum: x.lum, uCoul: x.coul }); c.cle = cle; }
+  const k = Math.min(img.basse ? 4 : 1, agrandi, 1920 / Math.max(img.l, img.h)), l = Math.max(2, Math.round((img.l * k) / 2) * 2), h = Math.max(2, Math.round((img.h * k) / 2) * 2), c = mo.cible(nom, l, h), cle = img.version && `${clip.id}|${img.version}|${x.k}|${x.v}`;
+  if (!cle || c.cle !== cle) { mo.meler(false); mo.passe(VIF, c, { uTex: img, uPetit: reduite(mo, `${nom}-p`, img), uTable: t.tex, uLum: img.basse ? [0, ...x.lum.slice(1)] : x.lum, uCoul: img.basse ? [0, ...x.coul.slice(1)] : x.coul, uDoux: img.basse ? 1 : 0 }); c.cle = cle; }
   return { tex: c.tex, l, h, masque: img.masque, version: img.version };
 }

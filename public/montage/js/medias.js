@@ -1,5 +1,5 @@
 // Fichiers importés : lecture des informations, vignettes, forme d'onde, enregistrement sur l'appareil.
-import * as MB from '../vendor/mediabunny.js';
+import * as MB from '../vendor/mediabunny-1.66.8.js';
 import { nouvelId } from './projet.js';
 
 export const medias = new Map(); // id -> { id, nom, genre, fichier, duree, largeur, hauteur, ips, son, url, vignettes, ondes }
@@ -55,7 +55,7 @@ export async function relire(m) {
 }
 /** Garde le fichier sur l'appareil. */
 export async function enregistrer(m) {
-  const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, decoupes, kills, stylees, apercusFaits, seuls, vues, cadres, ...reste } = m;
+  const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, decoupes, kills, stylees, apercusFaits, seuls, cadres, affichage, ...reste } = m;
   await requete('medias', 'readwrite', (s) => s.put(reste));
 }
 /** Parmi ces fichiers, ceux qui ne sont pas sur l'appareil. */
@@ -148,6 +148,17 @@ async function lirePlanche(m) {
 }
 const enCours = new Map();
 /** Vignettes de la frise et forme d'onde. pret() prévient quand il y a du nouveau, suivi(0 à 1) donne l'avancement. */
+/** Taille et rythme des vignettes de la frise : une par seconde, 80 au plus. */
+const formeVignettes = (m) => { const n = Math.max(1, Math.min(80, Math.max(Math.ceil(m.duree), Math.min(8, Math.ceil(m.duree * 4))))), h = 144; return { n, pas: m.duree / n, l: Math.round((h * m.largeur) / m.hauteur), h }; };
+/** Vignettes prises au passage par une étape qui lit déjà toute la vidéo : elle n'est pas lue deux fois. image(s) : chaque image, dans l'ordre. finir() : la vidéo a été lue jusqu'au bout. */
+export function vignettesAuPassage(m) {
+  const { n, pas, l, h } = formeVignettes(m), liste = []; let debut, derniere;
+  const prendre = (dessiner) => { const c = document.createElement('canvas'); c.width = l; c.height = h; dessiner(c.getContext('2d')); liste.push(c); derniere = c; };
+  return {
+    image(s) { debut ??= s.timestamp; while (liste.length < n && s.timestamp + s.duration > debut + liste.length * pas + 1e-4) prendre((x) => s.draw(x, 0, 0, l, h)); },
+    async finir() { if (!liste.length) return; while (liste.length < n) prendre((x) => x.drawImage(derniere, 0, 0)); m.vignettes = { pas, l, h, liste, entieres: true }; await rangerPlanche(m); },
+  };
+}
 export function apercus(m, pret = () => {}, suivi = () => {}) {
   if (m.genre === 'image') { m.vignettes ??= { pas: Infinity, l: m.largeur, h: m.hauteur, liste: [m.image] }; pret(); return Promise.resolve(); }
   if (m.apercusFaits || !['video', 'son'].includes(m.genre)) return Promise.resolve();
@@ -156,9 +167,9 @@ export function apercus(m, pret = () => {}, suivi = () => {}) {
   x.promesse = (async () => {
     const part = m.genre === 'video' && m.son ? 0.6 : 1;
     const images = async () => {
-      if (m.genre !== 'video') return; const e = ouvrirEntree(m);
+      if (m.genre !== 'video' || m.vignettes?.entieres) return; const e = ouvrirEntree(m);
       try {
-        const v = await e.getPrimaryVideoTrack(), n = Math.max(1, Math.min(80, Math.ceil(m.duree))), pas = m.duree / n, h = 144, l = Math.round((h * m.largeur) / m.hauteur); m.vignettes = { pas, l, h, liste: [] };
+        const v = await e.getPrimaryVideoTrack(), { n, pas, l, h } = formeVignettes(m); m.vignettes = { pas, l, h, liste: [] };
         const debut = await v.getFirstTimestamp(); let i = 0;
         for await (const s of new MB.VideoSampleSink(v).samplesAtTimestamps(Array.from({ length: n }, (_, k) => debut + k * pas))) {
           const c = document.createElement('canvas'); c.width = l; c.height = h; if (s) { s.draw(c.getContext('2d'), 0, 0, l, h); s.close(); }

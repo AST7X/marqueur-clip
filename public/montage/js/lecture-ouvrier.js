@@ -1,6 +1,7 @@
 // Lit ce qui est écrit dans une vidéo, à côté de la page (PaddleOCR PP-OCRv3, licence Apache 2.0). Sert à trouver les kills.
 import * as ort from '../vendor/ia/ort.js';
-import * as MB from '../vendor/mediabunny.js';
+import * as MB from '../vendor/mediabunny-1.66.8.js';
+import { modele } from './modeles.js';
 import { ouvrirEntree } from './medias.js';
 import { pinceau } from './grilles.js';
 import { killDansLignes, regrouperKills } from './mots-kills.js';
@@ -8,8 +9,8 @@ import { killDansLignes, regrouperKills } from './mots-kills.js';
 const ici = new URL('../vendor/', import.meta.url).href; ort.env.wasm.wasmPaths = { mjs: `${ici}ia/ort-wasm.js`, wasm: `${ici}ia/ort-wasm.wasm` }; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
 let outils;
 const ouvrir = () => (outils ??= (async () => {
-  const lire = async (n) => { const r = await fetch(`${ici}lecture/${n}`); if (!r.ok) throw new Error(`Lecture du texte : ${r.status}`); return r; }, session = async (n) => ort.InferenceSession.create(new Uint8Array(await (await lire(n)).arrayBuffer()), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-  const [trouver, lecteur, signes] = await Promise.all([session('trouver.onnx'), session('lire.onnx'), lire('signes.txt').then((r) => r.text())]); return { trouver, lecteur, signes: ['', ...signes] };
+  const session = async (n) => ort.InferenceSession.create(new Uint8Array(await (await modele(`lecture/${n}`)).arrayBuffer()), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  const [trouver, lecteur, signes] = await Promise.all([session('trouver.onnx'), session('lire.onnx'), fetch(`${ici}lecture/signes.txt`).then((r) => r.text())]); return { trouver, lecteur, signes: ['', ...signes] };
 })().catch((e) => { outils = null; throw e; }));
 const passer = async (s, x, dims) => { const r = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', x, dims) }); return r[s.outputNames[0]]; };
 const L = 640; let g, bande, pleine, lues = [];

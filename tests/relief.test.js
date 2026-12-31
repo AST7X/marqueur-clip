@@ -4,7 +4,8 @@ import { personnageA, solA, echelle } from '../public/montage/js/personnage.js';
 import { feuillage, suivreArbres } from '../public/montage/js/arbres.js';
 import { ajusterCamera, camera, accroche } from '../public/montage/js/sol.js';
 import { affichageA } from '../public/montage/js/affichage.js';
-import { ciel, cielA, COLS } from '../public/montage/js/ciel.js';
+import { ciel, cielA, cielVu, COLS } from '../public/montage/js/ciel.js';
+import { estimer, trouverCiel } from '../public/montage/js/relief-vite.js';
 
 const alea = (g) => () => (g = (g * 16807) % 2147483647) / 2147483647, L = 160, H = 90, CIEL = [150, 190, 255], HERBE = [110, 170, 60], PEAU = [225, 215, 235], ARBRE = [70, 120, 40];
 /** Un pré en pente, un personnage debout à gauche du centre, un arbre au fond à droite. */
@@ -58,4 +59,17 @@ test('Ciel : trouvé quand il y en a un, jamais inventé vu d’en haut', () => 
   // Un arbre cache une partie du ciel : l'horizon est repris de ses voisines. Un ciel déjà bleu est reconnu, un ciel mauve non
   const D = Uint16Array.from(faire((x, y) => (x > 0.3 && x < 0.4 ? 0.6 : y < 0.4 ? 0 : (y - 0.4) * 1.5)), (v) => Math.min(1, v) * 65535), z = (c) => ({ T: [0], D: [D], E: [1], haut: [1], coupes: [0], l, h, rl: l, rh: h, I: [Uint8Array.from({ length: l * h * 4 }, (_, i) => [...c, 255][i % 4])] }), b = cielA(z([70, 150, 230]), 0), v = cielA(z([190, 140, 235]), 0);
   assert.ok(b.sur > 0.95 && b.bleu > 0.9 && v.bleu < 0.1, `${b.sur} ${b.bleu} ${v.bleu}`); assert.ok(b.bas.length === COLS && Math.min(...b.bas) > 0.35, 'horizon continu derrière l’arbre');
+});
+
+test('Relief estimé : ciel, pré et personnage sont à leur place, en quelques millisecondes', () => {
+  const { I } = scene(1), debut = performance.now(), z = estimer(new Uint8ClampedArray(I[0]), L, H), ms = performance.now() - debut, d = (x, y) => z.D[0][y * L + x] / 65535; assert.ok(ms < 400, `${ms} ms`);
+  assert.equal(z.D[0].length, L * H); assert.equal(d(20, 10), 0, 'le ciel est à l’infini'); assert.ok(d(20, 85) > 0.4 && d(20, 85) > d(20, 65) && d(20, 65) > d(20, 50), 'le sol se rapproche vers le bas'); assert.ok(d(125, 30) > 0.03, 'l’arbre n’est pas du ciel');
+  const p = personnageA(z, 0); assert.ok(p && p.m[60 * L + 72] && !p.m[60 * L + 30], 'personnage'); assert.ok(cielVu(z, 0)[10 * L + 20] && !cielVu(z, 0)[70 * L + 20]); assert.ok(cielA(z, 0).sur > 0.95);
+});
+test('Ciel vu dans l’image : pas dans un mur de briques ni un sol vu d’en haut, et le relief mesuré s’en sert', () => {
+  const f = alea(5), im = (g) => { const p = new Uint8ClampedArray(L * H * 4).fill(255); for (let y = 0; y < H; y++) for (let x = 0; x < L; x++) p.set(g(x, y), (y * L + x) * 4); return p; };
+  assert.equal(trouverCiel(im((x, y) => ((y % 12 < 2 || (x + (y / 12 | 0) * 9) % 22 < 2) ? [90, 60, 60] : [190, 205, 240].map((v) => v - f() * 40))), L, H).vrai, false, 'briques claires'); assert.equal(trouverCiel(im(() => [96, 150, 60]), L, H).vrai, false, 'pré');
+  // Le réseau prend un ciel uni pour un mur tout proche : l'image dit le contraire. Une bannière au milieu ne coupe pas le ciel en deux
+  const { I } = scene(1), z = scene(1); for (let o = 0; o < L * H; o++) z.D[0][o] = (0.49 + (o / L | 0) / H * 0.36) * 65535; z.bas = [0.48]; z.haut = [1]; for (let y = 12; y < 20; y++) for (let x = 10; x < 60; x++) I[0].set([245, 245, 245], (y * L + x) * 4); z.I = I;
+  const c = cielA(z, 0); assert.ok(c.sur > 0.95 && c.vu > 0.95, `${c.sur}`); assert.ok(Math.min(...c.bas.slice(2, 14)) > 0.4, `${c.bas.slice(0, 16)}`);
 });

@@ -135,20 +135,21 @@ async function mesurerPassage(m, de, a, gardes, suivi, signal) {
   if (r.P) fini.sol = { ...r.sol, C: await arbres(fini, r.P) }; return fini;
 }
 // ---------- Relief d'une seule image ----------
-/** Sur un téléphone, rien n'est calculé d'avance pendant qu'on monte : ça le ferait chauffer. Seule l'image arrêtée à l'écran est mesurée, en une ou deux secondes. Le clip entier l'est pendant l'export, ou quand on le demande. */
+/** Sur un téléphone, rien n'est calculé d'avance pendant qu'on monte : ça le ferait chauffer. Le style se voit tout de suite, d'après un relief estimé (relief-vite.js) ; seule une image qui reste longtemps à l'écran est vraiment mesurée. Le clip entier l'est pendant l'export, ou quand on le demande. */
 export const SOBRE = TACTILE;
 const SEULS = 8, OUBLI = 40000; let minuterie = 0;
-/** Affichage du jeu, d'après les vignettes du clip, ou des images prises exprès si le clip est court. */
+/** Cherche l'affichage du jeu (carte, vie, armes) d'un clip, une seule fois : m.affichage. Deux dixièmes de seconde, sans réseau de neurones. */
+export const chercherAffichage = (m) => (m.cadres ??= cadresDe(m).catch((e) => { console.warn('Affichage du jeu', e); return null; }).then((x) => (m.affichage = x)));
+/** D'après les vignettes du clip, ou des images prises exprès s'il est trop court. */
 async function cadresDe(m) {
-  const l = m.vignettes?.liste ?? [], asp = m.largeur / m.hauteur, vl = asp >= 1 ? 480 : Math.round(480 * asp), vh = asp >= 1 ? Math.round(480 / asp) : 480, w = ouvrir('./releve-ouvrier.js'), n = 16;
-  try { if (l.length < n) return await w.demander({ tache: 'affichage', source: { fichier: m.fichier, legere: m.legere, largeur: m.largeur, hauteur: m.hauteur }, instants: Array.from({ length: n }, (_, i) => ((i + 0.5) / n) * m.duree), vl, vh }); const J = await Promise.all(Array.from({ length: n }, (_, i) => createImageBitmap(l[Math.floor(((i + 0.5) / n) * l.length)]))); return await w.demander({ tache: 'affichage', J, vl, vh }, J); } finally { w.fermer(); }
+  const l = m.vignettes?.liste ?? [], asp = m.largeur / m.hauteur, vl = asp >= 1 ? 480 : Math.round(480 * asp), vh = asp >= 1 ? Math.round(480 / asp) : 480, w = ouvrir('./releve-ouvrier.js'), n = l.length < 8 ? 16 : Math.min(16, l.length);
+  try { if (l.length < 8) return await w.demander({ tache: 'affichage', source: { fichier: m.fichier, legere: m.legere, largeur: m.largeur, hauteur: m.hauteur }, instants: Array.from({ length: n }, (_, i) => ((i + 0.5) / n) * m.duree), vl, vh }); const J = await Promise.all(Array.from({ length: n }, (_, i) => createImageBitmap(l[Math.floor(((i + 0.5) / n) * l.length)]))); return await w.demander({ tache: 'affichage', J, vl, vh }, J); } finally { w.fermer(); }
 }
 /** Mesure une seule image (toile, vignette ou points) du clip, prise à l'instant t. Renvoie un relief d'une image, comme pour une photo. */
 export async function mesurerImage(m, t, image, cle = t.toFixed(3)) {
   const [L, H] = taillesDe(m), k = GARDE / COTE, q = REPERE / COTE, l = Math.round(L * k), h = Math.round(H * k), rl = Math.round(L * q), rh = Math.round(H * q); clearTimeout(minuterie);
   try {
-    const j = await createImageBitmap(image); m.cadres ??= cadresDe(m).catch((e) => { console.warn('Affichage du jeu', e); return null; });
-    const [x, hud] = await Promise.all([mesurer(0, { j, mesure: true, L, H, l, h, rl, rh }, [j]), m.cadres]);
+    const j = await createImageBitmap(image), [x, hud] = await Promise.all([mesurer(0, { j, mesure: true, L, H, l, h, rl, rh }, [j]), chercherAffichage(m)]);
     return { id: `${m.id}-i${cle}`, de: t, a: t, T: [t], D: [x.D], I: [x.I], E: [x.E], bas: [x.bas], haut: [Math.max(x.haut, x.bas + 1e-3)], coupes: [0], l, h, rl, rh, hud, sol: { T: [], H: [] } };
   } finally { clearTimeout(minuterie); minuterie = setTimeout(() => { if (!passages) fermerRelief(); }, OUBLI); } // le réseau pèse lourd : il ne reste pas en mémoire si on ne s'en sert plus
 }

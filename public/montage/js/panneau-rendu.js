@@ -4,10 +4,11 @@ import { RENDUS, RENDU_NEUTRE, reglagesRendu, veutRelief } from './rendu.js';
 import { grille, vignetteRendu } from './vignettes.js';
 import { comparer } from './panneau-couleur.js';
 import { medias } from './medias.js';
-import { reliefManquant, reliefAFaire, SOBRE } from './relief.js';
+import { reliefManquant, reliefAFaire, chercherAffichage, SOBRE } from './relief.js';
 import { analyserEnFond, enAnalyse, estVoulu, vouloir } from './fond.js';
 import { copiePour, enPreparation, redemander } from './prerendu.js';
 import { cadrer } from './cadrage.js';
+import { matieres, chargerMatieres } from './matieres.js';
 import * as P from './projet.js';
 
 const CURSEURS = [['hdr', 'Force du 4K HDR'], ['reel', 'Réalisme'], ['photo', 'Couleurs de photo'], ['matiere', 'Arbres, herbe et matières'], ['brume', 'Brume au loin'], ['details', 'Détails'], ['contours', 'Effacer les contours noirs']], PLUS = [['lumiere', 'Lumière et ombres'], ['eclat', 'Éclat'], ['couleurs', 'Couleurs vives'], ['peinture', 'Textures lissées']];
@@ -16,7 +17,7 @@ const aMesurer = (c) => { const m = medias.get(c.media); return m && veutRelief(
 const analyser = (clips) => analyserEnFond(clips.filter((c) => medias.get(c.media) && (c.genre === 'image' || estVoulu(c.media)) && veutRelief(c.rendu) && reliefAFaire(medias.get(c.media), c.de, c.a)).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
 export const renduia = {
   titre: 'Style DLSS 5', aide: 'Rend l’image réaliste : vraies feuilles sur les arbres, brins d’herbe, tissu, mèches de cheveux, roche et ciel bleu.', corps: (app) => {
-    const c = app.clip; if (!c) return []; const r = c.rendu, refaire = () => { app.change(); app.panneau('renduia'); }, fin = () => app.change(), vif = () => app.rendreBientot();
+    const c = app.clip; if (!c) return []; const film = medias.get(c.media); if (!matieres) chargerMatieres().catch((e) => console.warn(e)); if (film?.apercusFaits && !film.cadres) chercherAffichage(film).then((x) => x && app.rendreBientot()); const r = c.rendu, refaire = () => { app.change(); app.panneau('renduia'); }, fin = () => app.change(), vif = () => app.rendreBientot();
     const mesurer = (l = [c]) => { analyser(l); app.panneau('renduia'); };
     const pareil = r && Object.keys(RENDUS).find((k) => [...CURSEURS, ...PLUS].every(([n]) => (RENDUS[k][n] ?? 0) === (r[n] ?? 0))), reglette = ([n, nom]) => curseur(nom, { min: 0, max: 1, valeur: r[n] ?? 0, defaut: 0, change: (v) => { r[n] = v; vif(); }, fin });
     const partout = () => { for (const x of app.p.principale) if (x !== c) { x.rendu = structuredClone(c.rendu); if (x.genre === 'video') x.fluide = c.fluide; } app.change(); message('Le style DLSS 5 est réglé pareil sur tous les clips.', { action: ['Annuler', () => app.voyager(-1)] }); mesurer(app.p.principale); };
@@ -37,7 +38,7 @@ export const renduia = {
 
 /** Sur un téléphone : ce que montre la lecture, et le bouton pour la calculer en entier d'avance. */
 function lectureComplete(app, c) {
-  const m = medias.get(c.media), rel = 'À l’arrêt, tu vois le vrai résultat au bout d’une ou deux secondes. La vidéo exportée l’a du début à la fin.';
+  const m = medias.get(c.media), rel = 'À l’arrêt, tu vois le vrai résultat tout de suite. La vidéo exportée l’a du début à la fin.';
   if (copiePour(c, m, app.p)) return h('p.aide', {}, 'La lecture montre déjà le vrai résultat.');
   if (estVoulu(c.media) && (enAnalyse(c.media) || enPreparation(c.media) || !aMesurer(c))) return h('p.aide.encours', {}, 'La lecture complète se prépare : continue ton montage. Si tu quittes Braise, elle reprendra au même endroit à ton retour.');
   const demander = () => { redemander(c.media); vouloir(c.media, true); analyser([c]); app.rendreBientot(); app.panneau('renduia'); };

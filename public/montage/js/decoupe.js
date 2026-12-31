@@ -1,16 +1,17 @@
 // Suppression personnalisée de l'arrière-plan : on peint l'objet à garder, l'IA trouve ses bords, puis le retrouve image après image.
-import * as MB from '../vendor/mediabunny.js';
+import * as MB from '../vendor/mediabunny-1.66.8.js';
 import { medias, garder, ouvrirEntree } from './medias.js';
 import { parcourir } from './analyse.js';
 import { borner, nouvelId } from './projet.js';
+import { modele } from './modeles.js';
 
 export const COTE = 256; // côté des masques gardés
 let outil, chargement, vue;
-/** Prépare l'outil (30 Mo la première fois, en deux morceaux). suivi(0 à 1) pendant le téléchargement. */
+/** Prépare l'outil (27 Mo la première fois, en deux morceaux). suivi(0 à 1) pendant le téléchargement. */
 export function chargerDecoupe(suivi) {
   return chargement ??= (async () => {
     const ici = new URL('../vendor/detourage/', import.meta.url).href, { InteractiveSegmenter } = await import('../vendor/detourage/vision.js'); let recu = 0;
-    const l = await Promise.all([0, 1].map(async (i) => { const r = await fetch(`${ici}objet-${i}.bin`); if (!r.ok) throw new Error(`Modèle de découpe : ${r.status}`); const p = [], f = r.body.getReader(); for (let x; !(x = await f.read()).done;) { p.push(x.value); recu += x.value.length; suivi?.(Math.min(1, recu / 30525312)); } return new Blob(p); }));
+    const l = await Promise.all([0, 1].map(async (i) => { const p = [], f = (await modele(`detourage/objet-${i}.bin`)).body.getReader(); for (let x; !(x = await f.read()).done;) { p.push(x.value); recu += x.value.length; suivi?.(Math.min(1, recu / 30525312)); } return new Blob(p); }));
     outil = await InteractiveSegmenter.createFromOptions({ wasmLoaderPath: `${ici}vision_wasm_internal.js`, wasmBinaryPath: `${ici}vision_wasm_internal.wasm` }, { baseOptions: { modelAssetBuffer: new Uint8Array(await new Blob(l).arrayBuffer()), delegate: 'CPU' } });
   })().catch((e) => { chargement = null; throw e; });
 }
