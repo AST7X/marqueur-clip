@@ -17,9 +17,15 @@ function ouvrir(fichier) {
   w.onerror = (e) => { e.preventDefault?.(); tomber(new Error(e.message || 'Un calcul n’a pas pu démarrer.')); };
   return { demander: (x, transferts = [], suite = null) => new Promise((oui, non) => { if (casse) return non(casse); attentes.set(++numero, { oui, non, suite }); w.postMessage({ n: numero, ...x }, transferts); }), pause: (v) => w.postMessage({ pause: v }), fermer: () => { w.terminate(); tomber(new Arret('Arrêté')); } };
 }
-let ouvrier; const mesurer = (x) => (ouvrier ??= ouvrir('./relief-ouvrier.js')).demander(x);
+// Plusieurs mesures côte à côte vont bien plus vite qu'une seule partagée entre tous les cœurs : deux sur un téléphone (la mémoire est comptée), jusqu'à quatre ailleurs
+const COEURS = navigator.hardwareConcurrency || 2; let ensemble = (navigator.deviceMemory ?? 8) <= 2 || COEURS < 3 ? 1 : TACTILE ? 2 : Math.min(4, COEURS); const mesureurs = [];
+/** Si la page s'est fermée d'un coup pendant un calcul à plusieurs (mémoire du téléphone), les prochains se font un par un sur cet appareil. */
+const temoin = (v) => { try { if (v) localStorage.setItem('braise-double', 'en cours'); else if (localStorage.getItem('braise-double') === 'en cours') localStorage.removeItem('braise-double'); } catch { /* stockage refusé */ } };
+try { const x = TACTILE && localStorage.getItem('braise-double'); if (x) { localStorage.setItem('braise-double', 'non'); ensemble = 1; } } catch { /* stockage refusé */ }
+if (globalThis.document) { document.addEventListener('visibilitychange', () => { if (document.hidden) temoin(false); else if (mesureurs.some((x, w) => w && x)) temoin(true); }); addEventListener('pagehide', () => temoin(false)); }
+const mesurer = (w, x) => (mesureurs[w] ??= (w && temoin(true), ouvrir('./relief-ouvrier.js'))).demander({ fils: borner(Math.floor(COEURS / ensemble), 1, ensemble > 1 ? 2 : 4), ...x }), fermerUn = (w) => { const x = mesureurs[w]; mesureurs[w] = null; x?.fermer(); };
 /** Libère la mémoire du réseau : il pèse lourd sur un téléphone. */
-export function fermerRelief() { const w = ouvrier; ouvrier = null; w?.fermer(); }
+export function fermerRelief() { for (let w = 0; w < mesureurs.length; w++) fermerUn(w); temoin(false); }
 
 /** Passages du clip dont le relief n'a pas encore été mesuré. */
 export function reliefManquant(m, de, a) {
@@ -97,12 +103,22 @@ async function passage(m, de, a, gardes, suivi, signal) {
   const ranger = () => { if (photo || D.length === range) return; const i0 = range; range = D.length; dernier = performance.now(); return garderPartiel(m, `${cle}~${String(i0).padStart(5, '0')}`, { i: i0, D: D.slice(i0), E: E.slice(i0), bas: bas.slice(i0), haut: haut.slice(i0) }); }; auDepart(ranger, veille.signal);
   const stop = () => fermerRelief(); signal?.addEventListener('abort', stop, { once: true }); if (n) suivi(part + ((1 - part) * D.length) / n);
   try {
-    for (let i = 0; i < n; i++) {
-      const mesure = i >= D.length; if (mesure) await libre(signal); let x;
-      for (let essai = 0; !x; essai++) try { x = await mesurer({ j: photo ? await createImageBitmap(m.image) : r.J[i], mesure, L, H, l, h, rl, rh }); } catch (e) { if (signal?.aborted) throw new Arret('Arrêté'); if (essai > 1) throw e; console.warn('Mesure reprise', e); fermerRelief(); await libre(signal); await dodo(300); }
-      I.push(x.I); if (!mesure) continue; D.push(x.D); E.push(x.E); bas.push(x.bas); haut.push(x.haut); if (D.length - range >= 12 || performance.now() - dernier > 4000) ranger();
-      suivi(part + (1 - part) * ((i + 1) / n));
-    }
+    const vus = D.length, pretes = new Map(), rendues = []; let suivante = 0, casse = false; // les images finies sont rangées dans l'ordre du clip
+    const poser = () => { for (let x; (x = pretes.get(I.length)); ) { const i = I.length; pretes.delete(i); I.push(x.I); if (i >= vus) { D.push(x.D); E.push(x.E); bas.push(x.bas); haut.push(x.haut); suivi(part + (1 - part) * ((i + 1) / n)); } } if (D.length - range >= 12 || (D.length > range && performance.now() - dernier > 4000)) ranger(); };
+    let partir; const lance = new Promise((ok) => { partir = ok; }); // les autres attendent que le premier ait chargé le réseau : il n'est téléchargé qu'une fois
+    const travail = async (w) => {
+      if (w) await lance; try { while (!casse && (rendues.length || suivante < n)) {
+        const i = rendues.shift() ?? suivante++, mesure = i >= vus; let x;
+        for (let essai = 0; !x; essai++) try { if (mesure) await libre(signal); x = await mesurer(w, { j: photo ? await createImageBitmap(m.image) : r.J[i], mesure, L, H, l, h, rl, rh }); }
+        catch (e) {
+          if (signal?.aborted) { casse = true; throw new Arret('Arrêté'); } const ferme = e instanceof Arret; console.warn('Mesure reprise', e); fermerUn(w); // fermé par un export, qui avait besoin de la mémoire : on recommence
+          if (w && !ferme) { ensemble = 1; rendues.push(i); return; } // pas assez de mémoire pour deux : le premier finit seul
+          if (essai > (ferme ? 8 : 1)) { casse = true; throw e; } await dodo(300);
+        }
+        pretes.set(i, x); poser(); if (mesure) partir();
+      } } finally { partir(); }
+    };
+    while (I.length < n) await Promise.all(Array.from({ length: Math.min(ensemble, n) }, (_, w) => travail(w)));
   } finally { veille.abort(); signal?.removeEventListener('abort', stop); }
   // Changements de plan : l'image n'a plus rien à voir avec celle d'avant
   const coupes = I.map((v, i) => { if (!i) return 0; const w = I[i - 1]; let e = 0; for (let o = 0; o < v.length; o += 16) e += Math.abs(v[o + 1] - w[o + 1]); return e / (v.length / 16) > 62 ? 1 : 0; });

@@ -3,7 +3,7 @@ import * as ort from '../vendor/ia/ort.js';
 import { reduire, pinceau } from './grilles.js';
 const ici = new URL('../vendor/', import.meta.url).href;
 ort.env.wasm.wasmPaths = { mjs: `${ici}ia/ort-wasm.js`, wasm: `${ici}ia/ort-wasm.wasm` };
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+ort.env.wasm.numThreads = 1;
 let session;
 /** Le modèle est coupé en deux : l'hébergeur refuse les fichiers de plus de 25 Mo. */
 async function ouvrir() {
@@ -13,12 +13,12 @@ async function ouvrir() {
 }
 let g, petit;
 /** j : image du clip (JPEG ou bitmap). Donne la petite image de repère et, si mesure, les distances réduites et leur échelle. */
-onmessage = async ({ data: { n, j, mesure, L, H, l, h, rl, rh } }) => {
+onmessage = async ({ data: { n, fils, j, mesure, L, H, l, h, rl, rh } }) => {
   try {
     const im = j instanceof ImageBitmap ? j : await createImageBitmap(new Blob([j], { type: 'image/jpeg' })); if (petit?.canvas.width !== rl || petit.canvas.height !== rh) petit = pinceau(rl, rh); petit.drawImage(im, 0, 0, rl, rh); const I = new Uint8Array(petit.getImageData(0, 0, rl, rh).data);
     if (!mesure) { im.close(); return postMessage({ n, r: { I } }, [I.buffer]); }
     if (g?.canvas.width !== L || g.canvas.height !== H) g = pinceau(L, H); g.drawImage(im, 0, 0, L, H); im.close(); const pixels = g.getImageData(0, 0, L, H).data;
-    session ??= ouvrir().catch((e) => { session = null; throw e; }); const s = await session, N = L * H, x = new Float32Array(3 * N), moy = [0.485, 0.456, 0.406], ec = [0.229, 0.224, 0.225];
+    if (!session && self.crossOriginIsolated) ort.env.wasm.numThreads = fils; session ??= ouvrir().catch((e) => { session = null; throw e; }); const s = await session, N = L * H, x = new Float32Array(3 * N), moy = [0.485, 0.456, 0.406], ec = [0.229, 0.224, 0.225];
     for (let c = 0; c < 3; c++) for (let i = 0; i < N; i++) x[c * N + i] = (pixels[i * 4 + c] / 255 - moy[c]) / ec[c];
     const r = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, H, L]) }), d = reduire(r[s.outputNames[0]].data, L, H, l, h);
     const tri = Float32Array.from(d).sort(), E = Math.max(1e-3, tri.at(-1)), D = new Uint16Array(d.length); for (let o = 0; o < d.length; o++) D[o] = Math.min(1, Math.max(0, d[o] / E)) * 65535;
