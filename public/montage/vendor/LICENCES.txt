@@ -2283,3 +2283,7 @@ PaddleOCR PP-OCRv3 (vendor/lecture : trouver.onnx et lire.onnx), licence Apache-
 Copyright (c) 2021 PaddlePaddle Authors. Conversion ONNX : RapidOCR, licence Apache-2.0.
 Modifié : poids passés en 16 bits, et signes réduits à l'alphabet latin.
 Le texte de la licence Apache 2.0 est donné plus haut (@huggingface/transformers).
+
+================================================================================
+Supertonic 2 (vendor/voix), © Supertone Inc., licence BigScience Open RAIL-M : texte complet et restrictions d'usage dans vendor/voix/LICENCE.txt.
+MODIFIÉ : poids passés sur 8 bits, fichiers réunis puis coupés en trois, table des signes réduite, styles de voix réunis. Les restrictions d'usage de l'annexe A s'appliquent à toute personne qui se sert de ces voix.

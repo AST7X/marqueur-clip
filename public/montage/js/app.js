@@ -15,6 +15,7 @@ import { Allure, enMain, main } from './allure.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
 import { exporter, choisirEncodeur, laisserMonter } from './export.js';
 import { creerVideo, exportEnCours, estExporte, surExport, retrouverVideo } from './tache-export.js';
+import { accorderVoix } from './dire.js';
 import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, poids, enregistrerFichier, IOS, TACTILE, bouger, glisserVers } from './ui.js';
 import { outils, ongletsDe, PANNEAUX } from './panneaux.js';
 import { melanger, wav } from './son.js';
@@ -40,7 +41,7 @@ const app = {
   },
   /** À appeler après chaque modification terminée : range, enregistre, ajoute à l'historique. */
   change({ histoire = true } = {}) {
-    P.enchainer(this.p); chargerPolicesDe(this.p); lecteur.version++; lecteur.t = P.borner(lecteur.t, 0, P.dureeProjet(this.p));
+    P.enchainer(this.p); accorderVoix(this.p); chargerPolicesDe(this.p); lecteur.version++; lecteur.t = P.borner(lecteur.t, 0, P.dureeProjet(this.p));
     if (histoire) {
       const s = JSON.stringify(this.p);
       if (s !== this.histoire[this.rang]) { this.histoire.splice(this.rang + 1); this.histoire.push(s); if (this.histoire.length > 150) this.histoire.shift(); this.rang = this.histoire.length - 1; }
@@ -179,7 +180,7 @@ const app = {
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null, get lecture() { return lecteur.joue; },
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
-const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['recherche', 'kills', 'marque', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
+const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['recherche', 'kills', 'marque', 'voixoff', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
 const COULEUR = new Set(['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut']), NEUTRE = JSON.stringify(ETALON_NEUTRE()), NEUTRE2 = JSON.stringify({ ...ETALON_NEUTRE(), accord: null });
 let passage = null;
 const large = () => innerWidth >= 900; // sur ordinateur, le panneau est une colonne toujours là
@@ -454,7 +455,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 17; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 18; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 let vueLe = 0; async function nouveaute() {
   if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
   if (!app.p && !enCours() && !exportEnCours() && !document.querySelector('dialog[open]')) return location.reload(); if (exportEnCours()) return; message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });

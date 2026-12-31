@@ -15,7 +15,7 @@ export const boutonsBruits = (app, l) => h('div.bruitages', {}, l.map(([k, nom])
 export const audio = {
   titre: 'Ajouter un son', corps: (app) => {
     const z = h('div'), poser = (l, vide) => z.replaceChildren(l.length ? boutonsBruits(app, l) : h('p.aide', {}, vide)), montrer = (f) => { famille = f; poser(f === 'Favoris' ? favorisParmi('bruits', LISTE_BRUITS) : LISTE_BRUITS.filter((x) => x[2] === f), VIDE); }; montrer(famille);
-    return [bouton('Importer une musique', () => app.importer('son'), { ic: 'musique', classe: 'plein' }), boutonMicro(app), h('h3', {}, 'Bruitages'), familles(Object.keys(FAMILLES_BRUITS), famille, montrer, (q) => poser(chercher(q, LISTE_BRUITS), RIEN)), z, h('p.aide', {}, 'Ces bruitages sont fabriqués par l’appli : utilise-les librement, même dans une vidéo monétisée.')];
+    return [bouton('Importer une musique', () => app.importer('son'), { ic: 'musique', classe: 'plein' }), boutonMicro(app), bouton('Voix off : j’écris, une voix lit', () => app.panneau('voixoff'), { ic: 'voixoff', classe: 'plein' }), h('h3', {}, 'Bruitages'), familles(Object.keys(FAMILLES_BRUITS), famille, montrer, (q) => poser(chercher(q, LISTE_BRUITS), RIEN)), z, h('p.aide', {}, 'Ces bruitages sont fabriqués par l’appli : utilise-les librement, même dans une vidéo monétisée.')];
   },
 };
 const attendre = async (titre, fn) => { const pr = progression(titre, { annulable: false }); pr.avance(null); try { return await fn(); } catch (e) { console.error(e); message('Ce son n’a pas pu être analysé.', { erreur: true }); return undefined; } finally { pr.fermer(); } };

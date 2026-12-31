@@ -61,6 +61,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `plan-montage.js`, `montage-auto.js` | Montage auto : tempo de la musique, choix des passages, coupes et kills calés sur les temps, modèles |
 | `miniature.js` | Miniature TikTok ou YouTube : choix de l'image, personnage détaché, titre, enregistrée ou mise au début |
 | `marque.js` | Intro et fin au pseudo de la personne (gardé dans `localStorage`, clé `braise-marque`), posées en un geste ou par le montage auto |
+| `dire.js`, `voix-ouvrier.js`, `voix-off.js` | Voix off : texte préparé (nombres, argot), lu sur l'appareil par Supertonic 2 (`vendor/voix`, 68 Mo chargés à la première utilisation), jeu et musique baissés pendant qu'elle parle |
 | `favoris.js`, `panneau-recherche.js` | Favoris (étoiles) et recherche dans tout l'éditeur |
 | `version.txt` | Numéro de version, à augmenter à chaque mise en ligne avec `VERSION` dans `app.js` : les pages restées ouvertes proposent alors la mise à jour |
 | `cadrage.js` | Repère et coupe les bandes noires d'une vidéo quand on change de format |
