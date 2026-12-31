@@ -13,7 +13,7 @@ import { reprendre as reprendreAnalyses, surFin, enCours, analyserEnFond } from 
 import { laisserPasser, reliefAFaire, reliefManquant } from './relief.js';
 import { Allure, DIRECT, enMain, main } from './allure.js';
 import { apprendre } from './apercu-vif.js';
-import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
+import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer, manquants, fichesDe } from './medias.js';
 import { exporter, choisirEncodeur, laisserMonter } from './export.js';
 import { preparerApercus } from './prerendu.js';
 import { creerVideo, exportEnCours, estExporte, surExport, retrouverVideo } from './tache-export.js';
@@ -24,6 +24,7 @@ import { melanger, wav } from './son.js';
 import { plaque } from './plaque.js';
 import { ETALON_NEUTRE } from './etalonnage.js';
 import { EFFETS } from './shaders.js';
+import { GOOGLE_ID } from './identifiant.js';
 
 const $ = (s) => document.querySelector(s);
 const MEDIA = 'video/*,image/*,.mov,.mp4,.mkv,.webm';
@@ -360,7 +361,7 @@ async function enregistrerProjet(leger = false) {
   if (!app.ouvert) accueilPanneau();
   try {
     if (!leger || vuDuProjet?.id !== p.id || (!lecteur.joue && performance.now() - vuDuProjet.a > 20000)) vuDuProjet = { id: p.id, a: performance.now(), url: app.capture(240).toDataURL('image/jpeg', 0.7) };
-    await ecrireProjet({ ...p, apercu: vuDuProjet.url, duree: P.dureeProjet(p) });
+    await ecrireProjet({ ...p, apercu: vuDuProjet.url, duree: P.dureeProjet(p), fiches: await fichesDe(p.medias) }); compte?.change();
   } catch (e) { console.warn('Enregistrement', e); }
 }
 async function ouvrirAtelier(p) {
@@ -378,24 +379,39 @@ function rajeunir(p) {
   let change = false; for (const c of [...p.principale, ...p.calques]) change = rajeunirRendu(c.rendu) || change;
   if (p.format !== 'original' && !p.fond.choisi && p.fond.type === 'couleur') p.fond.type = 'remplir'; return change;
 }
+let compte = null, listeVue = ''; // compte Google : chargé après le démarrage, et seulement si la connexion est proposée
 async function accueil() {
   if (app.p) { app.pause(); if (P.dureeProjet(app.p)) await enregistrerProjet(); else await supprimerProjet(app.p.id); lecteur.toutOublier(); app.p = null; }
-  clearTimeout(minuterieSauver); $('#atelier').hidden = true; $('#accueil').hidden = false;
+  clearTimeout(minuterieSauver); $('#atelier').hidden = true; $('#accueil').hidden = false; listeVue = ''; await lister(); compte?.synchroniser();
+}
+async function lister() {
   let l = []; try { l = (await lireProjets()).sort((a, b) => b.modifie - a.modifie); } catch { message('Ton navigateur bloque l’enregistrement (navigation privée ?) : tes montages ne seront pas gardés.', { erreur: true }); }
-  $('#projets').hidden = !l.length; $('#accueil').classList.toggle('connu', l.length > 0);
+  const ailleurs = compte?.cartes(l) ?? [], vue = JSON.stringify([l.map((p) => [p.id, p.nom, p.modifie]), ailleurs.map((x) => x.textContent)]); if (vue === listeVue) return; listeVue = vue;
+  $('#projets').hidden = !l.length && !ailleurs.length; $('#accueil').classList.toggle('connu', l.length + ailleurs.length > 0);
   $('#liste').replaceChildren(...l.map((p) => h('li', {}, h('button.projet', { type: 'button', onclick: () => reprendre(p) }, p.apercu ? h('img', { src: p.apercu, alt: '' }) : '', h('strong', {}, p.nom), h('span', {}, `${P.duree(p.duree ?? 0)}, ${new Date(p.modifie).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`)),
-    h('button.rond', { type: 'button', 'aria-label': `Supprimer ${p.nom}`, onclick: async () => { if (estExporte(p.id)) return message('Sa vidéo est en train d’être créée. Attends qu’elle soit prête pour supprimer ce montage.'); if (await demander(`Supprimer « ${p.nom} » ?`, 'Le montage et ses fichiers importés seront effacés de cette appli. Tes vidéos d’origine ne bougent pas.', 'Supprimer')) { await supprimerProjet(p.id); accueil(); } } }, icone('supprimer')))));
+    h('button.rond', { type: 'button', 'aria-label': `Supprimer ${p.nom}`, onclick: async () => { if (estExporte(p.id)) return message('Sa vidéo est en train d’être créée. Attends qu’elle soit prête pour supprimer ce montage.'); if (await demander(`Supprimer « ${p.nom} » ?`, `Le montage et ses fichiers importés seront effacés de cette appli. Tes vidéos d’origine ne bougent pas.${compte?.dansLeDrive(p.id) ? ' La copie dans ton Google Drive reste.' : ''}`, 'Supprimer')) { await supprimerProjet(p.id); accueil(); } } }, icone('supprimer')))), ...ailleurs);
 }
 function demander(titre, texte, oui) {
   return new Promise((ok) => { const d = h('dialog.fenetre.petite', { onclose: () => { ok(d.returnValue === 'oui'); d.remove(); } }, h('h2', {}, titre), h('p', {}, texte), h('div.actions', {}, bouton('Garder', () => d.close(''), { classe: 'discret' }), bouton(oui, () => d.close('oui'), { classe: 'principal' }))); document.body.append(d); d.showModal(); });
 }
 async function reprendre(p) {
+  const servis = new Set(P.tousLesClips(p).map((c) => c.media).filter(Boolean)), perdus = await manquants([...servis]); let retrouves = [], sans = false;
+  if (perdus.length) {
+    const { retrouver } = await import('./absents.js'), r = await retrouver(p.nom, perdus.map((id) => p.fiches?.find((f) => f.id === id) ?? { id }), compte?.drive() ?? null); if (!r.ouvrir) { listeVue = ''; return lister(); } retrouves = r.trouves; sans = r.sans;
+    if (sans) p = { ...p, id: P.nouvelId(), nom: `${p.nom} (sans les fichiers perdus)`.slice(0, 60) }; // l'original reste entier dans la liste
+  }
   const e = ecran(`Ouverture de « ${p.nom} »`); e.avance(0.01, 'Lecture de tes fichiers');
   try {
-  const { apercu, duree, ...propre } = p, manque = new Set(await chargerMedias(p.medias ?? []));
-  if (manque.size) { for (const k of ['principale', 'calques', 'sons']) propre[k] = propre[k].filter((c) => !manque.has(c.media)); message('Certains fichiers ne sont plus sur cet appareil, leurs clips ont été retirés.', { erreur: true }); }
+  const { apercu, duree, fiches, ...propre } = p, manque = new Set(await chargerMedias([...new Set([...(p.medias ?? []), ...servis])]));
+  propre.medias = [...new Set([...(p.medias ?? []), ...servis])].filter((id) => !manque.has(id)); if (sans) for (const k of ['principale', 'calques', 'sons']) propre[k] = propre[k].filter((c) => !manque.has(c.media));
   await preparerMedias(mediasDe(propre), e); await ouvrirAtelier(propre); e.avance(0.97, 'Première image'); await Promise.all([lecteur.pret(5000), chargerPolicesDe(propre)]); e.avance(1);
   } finally { e.fermer(); }
+  if (retrouves.length) refaireMesures(app.p, new Set(retrouves));
+}
+/** Fichiers remis à leur place sur un nouvel appareil : l'analyse du style et la stabilisation sont refaites en arrière-plan. */
+async function refaireMesures(p, ids) {
+  const l = [...p.principale, ...p.calques].filter((c) => ids.has(c.media)); analyserEnFond(l.filter((c) => veutRelief(c.rendu) && reliefAFaire(medias.get(c.media), c.de, c.a)).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
+  const bougent = new Set(l.filter((c) => c.stab > 0).map((c) => medias.get(c.media)).filter((m) => !m.stab)); if (!bougent.size) return; const { mesurerCamera } = await import('./analyse.js'); for (const m of bougent) await mesurerCamera(m).then(() => { if (app.p === p) app.change({ histoire: false }); }).catch((x) => console.warn('Stabilisation', x));
 }
 /** Nouveau montage : tout est lu et préparé avant d'entrer dans l'atelier. */
 async function commencer(fichiers) {
@@ -492,7 +508,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 23; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 24; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 // Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule sur l'accueil si on ne fait rien, sur demande dans un montage.
 const SECOURS = 'serviceWorker' in navigator && !/[?&]sanscache/.test(location.search); let vueLe = -1e9;
 const libre = () => !app.p && !enCours() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation');
@@ -516,4 +532,5 @@ app.outilsTests = { dialogueExport, exporter, P, medias, lireFichier, choisirEnc
 await Promise.all([document.fonts.load('500 16px "Mona Sans"').catch(() => {}), accueil().then(nettoyer).then(reprendreAnalyses).then(retrouverVideo).catch((e) => console.warn('Démarrage', e))]).then(() => app.rendreBientot());
 document.documentElement.dataset.pret = '';
 // L'appli d'abord ; ensuite seulement, sa copie sur l'appareil et la recherche d'une nouvelle version
+if (GOOGLE_ID) import('./compte.js').then((c) => { compte = c; c.installer({ ouvert: () => app.p?.id ?? null, occupe: exportEnCours, liste: () => app.p || lister(), reprendre, demander }); }).catch((e) => console.warn('Compte', e));
 if (SECOURS) setTimeout(() => navigator.serviceWorker.register('sw.js').then((r) => r.waiting?.postMessage(VERSION)).catch(() => {}), 1200); setTimeout(nouveaute, 2500);

@@ -20,14 +20,14 @@ addEventListener('error', function (e) {
 }, true);
 // Une fois la page affichée, tout ce qu'il faut pour démarrer est demandé d'un coup, au lieu d'être découvert fichier après fichier
 requestAnimationFrame(function () { setTimeout(function () {
-  ('vendor/mediabunny js/projet js/montage-auto js/ui js/icones js/medias js/preparation js/export js/moteur js/shaders js/texte js/polices js/stickers js/etalonnage js/stabilisation js/rendu js/realisme js/sol js/personnage js/affichage js/matieres js/relief js/parcours js/grilles js/releve js/chaleur js/apercu-vif js/son js/detourage js/decoupe js/analyse js/fond js/cadrage js/kills js/kills-donnees js/effets-kills js/plan-montage js/marque js/lecture js/prerendu js/frise js/allure js/tache-export js/dire js/panneaux js/vignettes js/favoris js/panneau-texte js/panneau-couleur js/panneau-image js/panneau-fond js/panneau-son js/panneau-rendu js/panneau-recherche js/panneau-kills js/voix-off js/miniature js/plaque').split(' ').forEach(function (f) { var l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f + '.js'; document.head.append(l); });
+  ('vendor/mediabunny js/projet js/montage-auto js/ui js/icones js/medias js/preparation js/export js/moteur js/shaders js/texte js/polices js/stickers js/etalonnage js/stabilisation js/rendu js/realisme js/sol js/personnage js/affichage js/matieres js/relief js/parcours js/grilles js/releve js/chaleur js/apercu-vif js/son js/detourage js/decoupe js/analyse js/fond js/cadrage js/kills js/kills-donnees js/effets-kills js/identifiant js/plan-montage js/marque js/lecture js/prerendu js/frise js/allure js/tache-export js/dire js/panneaux js/vignettes js/favoris js/panneau-texte js/panneau-couleur js/panneau-image js/panneau-fond js/panneau-son js/panneau-rendu js/panneau-recherche js/panneau-kills js/voix-off js/miniature js/plaque').split(' ').forEach(function (f) { var l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f + '.js'; document.head.append(l); });
 }); });
 </script>
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
 <main id="accueil">
-  <header><svg class="marque" viewBox="96 56 330 400" aria-hidden="true"><path d="M256 438L196 265L263 103" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L265 258L292 72" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L334 265L321 103" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L127 272L234 134" fill="none" stroke="#fffaf4" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L403 272L350 134" fill="none" stroke="#fffaf4" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/></svg><strong>Braise</strong></header>
+  <header><svg class="marque" viewBox="96 56 330 400" aria-hidden="true"><path d="M256 438L196 265L263 103" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L265 258L292 72" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L334 265L321 103" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L127 272L234 134" fill="none" stroke="#fffaf4" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L403 272L350 134" fill="none" stroke="#fffaf4" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/></svg><strong>Braise</strong><button type="button" id="compte" hidden></button></header>
   <div class="plaque"><canvas id="plaque" role="img" aria-label="Un coureur saute. Chaque trait est une image de la vidéo : en blanc celles qui sont filmées, en ambre celles que Braise crée entre elles."></canvas></div>
   <div class="cadence">
     <div><div id="cadence"></div>images par seconde</div>
@@ -42,7 +42,7 @@ requestAnimationFrame(function () { setTimeout(function () {
     </div>
   </div>
   <section id="projets" hidden><h2>Tes montages</h2><ul id="liste"></ul></section>
-  <p class="note">Gratuit, sans compte et sans filigrane. Tes vidéos restent sur ton appareil. <button type="button" id="inviter">Inviter un ami</button> <button type="button" id="version" title="Mesures de la dernière lecture"></button></p>
+  <p class="note"><span id="sans-compte">Gratuit, sans compte et sans filigrane. Tes vidéos restent sur ton appareil.</span> <a href="confidentialite/" id="vie-privee" hidden>Confidentialité</a> <button type="button" id="inviter">Inviter un ami</button> <button type="button" id="version" title="Mesures de la dernière lecture"></button></p>
 </main>
 
 <main id="atelier" hidden>

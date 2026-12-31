@@ -1,6 +1,7 @@
 {
-  // Cloudflare : publie le dossier public/ tel quel
+  // Cloudflare : publie le dossier public/ tel quel. serveur/ ne répond qu'à la connexion avec Google (/montage/google/…)
   "name": "marqueur-clip",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./public" }
+  "main": "serveur/index.js",
+  "assets": { "directory": "./public", "binding": "ASSETS" }
 }

@@ -58,6 +58,19 @@ export async function enregistrer(m) {
   const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, decoupes, kills, stylees, apercusFaits, ...reste } = m;
   await requete('medias', 'readwrite', (s) => s.put(reste));
 }
+/** Parmi ces fichiers, ceux qui ne sont pas sur l'appareil. */
+export async function manquants(ids) { const la = new Set(await requete('medias', 'readonly', (s) => s.getAllKeys())); return ids.filter((id) => !la.has(id) && !medias.has(id)); }
+/** De quoi reconnaître un fichier sur un autre appareil. */
+const ficheDe = (m) => ({ id: m.id, nom: m.nom, genre: m.genre, duree: m.duree, largeur: m.largeur, hauteur: m.hauteur, taille: m.fichier?.size ?? 0 });
+export async function fichesDe(ids) { const l = []; for (const id of ids) { const m = medias.get(id) ?? await requete('medias', 'readonly', (s) => s.get(id)); if (m) l.push(ficheDe(m)); } return l; }
+export const fichierDe = async (id) => (await requete('medias', 'readonly', (s) => s.get(id)))?.fichier ?? null;
+export async function oublier(id) { medias.delete(id); await requete('medias', 'readwrite', (s) => s.delete(id)).catch(() => {}); }
+// Ce qui a été fait à la main ou mesuré sur un fichier (suppression personnalisée, stabilisation) part avec lui sur un autre appareil. Le reste se recalcule.
+const rangerNombres = (x) => { if (x instanceof Float32Array || x instanceof Uint8Array) { const o = new Uint8Array(x.buffer, x.byteOffset, x.byteLength); let s = ''; for (let i = 0; i < o.length; i += 8192) s += String.fromCharCode(...o.subarray(i, i + 8192)); return { nombres: x instanceof Uint8Array ? 'u8' : 'f32', b: btoa(s) }; } return Array.isArray(x) ? x.map(rangerNombres) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, rangerNombres(v)])) : x === Infinity ? { infini: 1 } : x; };
+const sortirNombres = (x) => { if (x?.nombres) { const o = Uint8Array.from(atob(x.b), (c) => c.charCodeAt(0)); return x.nombres === 'u8' ? o : new Float32Array(o.buffer); } return x?.infini ? Infinity : Array.isArray(x) ? x.map(sortirNombres) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, sortirNombres(v)])) : x; };
+/** Renvoie { e : ce qui change quand il faut la renvoyer, contenu() }, ou null s'il n'y a rien. */
+export async function annexeDe(id) { const x = medias.get(id) ?? await preparations('readonly', (s) => s.get(id)).catch(() => null), k = Object.keys(x?.decoupes ?? {}).sort(); return x?.stab || k.length ? { e: `${x.stab ? 's' : ''}${k.length}${k.at(-1) ?? ''}`, contenu: () => JSON.stringify(rangerNombres({ stab: x.stab ?? null, decoupes: x.decoupes ?? null })) } : null; }
+export async function poserAnnexe(id, texte) { const m = medias.get(id); if (!m) return; const { stab, decoupes } = sortirNombres(JSON.parse(texte)); if (stab) m.stab = stab; if (decoupes) m.decoupes = decoupes; await garder(m); }
 export async function chargerMedias(ids) {
   const manquants = [];
   for (const id of ids) {
@@ -85,9 +98,9 @@ export async function pisteSon(e) {
   for (const a of [p, ...(await e.getAudioTracks()).filter((x) => x !== p)]) if (await a.canDecode()) return a;
   return null;
 }
-/** Importe un fichier. Rejette avec un message clair s'il est illisible. */
-export async function importer(fichier, { temporaire = false, nom = fichier.name } = {}) {
-  const m = { id: nouvelId(), nom: nom || 'Sans nom', fichier, genre: null, duree: 0, son: false, temporaire };
+/** Importe un fichier. Rejette avec un message clair s'il est illisible. id : pour remettre à sa place un fichier déjà utilisé par un montage. */
+export async function importer(fichier, { temporaire = false, nom = fichier.name, id = nouvelId() } = {}) {
+  const m = { id, nom: nom || 'Sans nom', fichier, genre: null, duree: 0, son: false, temporaire };
   if (fichier.type.startsWith('image/') && !/gif/.test(fichier.type)) {
     m.genre = 'image'; m.duree = 3;
     try { await preparer(m); } catch { throw new Error(`« ${m.nom} » : ce format d'image n'est pas lu par ton navigateur. Essaie en JPG ou PNG.`); }

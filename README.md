@@ -46,7 +46,7 @@ Police : Hanken Grotesk, licence SIL OFL (`public/hanken-licence.txt`).
 
 ## Braise, l'éditeur vidéo
 
-Tout se passe dans le navigateur : rien n'est envoyé, il n'y a ni serveur, ni compte, ni filigrane.
+Tout se passe dans le navigateur : sans se connecter, rien n'est envoyé. Le compte Google est facultatif (voir plus bas). Pas de filigrane.
 Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 
 | Fichier (`public/montage/js/`) | Rôle |
@@ -70,6 +70,8 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `etalonnage.js` | Couleur : roues, courbes, teintes, LUT, réglage automatique, accord entre deux clips |
 | `analyse.js`, `stabilisation.js` | Stabilisation, suivi d'un objet ou d'une personne, changements de plan |
 | `son.js` | Mélange, étirement sans changer la voix, débruitage, égaliseur, volume automatique, bruitages |
+| `compte.js`, `drive.js`, `identifiant.js` | Compte Google facultatif : bouton, sauvegarde des montages dans le Drive de la personne, envoi des vidéos par morceaux |
+| `absents.js` | Montage dont des fichiers ne sont pas sur l'appareil : les reprendre dans le Drive ou les rechoisir |
 | `medias.js`, `preparation.js` | Fichiers importés et préparation avant le montage : vignettes, forme d'onde, version légère |
 | `lecture.js` | Aperçu : lecture des vidéos et du son |
 | `export.js`, `ecriture.js` | Création du fichier (WebCodecs), par tranches de 2 s |
@@ -87,3 +89,19 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 - Design : noir, ivoire pour ce qui vient de l'utilisateur, ambre pour ce que l'appli crée ou règle. Chaque type de contenu a sa teinte sur la frise (`COULEURS` dans `frise.js`).
 - Images d'exemple des filtres, effets et transitions : `public/montage/exemples/` (correspondance dans `vignettes.js`).
 - Police de l'interface : Mona Sans, licence SIL OFL (`public/montage/polices/mona-sans-licence.txt`). Polices des textes : `public/montage/polices/LICENCES.txt`. Icônes : Phosphor, licence MIT. Stickers 3D : Fluent Emoji de Microsoft, licence MIT.
+
+### Connexion avec Google
+
+`serveur/index.js` est le seul code qui tourne chez Cloudflare. Il ne répond qu'à `/montage/google/…` et ne garde rien : l'autorisation
+de Google est chiffrée dans un cookie que la page ne peut pas lire. Les fichiers vont directement de l'appareil au Drive, avec l'accès
+`drive.file` (seulement les fichiers créés par Braise). Un montage changé sur deux appareils à la fois est gardé en deux versions.
+
+Pour l'activer :
+
+1. Sur console.cloud.google.com : un projet, l'API « Google Drive » activée, puis un client OAuth de type « Application Web ».
+   URI de redirection autorisé : `https://marqueur-clip.hassanecoulibaly2012.workers.dev/montage/google/retour`. Page de confidentialité : `/montage/confidentialite/`.
+   Audience « Externe », puis « Publier l'application » (en mode test, Google déconnecte tout le monde au bout de 7 jours).
+2. Dans Cloudflare, sur le Worker `marqueur-clip` : une variable de type « Secret » nommée `GOOGLE_SECRET`, avec le code secret du client. Il ne doit jamais être dans ce dépôt.
+3. L'identifiant du client (public) dans `public/montage/js/identifiant.js`. Tant qu'il est vide, le bouton n'apparaît pas.
+
+Essais : `node tests/outils.cjs google` (deux appareils, un faux Google en mémoire) et `tests/google.test.js` (le serveur).

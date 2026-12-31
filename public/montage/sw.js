@@ -1,12 +1,12 @@
 // Braise s'ouvre depuis l'appareil, sans attendre le réseau. Une nouvelle version est téléchargée d'un bloc à côté de l'ancienne, puis prend sa place en une fois : jamais un mélange des deux.
 // À chaque version : le même numéro ici, dans js/app.js et dans version.txt, puis node tests/empreinte.cjs --ecrire.
-const VERSION = 23, APPLI = `braise-appli-${VERSION}`;
+const VERSION = 24, APPLI = `braise-appli-${VERSION}`;
 // Empreinte de tous les fichiers ci-dessous réunis : pendant une publication, le serveur peut donner quelques secondes un mélange d'anciens et de nouveaux.
-const EMPREINTE = '89cc60bd90acbc2b';
+const EMPREINTE = 'c5232e33ea24848a';
 // Les grosses bibliothèques (vendor/), les polices et les images d'exemple ne changent pas d'une version à l'autre. Change CACHE si tu en remplaces une.
 const CACHE = 'braise-v10', FIXE = /\/(vendor|polices|exemples)\//;
 const FICHIERS = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg',
-  ...['affichage', 'allure', 'apercu-vif', 'prerendu', 'app', 'analyse', 'arbres', 'cadrage', 'chaleur', 'decoupe', 'detourage', 'ecriture', 'effets-kills', 'etalonnage', 'export', 'favoris', 'fond', 'frise', 'grilles', 'icones', 'kills', 'kills-donnees', 'lecture', 'lecture-ouvrier', 'dire', 'marque', 'matieres', 'voix-off', 'voix-ouvrier', 'medias', 'miniature', 'montage-auto', 'mots-kills', 'moteur', 'panneau-couleur', 'panneau-fond', 'panneau-image', 'panneau-kills', 'panneau-recherche', 'panneau-rendu', 'panneau-son', 'panneau-texte', 'panneaux', 'parcours', 'personnage', 'plan-montage', 'plaque', 'polices', 'preparation', 'projet', 'realisme', 'releve', 'releve-ouvrier', 'relief', 'relief-ouvrier', 'rendu', 'shaders', 'sol', 'son', 'soustitres', 'stabilisation', 'stickers', 'tache-export', 'texte', 'ui', 'vignettes'].map((n) => `js/${n}.js`)];
+  ...['affichage', 'allure', 'apercu-vif', 'prerendu', 'app', 'analyse', 'arbres', 'absents', 'cadrage', 'chaleur', 'compte', 'decoupe', 'detourage', 'drive', 'ecriture', 'effets-kills', 'etalonnage', 'export', 'favoris', 'fond', 'frise', 'grilles', 'icones', 'identifiant', 'kills', 'kills-donnees', 'lecture', 'lecture-ouvrier', 'dire', 'marque', 'matieres', 'voix-off', 'voix-ouvrier', 'medias', 'miniature', 'montage-auto', 'mots-kills', 'moteur', 'panneau-couleur', 'panneau-fond', 'panneau-image', 'panneau-kills', 'panneau-recherche', 'panneau-rendu', 'panneau-son', 'panneau-texte', 'panneaux', 'parcours', 'personnage', 'plan-montage', 'plaque', 'polices', 'preparation', 'projet', 'realisme', 'releve', 'releve-ouvrier', 'relief', 'relief-ouvrier', 'rendu', 'shaders', 'sol', 'son', 'soustitres', 'stabilisation', 'stickers', 'tache-export', 'texte', 'ui', 'vignettes'].map((n) => `js/${n}.js`)];
 const FIXES = ['vendor/mediabunny.js', 'vendor/aac.js', 'vendor/reconstruction/x2.bin',
   // Les autres polices sont gardées dès qu'elles ont servi une fois
   ...['mona-sans', 'gabarito', 'anton', 'bangers', 'bebas-neue', 'pacifico', 'permanent-marker', 'press-start-2p', 'poppins', 'playfair'].map((n) => `polices/${n}.woff2`),
@@ -30,8 +30,8 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
   await self.clients.claim();
 })()));
 self.addEventListener('fetch', (e) => {
-  const u = new URL(e.request.url), page = e.request.mode === 'navigate';
-  if (e.request.method !== 'GET' || u.origin !== location.origin || e.request.headers.has('range') || u.pathname.endsWith('/version.txt') || (page && u.searchParams.has('sanscache'))) return;
+  const u = new URL(e.request.url), page = e.request.mode === 'navigate', accueil = new URL('./', location.href).pathname;
+  if (e.request.method !== 'GET' || u.origin !== location.origin || e.request.headers.has('range') || u.pathname.endsWith('/version.txt') || (page && (u.searchParams.has('sanscache') || ![accueil, `${accueil}index.html`].includes(u.pathname)))) return; // la connexion avec Google et la page de confidentialité passent toujours par le réseau
   e.respondWith((async () => {
     const c = await caches.open(FIXE.test(u.pathname) ? CACHE : APPLI), cle = page ? './' : e.request, garde = await c.match(cle, { ignoreSearch: true, ignoreVary: true }); if (garde) return garde;
     const r = await fetch(e.request); if (r.ok) c.put(cle, r.clone()).catch(() => {}); return r;
