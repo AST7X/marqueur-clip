@@ -208,7 +208,7 @@ function preparerStyles() {
 if (TACTILE && globalThis.visualViewport) {
   const v = visualViewport; let prevu = 0, haute = 0, large0 = 0;
   const ajuster = () => {
-    prevu = 0; if (innerWidth !== large0) { large0 = innerWidth; haute = 0; } haute = Math.max(haute, innerHeight); const z = $('#atelier'), e = document.activeElement, ecrit = !!app.p && v.scale < 1.05 && z.contains(e) && e.matches('textarea,input:not([type=range],[type=checkbox],[type=color],[type=file])'), oui = ecrit && haute - v.height > 120, avant = z.classList.contains('clavier');
+    prevu = 0; if (innerWidth !== large0) { large0 = innerWidth; haute = 0; } haute = Math.max(haute, innerHeight); const z = $('#atelier'), e = document.activeElement, ecrit = !!app.p && v.scale < 1.05 && $('#panneau').contains(e) && e.matches('textarea,input:not([type=range],[type=checkbox],[type=color],[type=file])'), oui = ecrit && haute - v.height > 120, avant = z.classList.contains('clavier');
     if (oui) { z.style.setProperty('--vue', `${Math.round(v.height)}px`); z.style.setProperty('--decale', `${Math.round(v.offsetTop)}px`); } if (oui === avant) return; z.classList.toggle('clavier', oui); if (oui) e.scrollIntoView({ block: 'nearest' }); else if (scrollY) scrollTo(0, 0);
   }, bientot = () => { prevu ||= requestAnimationFrame(ajuster); };
   for (const e of ['resize', 'scroll']) v.addEventListener(e, bientot); for (const e of ['focusin', 'focusout']) addEventListener(e, bientot);
