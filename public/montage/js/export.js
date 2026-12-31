@@ -9,7 +9,7 @@ import { tempsSource, vitesseA, dureeProjet, finClip, borner, debit } from './pr
 import * as S from './shaders.js';
 import { chargerPolicesDe } from './polices.js';
 import { chargerReseau, veutRelief } from './rendu.js';
-import { mesurerRelief, reliefManquant, fermerRelief } from './relief.js';
+import { mesurerRelief, reliefAFaire, fermerRelief } from './relief.js';
 import { retenir } from './fond.js';
 import { chargerMatieres } from './matieres.js';
 import { TACTILE } from './ui.js';
@@ -180,7 +180,7 @@ async function destination() {
   return { cible: new MB.StreamTarget(flux, options), fichier: async () => new Blob([vue], { type: 'video/mp4' }) };
 }
 /** Attend que le montage ne joue plus et que l'écran ne soit plus touché. Renvoie le temps passé à attendre. */
-const ceder = async (signal, dire) => { let t0 = 0; while (occupe() && !signal?.aborted) { t0 ||= performance.now(); dire(occupe()); await pause(120); } return t0 ? performance.now() - t0 : 0; };
+const ceder = async (signal, dire) => { let t0 = 0; while (occupe() && !signal?.aborted) { t0 ||= performance.now(); if (occupe() === 'lecture' && performance.now() - t0 > 900) dire('lecture'); await pause(120); } return t0 ? performance.now() - t0 : 0; };
 const auPremierPlan = () => (TACTILE && document.hidden ? new Promise((ok) => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); ok(); } }; document.addEventListener('visibilitychange', f); }) : null);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -201,8 +201,9 @@ async function creer(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true,
   if (visuels.some((c) => (c.rendu ?? rendu)?.agrandir)) { suivi({ etape: 'Chargement du rendu IA', avance: 0 }); try { await chargerReseau(); } catch (e) { console.warn(e); throw new Error('Le rendu IA n’a pas pu se charger. Vérifie ta connexion et réessaie.'); } }
   if (visuels.some((c) => veutRelief(c.rendu ?? rendu))) { suivi({ etape: 'Chargement des matières', avance: 0 }); try { await chargerMatieres(); } catch (e) { console.warn(e); throw new Error('Les matières du Style DLSS 5 n’ont pas pu se charger. Vérifie ta connexion et réessaie.'); } }
   await retenir(true); // une analyse en arrière-plan ? l'export reprend là où elle en est, et les autres attendent leur tour
-  const plats = visuels.filter((c) => veutRelief(c.rendu ?? rendu) && reliefManquant(medias.get(c.media), c.de, c.a).length), aVoir = plats.reduce((s, c) => s + Math.max(0.5, c.a - c.de), 0); let vus = 0;
-  try { for (const c of plats) { const d = Math.max(0.5, c.a - c.de); await mesurerRelief(medias.get(c.media), c.de, c.a, (v) => suivi({ etape: `Analyse du relief, ${Math.floor(((vus + v * d) / aVoir) * 100)} %`, avance: (vus + v * d) / aVoir }), signal); vus += d; } }
+  const plats = visuels.filter((c) => veutRelief(c.rendu ?? rendu) && reliefAFaire(medias.get(c.media), c.de, c.a)), aVoir = plats.reduce((s, c) => s + Math.max(0.5, c.a - c.de), 0), reperes = []; let vus = 0;
+  const dire = (part) => { const ici = performance.now(); reperes.push([part, ici]); while (reperes.length > 2 && ici - reperes[1][1] > 30000) reperes.shift(); const [p0, t0] = reperes[0]; suivi({ etape: `Étape 1 sur 2, analyse du relief : ${Math.floor(part * 100)} %`, avance: part, reste: ici - t0 > 6000 && part - p0 > 0.004 ? ((1 - part) * (ici - t0)) / (part - p0) / 1000 : null }); };
+  try { for (const c of plats) { const d = Math.max(0.5, c.a - c.de); await mesurerRelief(medias.get(c.media), c.de, c.a, (v) => dire((vus + v * d) / aVoir), signal); vus += d; } }
   catch (e) { verifier(); console.warn(e); throw new Error('L’analyse du relief n’a pas marché. Vérifie ta connexion et réessaie, ou coupe le Style DLSS 5.'); }
   verifier(); fermerRelief(); if (!TACTILE) retenir(false); // le réseau pèse lourd : on rend sa mémoire avant l'encodage. Sur téléphone, les autres analyses attendent la fin
   const { cible, fichier, nom: stock } = await destination(); if (stock) gardes.add(stock);
@@ -258,7 +259,7 @@ async function creer(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true,
         await tranches.ouvrir();
         for (; i < n; i++) {
           verifier(); const cache = performance.now(); if (TACTILE && document.hidden) { await auPremierPlan(); attente += performance.now() - cache; }
-          attente += await ceder(signal, (raison) => suivi({ etape: raison === 'lecture' ? 'En pause pendant la lecture' : 'En pause', avance: i / n, attente: raison, images: n })); verifier();
+          attente += await ceder(signal, (raison) => suivi({ etape: raison === 'lecture' ? 'Attend la fin de la lecture' : 'En pause', avance: i / n, attente: raison, images: n })); verifier();
           if (i % Math.round(ips) === 0) await etapeSon(i / ips + 1);
           await rendre(i);
           const ici = performance.now();

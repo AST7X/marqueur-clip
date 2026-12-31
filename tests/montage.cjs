@@ -164,7 +164,7 @@ require('./commun.cjs')({
     const part = () => app(() => Number(document.querySelector('.tache-export').style.getPropertyValue('--part'))), lire = () => page.innerText('.tache-export');
     await page.waitForFunction(() => Number(document.querySelector('.tache-export')?.style.getPropertyValue('--part')) > 0.02);
     // Lecture : la création laisse la place, puis repart
-    await app(() => app.aller(0)); await page.click('#jouer'); await page.waitForFunction(() => /en pause/.test(document.querySelector('.tache-export').innerText)); const a = await part(); await page.waitForTimeout(500); assert.equal(await part(), a, 'elle attend pendant la lecture'); await page.click('#jouer');
+    await app(() => app.aller(0)); await page.click('#jouer'); await page.waitForFunction(() => /attend la fin/.test(document.querySelector('.tache-export').innerText)); const a = await part(); await page.waitForTimeout(500); assert.equal(await part(), a, 'elle attend pendant la lecture'); await page.click('#jouer');
     await page.waitForFunction((a) => Number(document.querySelector('.tache-export').style.getPropertyValue('--part')) > a, a); ok('la vidéo se crée pendant le montage, et laisse la place à la lecture');
     // Le montage change : la vidéo demandée, elle, ne change pas
     await app(() => { app.p.principale.shift(); app.outilsTests.P.enchainer(app.p); app.change(); }); assert.equal(await page.locator('.r-principale .clip').count(), 1);

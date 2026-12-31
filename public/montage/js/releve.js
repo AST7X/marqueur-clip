@@ -1,5 +1,5 @@
 // Première partie de l'analyse d'un clip : ses images utiles et les points suivis d'une image à l'autre. Travail fait par des ouvriers, à côté de la page.
-import { parcourir } from './parcours.js';
+import { parcourir, instantanes } from './parcours.js';
 import { correspondances, ajusterSol } from './sol.js';
 import { pinceau, zonesFixes } from './grilles.js';
 
@@ -20,9 +20,11 @@ export async function relever({ source, de, a, ips, k0, k1, cote, L, H, sansImag
   }, { ips: 60 });
   for (; u.U <= k1; u = neuf(u.U + 1)) rendre(u);
 }
-/** Affichage du jeu, d'après une vingtaine d'images du passage. */
-export async function affichage({ J, vl, vh }) {
-  const vue = pinceau(vl, vh), vues = []; for (const j of J) { const im = await createImageBitmap(new Blob([j], { type: 'image/jpeg' })); vue.drawImage(im, 0, 0, vl, vh); im.close(); const v = vue.getImageData(0, 0, vl, vh).data, f = new Float32Array(vl * vh); for (let o = 0; o < f.length; o++) f[o] = (0.2126 * v[o * 4] + 0.7152 * v[o * 4 + 1] + 0.0722 * v[o * 4 + 2]) / 255; vues.push(f); }
+/** Affichage du jeu, d'après une vingtaine d'images du passage : J (JPEG ou images), ou des instants à lire dans la source. */
+export async function affichage({ J, source, instants, vl, vh }) {
+  const vue = pinceau(vl, vh), vues = [], voir = () => { const v = vue.getImageData(0, 0, vl, vh).data, f = new Float32Array(vl * vh); for (let o = 0; o < f.length; o++) f[o] = (0.2126 * v[o * 4] + 0.7152 * v[o * 4 + 1] + 0.0722 * v[o * 4 + 2]) / 255; vues.push(f); };
+  if (J) for (const j of J) { const im = j instanceof ImageBitmap ? j : await createImageBitmap(new Blob([j], { type: 'image/jpeg' })); vue.drawImage(im, 0, 0, vl, vh); im.close(); voir(); }
+  else await instantanes(source, instants, (s) => { s.draw(vue, 0, 0, vl, vh); voir(); });
   const d = zonesFixes(vues, vl, vh); return d && { d, l: vl, h: vh };
 }
 export const sols = ({ PS, hud }) => PS.map((p) => ajusterSol(p, hud));

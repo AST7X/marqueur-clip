@@ -2,11 +2,17 @@
 import { h, bouton, message, pile } from './ui.js';
 import { Arret } from './parcours.js';
 import { medias, chargerMedias, analysesCommencees, lirePartiels, oublierPartiels } from './medias.js';
-import { mesurerRelief, reliefAFaire, fermerRelief, enAttente } from './relief.js';
+import { mesurerRelief, reliefAFaire, fermerRelief, enAttente, attenteVisible, SOBRE } from './relief.js';
 
 const file = []; let arret = null, tour = null, pastille = null, ecran = null, quandFini = () => {};
 export const surFin = (f) => { quandFini = f; };
 export const enCours = () => !!tour;
+// Sur un téléphone, seuls les clips pour lesquels on l'a demandé sont calculés d'avance ; la demande survit à la fermeture de la page
+const VOULUS = 'braise-voulus', lireVoulus = () => { try { return JSON.parse(localStorage.getItem(VOULUS) ?? '[]'); } catch { return []; } };
+/** Vrai si ce fichier peut être calculé en arrière-plan. */
+export const estVoulu = (id) => !SOBRE || lireVoulus().includes(id);
+/** Note que la personne veut, ou ne veut plus, calculer ce fichier d'avance. */
+export function vouloir(id, oui) { try { const l = lireVoulus().filter((x) => x !== id); if (oui) l.push(id); if (l.length) localStorage.setItem(VOULUS, JSON.stringify(l.slice(-30))); else localStorage.removeItem(VOULUS); } catch { /* stockage refusé */ } }
 /** Vrai si ce fichier est en train d'être analysé, ou attend son tour. */
 export const enAnalyse = (id) => file.some((t) => t.m.id === id);
 
@@ -22,8 +28,8 @@ function montrer(part, reste) {
 }
 function ecrire() {
   if (!pastille) return; if (!etat) { pastille.querySelector('b').textContent = 'Analyse du clip'; pastille.querySelector('small').textContent = 'un instant'; return; }
-  const [part, reste] = etat, attend = enAttente(); pastille.style.setProperty('--part', part); pastille.classList.toggle('pause', !!attend);
-  pastille.querySelector('b').textContent = `Analyse ${Math.floor(part * 100)} %`; pastille.querySelector('small').textContent = attend ? 'en pause' : reste ? duree(reste) : 'tu peux continuer';
+  const [part, reste] = etat, attend = attenteVisible(); pastille.style.setProperty('--part', part); pastille.classList.toggle('pause', !!attend);
+  pastille.querySelector('b').textContent = `Analyse ${Math.floor(part * 100)} %`; pastille.querySelector('small').textContent = attend ? 'attend la fin de la lecture' : reste ? duree(reste) : 'tu peux continuer';
 }
 async function tourner() {
   let actif = 0, vu = performance.now(), faits = 0; const reperes = []; veiller();
@@ -48,13 +54,14 @@ export function analyserEnFond(l) {
   if (file.length) demarrer(); if (retenu && file.length) message('L’analyse commencera quand ta vidéo sera créée.');
 }
 /** Arrête tout et oublie ce qui était commencé. */
-async function stopper() { const l = file.map((t) => t.m); await suspendre(); for (const m of l) await oublierPartiels(m); }
+async function stopper() { const l = file.map((t) => t.m); for (const m of l) vouloir(m.id, false); await suspendre(); for (const m of l) await oublierPartiels(m); }
 async function suspendre() { file.splice(1); arret?.abort(); await tour; }
 /** Pendant un export, les analyses attendent : ce qui est fait est gardé, et la suite reprend quand on les relâche. */
 export async function retenir(v) { if (v === retenu) return; retenu = v; if (v) { const l = [...file]; arret?.abort(); await tour; for (const t of l) if (!file.includes(t)) file.push(t); } else if (file.length) demarrer(); }
 /** Au démarrage : reprend les analyses coupées par la fermeture de la page. */
 export async function reprendre() {
   for (const id of await analysesCommencees()) {
+    if (!estVoulu(id)) continue; // ce qui est fait reste gardé : l'export s'en servira
     await chargerMedias([id]); const m = medias.get(id); if (!m) continue; const l = new Map((await lirePartiels(m)).filter((p) => p.J && reliefAFaire(m, p.de, p.a)).map((p) => [`${p.de}_${p.a}`, p]));
     if (!l.size) { await oublierPartiels(m); continue; } for (const p of l.values()) file.push({ m, de: p.de, a: p.a, d: Math.max(0.5, p.a - p.de) });
   }

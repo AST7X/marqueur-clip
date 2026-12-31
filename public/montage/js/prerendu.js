@@ -6,7 +6,7 @@ import { Images, choisirEncodeur } from './export.js';
 import { medias, garder, relireCopies } from './medias.js';
 import { veutRelief } from './rendu.js';
 import { chargerMatieres } from './matieres.js';
-import { enAttente, reliefManquant } from './relief.js';
+import { enAttente, attenteVisible, reliefManquant } from './relief.js';
 import { h, bouton, pile, TACTILE } from './ui.js';
 import { Rythme } from './chaleur.js';
 import * as P from './projet.js';
@@ -37,25 +37,27 @@ export function copiePour(c, m, p) {
 /** Grand côté de la copie : plus fine quand le format agrandit l'image (un clip couché dans une vidéo debout). */
 const coteDe = (m, large) => Math.min(large ? (TACTILE ? 1600 : 1920) : 1280, Math.max(m.largeur, m.hauteur)), assezFine = (s, m, large) => Math.max(s.l, s.h) >= coteDe(m, large) - 2;
 /** Prochaine copie à faire pour ce montage, ou null. */
-function suivante(p) {
-  const l = new Map(); for (const c of [...p.principale, ...p.calques]) { const m = utile(c); if (!m || refuses.has(`${m.id}|${cleDe(c.rendu)}`)) continue; const cle = `${m.id}|${cleDe(c.rendu)}`, x = l.get(cle) ?? { m, rendu: c.rendu, cle: cleDe(c.rendu), t: new Map(), large: false }; for (const [k, id] of tranchesDe(c, m, p)) x.t.set(k, id); const r = P.rapport(p, medias); x.large ||= r < (m.largeur / m.hauteur) * 0.8; l.set(cle, x); }
+function suivante(p, permis = () => true) {
+  const l = new Map(); for (const c of [...p.principale, ...p.calques]) { const m = utile(c); if (!m || !permis(m.id) || refuses.has(`${m.id}|${cleDe(c.rendu)}`)) continue; const cle = `${m.id}|${cleDe(c.rendu)}`, x = l.get(cle) ?? { m, rendu: c.rendu, cle: cleDe(c.rendu), t: new Map(), large: false }; for (const [k, id] of tranchesDe(c, m, p)) x.t.set(k, id); const r = P.rapport(p, medias); x.large ||= r < (m.largeur / m.hauteur) * 0.8; l.set(cle, x); }
   for (const x of l.values()) { const fait = x.m.stylees?.find((s) => s.cle === x.cle); if (x.t.size * PAS <= MAX && !(fait && assezFine(fait, x.m, x.large) && contient(fait, x.t))) return x; } return null;
 }
 const refuses = new Set(); let travail = null, pastille = null, reste = null; // reste : tranches déjà faites d'une copie interrompue
-export const enPreparation = () => !!travail;
+export const enPreparation = (id) => !!travail && (!id || travail.x.m.id === id);
+/** Oublie qu'une copie avait été refusée : on la redemande. */
+export const redemander = (id) => { for (const k of refuses) if (k.startsWith(`${id}|`)) refuses.delete(k); };
 export function arreter() { travail?.ctl.abort(); }
 
 /** À appeler quand rien ne se passe : commence la prochaine copie s'il y en a une à faire. ok() : faux quand le travail doit s'arrêter ; pret() : une copie vient d'être finie. */
-export function preparerApercus(p, ok, pret) {
-  if (travail || !p) return; const x = suivante(p); if (!x) return;
-  const ctl = new AbortController(); travail = { ctl, x, p, actif: 0, vu: performance.now() };
-  fabriquer(x, (v) => montrer(v), ctl.signal, () => { if (!ok()) return false; const s = suivante(p); return s?.m === x.m && s.cle === x.cle; }).then(pret)
-    .catch((e) => { if (!ctl.signal.aborted && !e.voulu) { console.warn('Aperçu réaliste', e); refuses.add(`${x.m.id}|${x.cle}`); } }).finally(() => { travail = null; pastille?.remove(); pastille = null; });
+export function preparerApercus(p, ok, pret, permis, refuse = () => {}) {
+  if (travail || !p) return false; const x = suivante(p, permis); if (!x) return false;
+  const ctl = new AbortController(); travail = { ctl, x, p, actif: 0, vu: performance.now(), refuse };
+  fabriquer(x, (v) => montrer(v), ctl.signal, () => { if (!ok()) return false; const s = suivante(p, permis); return s?.m === x.m && s.cle === x.cle; }).then(() => pret(x.m.id))
+    .catch((e) => { if (!ctl.signal.aborted && !e.voulu) { console.warn('Aperçu réaliste', e); refuses.add(`${x.m.id}|${x.cle}`); } }).finally(() => { travail = null; pastille?.remove(); pastille = null; }); return true;
 }
 function montrer(part) {
-  if (!pastille) { pastille = h('div.fond-tache.apercu-tache', { role: 'status' }, h('i'), h('span', {}, h('b'), h('small')), bouton('', () => { const { x } = travail ?? {}; if (x) refuses.add(`${x.m.id}|${x.cle}`); arreter(); }, { ic: 'fermer', 'aria-label': 'Arrêter la préparation de l’aperçu' })); pile().append(pastille); }
-  const attend = !!enAttente(), t = travail, ici = performance.now(); if (t) { if (!attend) t.actif += Math.min(2000, ici - t.vu); t.vu = ici; t.debut ??= part; } // le temps restant ne compte que les moments où le calcul avance
-  const s = t?.actif > 5000 && part - t.debut > 0.02 ? ((1 - part) * t.actif) / (part - t.debut) / 1000 : 0; pastille.classList.toggle('pause', attend); pastille.style.setProperty('--part', part); pastille.querySelector('b').textContent = `Aperçu réaliste ${Math.floor(part * 100)} %`; pastille.querySelector('small').textContent = attend ? 'en pause' : !s ? 'tu peux continuer' : s < 50 ? 'bientôt prêt' : `encore ${Math.round(s / 60) || 1} min`;
+  if (!pastille) { pastille = h('div.fond-tache.apercu-tache', { role: 'status' }, h('i'), h('span', {}, h('b'), h('small')), bouton('', () => { const { x, refuse } = travail ?? {}; if (x) { refuses.add(`${x.m.id}|${x.cle}`); refuse(x.m.id); } arreter(); }, { ic: 'fermer', 'aria-label': 'Arrêter la préparation de l’aperçu' })); pile().append(pastille); }
+  const attend = !!enAttente(), dit = attenteVisible(), t = travail, ici = performance.now(); if (t) { if (!attend) t.actif += Math.min(2000, ici - t.vu); t.vu = ici; t.debut ??= part; } // le temps restant ne compte que les moments où le calcul avance
+  const s = t?.actif > 5000 && part - t.debut > 0.02 ? ((1 - part) * t.actif) / (part - t.debut) / 1000 : 0; pastille.classList.toggle('pause', dit); pastille.style.setProperty('--part', part); pastille.querySelector('b').textContent = `Aperçu réaliste ${Math.floor(part * 100)} %`; pastille.querySelector('small').textContent = dit ? 'attend la fin de la lecture' : !s ? 'tu peux continuer' : s < 50 ? 'bientôt prêt' : `encore ${Math.round(s / 60) || 1} min`;
 }
 
 /** Calcule les tranches qui manquent, reprend les autres de la copie d'avant, et range le tout dans une seule vidéo. voulu() : faux dès que le montage n'en a plus besoin. */

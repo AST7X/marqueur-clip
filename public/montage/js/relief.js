@@ -24,7 +24,7 @@ const COEURS = navigator.hardwareConcurrency || 2; let ensemble = (navigator.dev
 const temoin = (v) => { try { if (v) localStorage.setItem('braise-double', 'en cours'); else if (localStorage.getItem('braise-double') === 'en cours') localStorage.removeItem('braise-double'); } catch { /* stockage refusé */ } };
 try { const x = TACTILE && localStorage.getItem('braise-double'); if (x) { localStorage.setItem('braise-double', 'non'); ensemble = 1; } } catch { /* stockage refusé */ }
 if (globalThis.document) { document.addEventListener('visibilitychange', () => { if (document.hidden) temoin(false); else if (mesureurs.some((x, w) => w && x)) temoin(true); }); addEventListener('pagehide', () => temoin(false)); }
-const mesurer = (w, x) => (mesureurs[w] ??= (w && temoin(true), ouvrir('./relief-ouvrier.js'))).demander({ fils: borner(Math.floor(COEURS / ensemble), 1, ensemble > 1 ? 2 : 4), ...x }), fermerUn = (w) => { const x = mesureurs[w]; mesureurs[w] = null; x?.fermer(); };
+const mesurer = (w, x, transferts = []) => (mesureurs[w] ??= (w && temoin(true), ouvrir('./relief-ouvrier.js'))).demander({ fils: borner(Math.floor(COEURS / ensemble), 1, ensemble > 1 ? 2 : 4), ...x }, transferts), fermerUn = (w) => { const x = mesureurs[w]; mesureurs[w] = null; x?.fermer(); };
 /** Libère la mémoire du réseau : il pèse lourd sur un téléphone. */
 export function fermerRelief() { for (let w = 0; w < mesureurs.length; w++) fermerUn(w); temoin(false); }
 
@@ -33,11 +33,14 @@ export function reliefManquant(m, de, a) {
   if (m.genre === 'image') return m.reliefs?.length ? [] : [[0, 0]];
   let l = [[Math.max(0, de), Math.min(m.duree, a)]]; for (const z of m.reliefs ?? []) l = l.flatMap(([x, y]) => (z.a <= x || z.de >= y ? [[x, y]] : [[x, z.de], [z.a, y]])); const vu = (m.reliefs ?? []).some((z) => z.a > de && z.de < a); return l.filter(([x, y]) => y - x > (vu ? 0.12 : 0)); // un bout de moins de 0,12 s se passe de mesure s'il touche un passage déjà mesuré
 }
-let occupe = () => false;
-/** Le calcul laisse la place à la lecture : f() dit si le montage est en train de jouer. */
+let occupe = () => null;
+/** Le calcul laisse la place à la lecture : f() dit ce qui occupe le montage, 'lecture' ou 'main', ou rien. */
 export const laisserPasser = (f) => { occupe = f; };
 /** Vrai quand l'analyse doit attendre : le montage joue, la main est sur l'écran, ou l'appli est quittée. */
-export const enAttente = () => (TACTILE && document.hidden ? 'quitte' : occupe() ? 'occupe' : null);
+export const enAttente = () => (TACTILE && document.hidden ? 'quitte' : occupe() || null);
+let lit = 0;
+/** Attente à montrer à l'écran : seulement quand une lecture dure. Un doigt sur la frise ne met rien en pause aux yeux de la personne : le calcul reprend dès qu'il se lève. */
+export const attenteVisible = () => { if (enAttente() !== 'lecture') { lit = 0; return false; } lit ||= performance.now(); return performance.now() - lit > 1500; };
 const libre = async (signal) => { while (enAttente() && !signal?.aborted) await dodo(200); if (signal?.aborted) throw new Arret('Arrêté'); };
 /** Rejette si, au retour dans l'appli, le calcul n'avance plus : le téléphone a pu fermer le lecteur vidéo. fait() compte les étapes finies. */
 const bloqueAuRetour = (fait, signal) => new Promise((_, non) => { document.addEventListener('visibilitychange', async () => { if (document.hidden) return; const n = fait(); let calme = 0; while (calme < 3500 && fait() === n && !document.hidden && !signal.aborted) { await dodo(250); if (!enAttente()) calme += 250; } if (calme >= 3500 && fait() === n) non(new Error('Lecture arrêtée')); }, { signal }); });
@@ -96,7 +99,9 @@ async function relever(m, de, a, cle, gardes, suivi, signal, ancien = null) {
   } catch (e) { if (signal?.aborted) throw new Arret('Arrêté'); throw e; } finally { stop(); signal?.removeEventListener('abort', stop); }
 }
 const pair = (v) => Math.max(14, Math.round(v / 14) * 14), taillesDe = (m) => { const asp = m.largeur / m.hauteur; return [pair(asp >= 1 ? COTE : COTE * asp), pair(asp >= 1 ? COTE / asp : COTE)]; };
-async function passage(m, de, a, gardes, suivi, signal) {
+let passages = 0;
+async function passage(...x) { passages++; try { return await mesurerPassage(...x); } finally { passages--; } }
+async function mesurerPassage(m, de, a, gardes, suivi, signal) {
   const photo = m.genre === 'image', [L, H] = taillesDe(m), k = GARDE / COTE, l = Math.round(L * k), h = Math.round(H * k), q = REPERE / COTE, rl = Math.round(L * q), rh = Math.round(H * q), cle = cleDe(de, a), part = photo ? 0 : RELEVE, D = [], I = [], E = [], bas = [], haut = [];
   for (const p of gardes.filter((x) => x.D).sort((x, y) => x.i - y.i)) if (p.i === D.length) { D.push(...p.D); E.push(...p.E); bas.push(...p.bas); haut.push(...p.haut); }
   const r = photo ? { T: [0], J: [null], hud: null, sol: { T: [], H: [] } } : gardes.find((p) => p.J && p.U === undefined) ?? await relever(m, de, a, cle, gardes, (v) => suivi(v * part), signal), n = r.T.length;
@@ -129,9 +134,29 @@ async function passage(m, de, a, gardes, suivi, signal) {
   const fini = { de: photo ? 0 : de, a: photo ? Infinity : a, T: r.T, D, I, E, bas: b, haut: z.map((v, i) => Math.max(v, b[i] + 1e-3)), coupes, l, h, rl, rh, hud: r.hud, sol: r.sol, id: `${m.id}-${de.toFixed(2)}-${a.toFixed(2)}` };
   if (r.P) fini.sol = { ...r.sol, C: await arbres(fini, r.P) }; return fini;
 }
+// ---------- Relief d'une seule image ----------
+/** Sur un téléphone, rien n'est calculé d'avance pendant qu'on monte : ça le ferait chauffer. Seule l'image arrêtée à l'écran est mesurée, en une ou deux secondes. Le clip entier l'est pendant l'export, ou quand on le demande. */
+export const SOBRE = TACTILE;
+const SEULS = 8, OUBLI = 40000; let minuterie = 0;
+/** Affichage du jeu, d'après les vignettes du clip, ou des images prises exprès si le clip est court. */
+async function cadresDe(m) {
+  const l = m.vignettes?.liste ?? [], asp = m.largeur / m.hauteur, vl = asp >= 1 ? 480 : Math.round(480 * asp), vh = asp >= 1 ? Math.round(480 / asp) : 480, w = ouvrir('./releve-ouvrier.js'), n = 16;
+  try { if (l.length < n) return await w.demander({ tache: 'affichage', source: { fichier: m.fichier, legere: m.legere, largeur: m.largeur, hauteur: m.hauteur }, instants: Array.from({ length: n }, (_, i) => ((i + 0.5) / n) * m.duree), vl, vh }); const J = await Promise.all(Array.from({ length: n }, (_, i) => createImageBitmap(l[Math.floor(((i + 0.5) / n) * l.length)]))); return await w.demander({ tache: 'affichage', J, vl, vh }, J); } finally { w.fermer(); }
+}
+/** Mesure une seule image (toile, vignette ou points) du clip, prise à l'instant t. Renvoie un relief d'une image, comme pour une photo. */
+export async function mesurerImage(m, t, image, cle = t.toFixed(3)) {
+  const [L, H] = taillesDe(m), k = GARDE / COTE, q = REPERE / COTE, l = Math.round(L * k), h = Math.round(H * k), rl = Math.round(L * q), rh = Math.round(H * q); clearTimeout(minuterie);
+  try {
+    const j = await createImageBitmap(image); m.cadres ??= cadresDe(m).catch((e) => { console.warn('Affichage du jeu', e); return null; });
+    const [x, hud] = await Promise.all([mesurer(0, { j, mesure: true, L, H, l, h, rl, rh }, [j]), m.cadres]);
+    return { id: `${m.id}-i${cle}`, de: t, a: t, T: [t], D: [x.D], I: [x.I], E: [x.E], bas: [x.bas], haut: [Math.max(x.haut, x.bas + 1e-3)], coupes: [0], l, h, rl, rh, hud, sol: { T: [], H: [] } };
+  } finally { clearTimeout(minuterie); minuterie = setTimeout(() => { if (!passages) fermerRelief(); }, OUBLI); } // le réseau pèse lourd : il ne reste pas en mémoire si on ne s'en sert plus
+}
+export const tailleMesure = (m) => taillesDe(m);
+export const garderSeul = (m, z) => { m.seuls = [z, ...(m.seuls ?? []).filter((x) => x.id !== z.id)].slice(0, SEULS); };
 /** Relief utile à l'instant source s : { z, k, u } — entre la mesure k et la suivante, à la fraction u — ou null. */
 export function reliefA(id, s) {
-  const m = medias.get(id), z = m?.reliefs?.find((x) => s >= x.de - 0.05 && s <= x.a + 0.05); if (!z) return null; const { T } = z; let a = 0, b = T.length - 1;
+  const m = medias.get(id), z = m?.reliefs?.find((x) => s >= x.de - 0.05 && s <= x.a + 0.05); if (!z) { const seul = m?.seuls?.find((x) => Math.abs(x.de - s) < 0.008); return seul ? { z: seul, s, k: 0, u: 0 } : null; } const { T } = z; let a = 0, b = T.length - 1;
   while (a < b) { const c = (a + b + 1) >> 1; if (T[c] <= s + 1e-6) a = c; else b = c - 1; }
   if (a >= T.length - 1) return { z, s, k: a, u: 0 }; if (z.coupes[a + 1]) return { z, s, k: a, u: 0 }; return { z, s, k: a, u: borner((s - T[a]) / (T[a + 1] - T[a]), 0, 1) };
 }

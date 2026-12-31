@@ -294,8 +294,8 @@ export class Moteur {
       // Le style d'abord, le flou ensuite : les brins d'herbe et les feuilles filent avec le mouvement
       const styler = (x, s = null) => {
         if (this.direct && rendu && clip.rendu && clip.genre === 'video') { const v = styleVif(this, `vf-${nom}`, x, clip, medias.get(clip.media), agrandi, s ?? x.s ?? tempsSource(clip, t)); if (v) return v; }
-        const base = this.reduire(`pt-${nom}`, x, agrandi); if (!rendu) return base; this.zone = !G && !stab && !b.rot && !clip.effets?.length && !(img.paire && clip.cles.length) ? this.visible(clip, b, base) : null;
-        const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}` : null, veutRelief(rendu) ? x.relief ?? reliefA(clip.media, clip.genre === 'image' ? 0 : s ?? x.s ?? tempsSource(clip, t)) : null, x); this.zone = null; return r;
+        const base = this.reduire(`pt-${nom}`, x, agrandi); if (!rendu) return base; const la = clip.genre === 'image' ? 0 : s ?? x.s ?? tempsSource(clip, t), relief = veutRelief(rendu) ? x.relief ?? reliefA(clip.media, la) : null; if (!relief && x.s !== undefined && clip.genre === 'video' && veutRelief(rendu)) this.manques?.push({ media: clip.media, s: la, img: x }); this.zone = !G && !stab && !b.rot && !clip.effets?.length && !(img.paire && clip.cles.length) ? this.visible(clip, b, base) : null;
+        const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}` : null, relief, x); this.zone = null; return r;
       };
       im = img.paire && rendu ? this.creerStylee(clip, img, nom, agrandi, styler) : styler(img); if (!this.direct) im = this.flouMouvement(`fx-${nom}`, { tex: im.tex, l: im.l, h: im.h, masque: im.masque, version: im.version, voisin: img.voisin, origine: img, stylee: !!rendu }, clip, t, img.version); // plus léger sur un clip stylé : l'herbe et les feuilles restent lisibles
     }
@@ -313,6 +313,8 @@ export class Moteur {
     if (u <= 0) return { ...garder(a), masque: a.masque }; if (u >= 1) return { ...garder(b), masque: b.masque };
     const r = this.interpoler(`stm-${nom}`, a, b, u, cle, prudent, garder); if (this.vif || this.coupure) img.voisin = null; else if (r.flux && img.voisin) img.voisin.flux = r.flux; return { tex: r.tex, l: r.l, h: r.h, masque: (u < 0.5 ? a : b).masque };
   }
+  /** Copie d'une image de la puce, pour la mesurer. */
+  photographier(img, l, h) { const { gl } = this, c = this.cible('photo', l, h), d = new Uint8ClampedArray(l * h * 4); this.meler(false); this.passe(S.REDUIRE, c, { uTex: img, uPas: [1 / l, 1 / h] }); gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbo); gl.readPixels(0, 0, l, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buffer)); for (let o = 3; o < d.length; o += 4) d[o] = 255; return new ImageData(d, l, h); }
   /** Image ramenée à la taille où le style est calculé : celle de l'écran en aperçu, 1920 points au plus à l'export. Au-delà, on paierait des points que personne ne voit. */
   reduire(nom, img, agrandi) {
     const cote = Math.max(img.l, img.h), vise = Math.ceil(Math.max(480, Math.min(1920, cote * agrandi * this.finesse)) / 64) * 64, k = vise / cote; if (k > 0.93) return img;

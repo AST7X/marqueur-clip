@@ -5,6 +5,10 @@ import { borner } from './projet.js';
 import { toileDe } from './grilles.js';
 
 export class Arret extends Error {}
+/** Donne à fn les images du fichier aux instants demandés, dans l'ordre. */
+export async function instantanes(m, instants, fn) {
+  const e = ouvrirEntree(m, true); try { const v = await e.getPrimaryVideoTrack(), d = await v.getFirstTimestamp(); for await (const s of new MB.VideoSampleSink(v).samplesAtTimestamps(instants.map((t) => Math.max(d, t)))) if (s) try { fn(s); } finally { s.close(); } } finally { e.dispose(); }
+}
 /** Parcourt les images d'un passage en petit : fn(toile, temps). Prend la version légère du fichier quand elle existe. */
 export async function parcourir(m, de, a, cote, fn, { ips = 30, suivi, signal, gris = true } = {}) {
   const e = ouvrirEntree(m, true), v = await e.getPrimaryVideoTrack(), k = Math.min(1, cote / Math.max(m.largeur, m.hauteur)), l = Math.max(16, Math.round((m.largeur * k) / 2) * 2), h = Math.max(16, Math.round((m.hauteur * k) / 2) * 2);

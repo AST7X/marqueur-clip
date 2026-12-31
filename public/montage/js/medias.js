@@ -55,7 +55,7 @@ export async function relire(m) {
 }
 /** Garde le fichier sur l'appareil. */
 export async function enregistrer(m) {
-  const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, decoupes, kills, stylees, apercusFaits, ...reste } = m;
+  const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, decoupes, kills, stylees, apercusFaits, seuls, vues, cadres, ...reste } = m;
   await requete('medias', 'readwrite', (s) => s.put(reste));
 }
 /** Parmi ces fichiers, ceux qui ne sont pas sur l'appareil. */

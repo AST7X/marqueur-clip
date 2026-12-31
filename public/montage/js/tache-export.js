@@ -39,7 +39,7 @@ const copier = (mini, toile) => { const k = 220 / Math.max(toile.width, toile.he
 function retirer(t) { const i = file.indexOf(t); if (i >= 0) file.splice(i, 1); if (t.x?.stock) { gardes.delete(t.x.stock); noter(pretes().filter((x) => x.stock !== t.x.stock)); } surveiller(); montrer(); }
 
 // ---------- Pastille ----------
-const texteDe = (t) => t.etat === 'finie' ? ['Ta vidéo est prête', 'voir'] : t.etat === 'erreur' ? ['Vidéo non créée', 'voir'] : t.etat === 'attente' ? ['Vidéo suivante', 'attend son tour'] : [t.s.images || t.s.attente ? `Vidéo ${Math.floor((t.s.avance ?? 0) * 100)} %` : t.s.etape, t.s.attente ? 'en pause' : t.s.reste ? reste(t.s.reste) : ''];
+const texteDe = (t) => t.etat === 'finie' ? ['Ta vidéo est prête', 'voir'] : t.etat === 'erreur' ? ['Vidéo non créée', 'voir'] : t.etat === 'attente' ? ['Vidéo suivante', 'attend son tour'] : [t.s.images || t.s.attente ? `Vidéo ${Math.floor((t.s.avance ?? 0) * 100)} %` : t.s.etape.replace(/^Étape 1 sur 2, analyse du relief :/, 'Vidéo, étape 1 sur 2 :'), t.s.attente ? 'attend la fin de la lecture' : t.s.reste ? reste(t.s.reste) : ''];
 function montrer() {
   const t = cours ?? file.findLast((x) => x.etat === 'finie' || x.etat === 'erreur') ?? file[0]; if (fenetre && file.includes(fenetre.t)) remplir();
   if (!t || (fenetre && fenetre.t === t)) { pastille?.remove(); pastille = null; return; }
@@ -71,7 +71,7 @@ function remplir() {
         h('div.actions', {}, t.secours.map(([nom, f], i) => bouton(nom, refaire(f), { classe: i ? '' : 'principal' })), t.regler && bouton('Changer les réglages', refaire(t.regler)), bouton('Fermer', refaire(() => {}), { classe: 'discret' })));
     }
   }
-  if (t.etat === 'cours') { const { s } = t, { barre, detail } = fenetre; if (s.avance && s.etape !== 'Finalisation du fichier') barre.value = s.avance; else barre.removeAttribute('value'); const texte = s.attente ? `${Math.floor(s.avance * 100)} %, ${s.etape.toLowerCase()}` : s.images ? `${Math.floor(s.avance * 100)} %, ${reste(s.reste)}` : s.etape; if (detail.textContent !== texte) detail.textContent = texte; }
+  if (t.etat === 'cours') { const { s } = t, { barre, detail } = fenetre; if (s.avance && s.etape !== 'Finalisation du fichier') barre.value = s.avance; else barre.removeAttribute('value'); const texte = s.attente ? `${Math.floor(s.avance * 100)} %, ${s.etape.toLowerCase()}` : s.images ? `${Math.floor(s.avance * 100)} %, ${reste(s.reste)}` : s.reste ? `${s.etape}, ${reste(s.reste)}` : s.etape; if (detail.textContent !== texte) detail.textContent = texte; }
   else if (t.etat === 'attente') { fenetre.barre.value = 0; fenetre.detail.textContent = 'Elle commencera juste après la vidéo en cours.'; }
 }
 

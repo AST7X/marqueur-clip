@@ -1,8 +1,8 @@
 // Braise s'ouvre depuis l'appareil, sans attendre le réseau. Une nouvelle version est téléchargée d'un bloc à côté de l'ancienne, puis prend sa place en une fois : jamais un mélange des deux.
 // À chaque version : le même numéro ici, dans js/app.js et dans version.txt, puis node tests/empreinte.cjs --ecrire.
-const VERSION = 24, APPLI = `braise-appli-${VERSION}`;
+const VERSION = 25, APPLI = `braise-appli-${VERSION}`;
 // Empreinte de tous les fichiers ci-dessous réunis : pendant une publication, le serveur peut donner quelques secondes un mélange d'anciens et de nouveaux.
-const EMPREINTE = 'c5232e33ea24848a';
+const EMPREINTE = 'f18e31fbe33fee60';
 // Les grosses bibliothèques (vendor/), les polices et les images d'exemple ne changent pas d'une version à l'autre. Change CACHE si tu en remplaces une.
 const CACHE = 'braise-v10', FIXE = /\/(vendor|polices|exemples)\//;
 const FICHIERS = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg',

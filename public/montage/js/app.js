@@ -9,10 +9,10 @@ import { chargerPolicesDe } from './polices.js';
 import { RENDU_NEUTRE, rajeunirRendu, veutRelief } from './rendu.js';
 import { ecran, preparerMedias, mediasDe } from './preparation.js';
 import { cadrer } from './cadrage.js';
-import { reprendre as reprendreAnalyses, surFin, enCours, analyserEnFond } from './fond.js';
-import { laisserPasser, reliefAFaire, reliefManquant } from './relief.js';
+import { reprendre as reprendreAnalyses, surFin, enCours, analyserEnFond, estVoulu, vouloir } from './fond.js';
+import { laisserPasser, reliefAFaire, reliefManquant, mesurerImage, tailleMesure, garderSeul, SOBRE } from './relief.js';
 import { Allure, DIRECT, enMain, main } from './allure.js';
-import { apprendre } from './apercu-vif.js';
+import { apprendre, vignetteAMesurer, garderVue } from './apercu-vif.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer, manquants, fichesDe } from './medias.js';
 import { exporter, choisirEncodeur, laisserMonter } from './export.js';
 import { preparerApercus } from './prerendu.js';
@@ -201,7 +201,17 @@ function apprendreStyles() {
 let apprisVu = 0;
 /** Prépare ensuite, en arrière-plan, la copie des clips analysés où le style complet est déjà calculé : la lecture la montre dès qu'elle est prête. */
 function preparerStyles() {
-  const { p } = app, ok = () => app.p === p && allure.direct && !exportEnCours() && !enCours(); if (ok() && !enMain(2500) && !document.querySelector('dialog[open]')) preparerApercus(p, ok, () => app.rendreBientot());
+  const { p } = app, ok = () => app.p === p && allure.direct && !exportEnCours() && !enCours(), pret = (id) => { if (SOBRE) vouloir(id, false); if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); };
+  if (ok() && !enMain(2500) && !document.querySelector('dialog[open]')) preparerApercus(p, ok, pret, estVoulu, (id) => vouloir(id, false));
+}
+const styles = () => [...app.p.principale, ...app.p.calques].filter((c) => c.genre === 'video' && veutRelief(c.rendu) && medias.has(c.media));
+let mesure = null, panneMesure = -1e9;
+/** Sur un téléphone, rien n'est analysé d'avance : l'image arrêtée est mesurée seule, puis trois vignettes, pour que la lecture ait les bonnes couleurs. Une à la fois, et seulement quand on ne touche plus l'écran. */
+function affiner(ici) {
+  if (mesure || !moteur.manques || exportEnCours() || enCours() || ici - panneMesure < 30000) return;
+  const { p } = app, lancer = (m, t, image, cle, suite) => { mesure = mesurerImage(m, t, image, cle).then((z) => { if (app.p === p) suite(z); }).catch((e) => { if (e?.message !== 'Arrêté') { panneMesure = performance.now(); console.warn('Relief d’une image', e); } }).finally(() => { mesure = null; if (app.p) reveiller(); }); };
+  const x = moteur.manques.shift(), m = x && medias.get(x.media); if (m) return lancer(m, x.s, moteur.photographier(x.img, ...tailleMesure(m)), undefined, (z) => { garderSeul(m, z); if (!lecteur.joue) app.rendreBientot(); });
+  const l = styles(); for (const c of l) { const m = medias.get(c.media); if (!reliefManquant(m, c.de, c.a).length) continue; const i = vignetteAMesurer(c, m, l.filter((x) => x.media === c.media).map((x) => [x.de, x.a])); if (i !== null) return lancer(m, (i + 0.5) * m.vignettes.pas, m.vignettes.liste[i], `v${i}`, (z) => garderVue(m, i, z)); }
 }
 
 // ---------- Clavier du téléphone ----------
@@ -240,12 +250,13 @@ function tour(image) {
   }
   if (sale) {
     if (!moteur.pret()) return 0; // pendant un glissement, on dessine au rythme de la puce ; les détails reviennent dès que la main s'arrête
-    const vite = main.bas && enMain(160); moteur.finesse = vite ? 0.7 : 1; moteur.direct = !!vite && allure.direct; sale = false; calme = ici; lecteur.dessiner(); moteur.poserJalon(); lecteur.entretenir(); majCadre(); reste2 = vite && moteur.lourd; return reste2 ? 0 : 360;
+    const vite = main.bas && enMain(160); moteur.finesse = vite ? 0.7 : 1; moteur.direct = !!vite && allure.direct; if (SOBRE) moteur.manques = []; sale = false; calme = ici; lecteur.dessiner(); moteur.poserJalon(); lecteur.entretenir(); majCadre(); reste2 = vite && moteur.lourd; return reste2 ? 0 : 360;
   }
   if (reste2) { if (!(main.bas && enMain(160))) { reste2 = false; sale = true; } return 0; }
-  if (calme) { const reste = 350 - (ici - calme); if (reste > 0) return reste + 5; calme = 0; lecteur.preparer(); return allure.direct ? 0 : undefined; } // le son de la suite est prêt avant l'appui sur Lire
-  if (!allure.direct || document.hidden) return; if (enMain(400)) return 200; if (ici < apprisVu) return apprisVu - ici + 5; if (!moteur.pret()) return 0;
-  if (apprendreStyles()) { moteur.poserJalon(); return 0; } preparerStyles(); apprisVu = ici + 1000; return 1000;
+  if (calme) { const reste = 350 - (ici - calme); if (reste > 0) return reste + 5; calme = 0; lecteur.preparer(); return allure.direct || SOBRE ? 0 : undefined; } // le son de la suite est prêt avant l'appui sur Lire
+  if (!(allure.direct || SOBRE) || document.hidden) return; if (enMain(400)) return 200; if (SOBRE) { affiner(ici); if (!allure.direct) return; } if (ici < apprisVu) return apprisVu - ici + 5; if (!moteur.pret()) return 0;
+  if (apprendreStyles()) { moteur.poserJalon(); return 0; } if (SOBRE && !styles().some((c) => estVoulu(c.media))) return; // plus rien à faire : la boucle dort jusqu'au prochain geste
+  preparerStyles(); apprisVu = ici + 1000; return 1000;
 }
 /** Safari peut retirer la puce graphique à une page restée en arrière-plan : on refait le moteur, sur une toile neuve s'il le faut. */
 function surveillerMoteur(toile) {
@@ -370,8 +381,8 @@ async function ouvrirAtelier(p) {
   lecteur.toutOublier(); const change = rajeunir(p); Object.assign(app, { p, sel: null, ouvert: null, mode: null, histoire: [], rang: -1 }); lecteur.p = p; lecteur.t = 0; $('#nom').value = p.nom;
   app.fermerPanneau(); app.change(); frise.toutVoir(); if (frise.zoom > 120) frise.zoomer(120);
   if (p.format !== 'original' && await cadrer(p) && app.p === p) app.change();
-  // Un clip mesuré par une ancienne version : ce qui lui manque est ajouté en arrière-plan
-  analyserEnFond([...p.principale, ...p.calques].filter((c) => { const m = medias.get(c.media); return m && veutRelief(c.rendu) && !reliefManquant(m, c.de, c.a).length && reliefAFaire(m, c.de, c.a); }).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
+  // Un clip mesuré par une ancienne version : ce qui lui manque est ajouté en arrière-plan. Sur un téléphone, seulement les clips demandés, même si la page a été fermée avant de commencer
+  analyserEnFond([...p.principale, ...p.calques].filter((c) => { const m = medias.get(c.media); return m && veutRelief(c.rendu) && (SOBRE ? estVoulu(c.media) : !reliefManquant(m, c.de, c.a).length) && reliefAFaire(m, c.de, c.a); }).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
   if (change) message('Le Style DLSS 5 de ce montage est passé à la dernière version.', { duree: 6000 });
 }
 /** Met à jour un montage fait avec une ancienne version. Renvoie vrai si son rendu a changé. */
@@ -410,7 +421,7 @@ async function reprendre(p) {
 }
 /** Fichiers remis à leur place sur un nouvel appareil : l'analyse du style et la stabilisation sont refaites en arrière-plan. */
 async function refaireMesures(p, ids) {
-  const l = [...p.principale, ...p.calques].filter((c) => ids.has(c.media)); analyserEnFond(l.filter((c) => veutRelief(c.rendu) && reliefAFaire(medias.get(c.media), c.de, c.a)).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
+  const l = [...p.principale, ...p.calques].filter((c) => ids.has(c.media)); if (!SOBRE) analyserEnFond(l.filter((c) => veutRelief(c.rendu) && reliefAFaire(medias.get(c.media), c.de, c.a)).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
   const bougent = new Set(l.filter((c) => c.stab > 0).map((c) => medias.get(c.media)).filter((m) => !m.stab)); if (!bougent.size) return; const { mesurerCamera } = await import('./analyse.js'); for (const m of bougent) await mesurerCamera(m).then(() => { if (app.p === p) app.change({ histoire: false }); }).catch((x) => console.warn('Stabilisation', x));
 }
 /** Nouveau montage : tout est lu et préparé avant d'entrer dans l'atelier. */
@@ -505,10 +516,10 @@ addEventListener('keydown', (e) => {
   else if ((k === 'arrowleft' || k === 'arrowright') && e.target.type !== 'range') { app.pause(); app.aller(app.t + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } else return;
   e.preventDefault();
 });
-laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
+laisserPasser(() => (lecteur?.joue ? 'lecture' : main.bas || enMain(600) ? 'main' : null)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 24; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 25; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 // Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule sur l'accueil si on ne fait rien, sur demande dans un montage.
 const SECOURS = 'serviceWorker' in navigator && !/[?&]sanscache/.test(location.search); let vueLe = -1e9;
 const libre = () => !app.p && !enCours() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation');
