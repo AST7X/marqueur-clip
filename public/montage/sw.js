@@ -1,6 +1,8 @@
 // Braise s'ouvre depuis l'appareil, sans attendre le réseau. Une nouvelle version est téléchargée d'un bloc à côté de l'ancienne, puis prend sa place en une fois : jamais un mélange des deux.
-// À chaque version : le même numéro ici, dans js/app.js et dans version.txt.
-const VERSION = 22, APPLI = `braise-appli-${VERSION}`;
+// À chaque version : le même numéro ici, dans js/app.js et dans version.txt, puis node tests/empreinte.cjs --ecrire.
+const VERSION = 23, APPLI = `braise-appli-${VERSION}`;
+// Empreinte de tous les fichiers ci-dessous réunis : pendant une publication, le serveur peut donner quelques secondes un mélange d'anciens et de nouveaux.
+const EMPREINTE = '89cc60bd90acbc2b';
 // Les grosses bibliothèques (vendor/), les polices et les images d'exemple ne changent pas d'une version à l'autre. Change CACHE si tu en remplaces une.
 const CACHE = 'braise-v10', FIXE = /\/(vendor|polices|exemples)\//;
 const FICHIERS = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg',
@@ -9,11 +11,15 @@ const FIXES = ['vendor/mediabunny.js', 'vendor/aac.js', 'vendor/reconstruction/x
   // Les autres polices sont gardées dès qu'elles ont servi une fois
   ...['mona-sans', 'gabarito', 'anton', 'bangers', 'bebas-neue', 'pacifico', 'permanent-marker', 'press-start-2p', 'poppins', 'playfair'].map((n) => `polices/${n}.woff2`),
   ...['avion', 'casquettes', 'cote', 'epave', 'fenetre', 'ferme', 'ile', 'maisons', 'motos', 'perroquets', 'phare', 'pierre', 'plage', 'regates', 'riviere', 'riviere-relief', 'statue', 'voiles', 'voilier'].map((n) => `exemples/${n}.webp`)];
-const enLigne = async () => Number(await (await fetch('version.txt', { cache: 'no-store' })).text());
+const sha = async (x) => new Uint8Array(await crypto.subtle.digest('SHA-256', x));
+/** Télécharge tous les fichiers de cette version. Ne garde rien s'il en manque un, ou si un seul vient d'une autre version. */
+async function telecharger() {
+  const l = await Promise.all(FICHIERS.map(async (f) => { const r = await fetch(new Request(f, { cache: 'no-cache' })); if (!r.ok) throw new Error(`${f} : ${r.status}`); return { f, r, s: await sha(await r.clone().arrayBuffer()) }; })), tout = new Uint8Array(l.length * 32); l.forEach((x, i) => tout.set(x.s, i * 32));
+  const e = [...await sha(tout)].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 16); if (e !== EMPREINTE) throw new Error('Version en cours de publication'); // réessayé plus tard
+  const c = await caches.open(APPLI); await Promise.all(l.map((x) => c.put(x.f, x.r)));
+}
 self.addEventListener('install', (e) => e.waitUntil((async () => {
-  if (await enLigne() !== VERSION) throw new Error('Version en cours de publication'); // réessayé plus tard
-  const c = await caches.open(CACHE), manque = []; for (const f of FIXES) if (!(await c.match(f))) manque.push(f); await c.addAll(manque);
-  await (await caches.open(APPLI)).addAll(FICHIERS.map((f) => new Request(f, { cache: 'no-cache' }))); if (await enLigne() !== VERSION) { await caches.delete(APPLI); throw new Error('Version changée en route'); }
+  const c = await caches.open(CACHE), manque = []; for (const f of FIXES) if (!(await c.match(f))) manque.push(f); await c.addAll(manque); await telecharger();
   if (!(await caches.keys()).some((k) => k.startsWith('braise-appli-') && k !== APPLI)) self.skipWaiting(); // première fois : rien à remplacer
 })()));
 self.addEventListener('message', (e) => { if (e.data === 'maj' || e.data === VERSION) self.skipWaiting(); }); // la page dit quand changer de version : jamais au milieu d'un montage
