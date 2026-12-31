@@ -1,6 +1,6 @@
 // Vignettes des grilles de choix : filtres, effets, transitions, textes et animations montrés pour de vrai.
 import * as P from './projet.js';
-import { h, icone } from './ui.js';
+import { h, icone, TACTILE } from './ui.js';
 import { tuile, familles, favorisParmi, chercher, RIEN, VIDE } from './favoris.js';
 import { enMain } from './allure.js';
 import { Moteur } from './moteur.js';
@@ -72,11 +72,13 @@ export function vignetteTexte(calques, { l = 200, h: H = 120, remplir = false } 
 }
 
 // ---------- Vignettes animées ----------
+/** Téléphone posé, panneau resté ouvert : les vignettes animées s'arrêtent jusqu'au prochain contact. */
+export const assoupi = () => TACTILE && !enMain(15000);
 const vivantes = new Set(); let horloge = 0;
 function battre() {
   horloge = 0; if (!vivantes.size) return; const t = performance.now() / 1000;
-  for (const v of vivantes) { if (!v.c.isConnected) { if (v.vu) vivantes.delete(v); continue; } v.vu = true; if (v.visible && !document.hidden) dessinerVivante(v, t); }
-  horloge = setTimeout(() => requestAnimationFrame(battre), 55);
+  for (const v of vivantes) { if (!v.c.isConnected) { if (v.vu) vivantes.delete(v); continue; } v.vu = true; if (v.visible && !document.hidden && !assoupi()) dessinerVivante(v, t); }
+  horloge = setTimeout(() => requestAnimationFrame(battre), assoupi() ? 300 : 55);
 }
 const oeil2 = new IntersectionObserver((l) => { for (const e of l) if (e.target.vivante) e.target.vivante.visible = e.isIntersecting; }, { rootMargin: '40px' });
 function dessinerVivante(v, t) {

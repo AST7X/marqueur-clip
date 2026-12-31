@@ -101,6 +101,8 @@ const E = [
 ];
 export const EFFETS = E.map(([id, nom, famille]) => [id, nom, famille]);
 const CODE_EFFET = Object.fromEntries(E.map(([id, , , code]) => [id, code]));
+/** Effets qui bougent tout seuls, même sur une image arrêtée : leur code lit l'heure (t). */
+export const EFFETS_VIVANTS = new Set(E.filter(([, , , code]) => Object.values(code).some((x) => /\bt\b/.test(x))).map(([id]) => id));
 
 // Filtres : simples recettes de couleur. o = teinte des ombres, l = teinte des lumières.
 const F = (nom, cat, r) => ({ nom, cat, ...r });

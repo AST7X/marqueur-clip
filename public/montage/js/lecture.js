@@ -7,6 +7,7 @@ import { melanger, wav, CADENCE } from './son.js';
 import { tempsSource, vitesseA, finClip, dureeProjet, principaleA, borner } from './projet.js';
 import { masquePersonne } from './detourage.js';
 import { masqueDecoupe } from './decoupe.js';
+import { empreinte } from './moteur.js';
 import { TACTILE } from './ui.js';
 import { copiePour, rouvrirCopie } from './prerendu.js';
 
@@ -204,11 +205,16 @@ export class Lecteur {
   changerMoteur(moteur) { this.moteur = moteur; this.images.clear(); for (const x of this.videos.values()) Object.assign(x, { tex: null, texMasque: null, masque: null, cleMasque: null, tenue: undefined, sec: null, image: NaN, temps: NaN, texAvant: null, exact: undefined, paire: null, voisin: null, pleine: null, attendue: undefined }); this.auChangement(); }
   /** Au retour dans l'appli : redemande les images, Safari les a parfois vidées. */
   reveiller() { for (const x of this.videos.values()) Object.assign(x, { demande: undefined, temps: NaN }); this.auChangement(); }
-  dessiner() {
-    if (!this.p || this.moteur.gl.isContextLost()) return;
+  /** encore : la même image est déjà à l'écran, on ne la redessine que si quelque chose y a changé. Renvoie vrai si un dessin a été fait. */
+  dessiner(encore = false) {
+    if (!this.p || this.moteur.gl.isContextLost()) return false;
     const t = Math.min(this.t, Math.max(0, dureeProjet(this.p) - 0.001)), m = principaleA(this.p, t);
     this.numero++; this.visibles = new Set([m?.a.id, m?.b?.id, ...this.p.calques.filter((c) => t >= c.debut && t < finClip(c)).map((c) => c.id)].filter(Boolean));
-    this.moteur.rendre(this.p, t, this.fournir);
+    let images = this.fournir; if (encore) {
+      const vues = new Map(), ici = performance.now(); images = (c, u) => { if (!vues.has(c.id)) vues.set(c.id, this.fournir(c, u)); return vues.get(c.id); };
+      const { l, h, finesse, direct } = this.moteur, e = empreinte(this.p, t, images), vue = e && `${this.version}|${l}|${h}|${finesse}|${direct}|${e}`; if (vue && vue === this.vue && ici - this.vueA < 500) return false; this.vue = vue; this.vueA = ici;
+    } else this.vue = null;
+    this.moteur.rendre(this.p, t, images); return true;
   }
 
   // ---------- Lecture ----------
@@ -226,7 +232,7 @@ export class Lecteur {
     this.hp ??= [new Audio(), new Audio()]; for (const a of this.hp) a.load(); // l'appui les autorise à jouer plus tard, si le son principal est en panne
     while (this.libres.length < 2) this.libres.push(this.creer());
     for (const el of this.libres) el.load(); // autorise aussi les lecteurs des clips suivants
-    this.dessiner(); this.relancerSon();
+    this.dessiner(); this.relancerSon(); this.auDepart?.();
   }
   /** Vrai quand les vidéos à l'écran avancent vraiment. */
   parti(ici) {

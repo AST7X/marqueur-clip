@@ -4,7 +4,7 @@ import * as P from './projet.js';
 import { h, icone, bouton, curseur, interrupteur, choix, couleur, bloc, bascules, message, choisirFichiers } from './ui.js';
 import { TEXTE_BASE, STYLES_TEXTE, DECOR_NEUTRE, EFFETS_TEXTE, BULLES, MODELES, STYLES_SOUSTITRES, FORMES_LIBRES } from './texte.js';
 import { CATEGORIES, chargerPolice, nomPolice, policesDe, policesPerso, importerPolice } from './polices.js';
-import { grille, parFamille, vignetteTexte, quandVu } from './vignettes.js';
+import { grille, parFamille, vignetteTexte, quandVu, assoupi } from './vignettes.js';
 import { familles, favorisParmi, chercher, tuile, sensEmoji, RIEN, VIDE } from './favoris.js';
 
 /** Un changement sur un sous-titre automatique vaut pour tous. */
@@ -149,7 +149,7 @@ export function grilleStickers(app, cles) {
   const cartes = L.map((s) => { const toile = h('canvas', { width: 2, height: 2 }), b = h('button', { type: 'button', 'aria-label': s.nom, title: s.nom, onclick: () => { const [l, k] = app.dimensionsApercu(); app.ajouterCalque('autocollant', { ...TEXTE_BASE, ombre: 0, ...calqueSticker(s.cle, l, k) }, s.modele === 'rebours' ? 3 : undefined); if (s.texte) app.panneau('sticker'); } }, toile); if (s.police) chargerPolice(s.police); chargerSticker(s.cle, true); return { s, toile, b, c: { sticker: s.cle, taille: 1, police: s.police } }; });
   const z = h('div.stickers', {}, cartes.map((x) => tuile(x.b, 'stickers', x.s.cle, x.s.nom))); let vu = 0;
   const dessiner = (t) => { const cadre = z.parentElement?.getBoundingClientRect(); for (const x of cartes) { const r = x.b.getBoundingClientRect(); if (cadre && (r.bottom < cadre.top - 40 || r.top > Math.min(cadre.bottom, innerHeight) + 40)) continue; const { s } = x; dessinerSticker(x.c, cote, s.code ? { t: s.boucle ? Math.floor(((t % s.boucle) / s.boucle) * 36) : 0 } : { t: CALME.matches ? 1.6 : t % 4.5, d: 4.5, r: 1 }, x.toile, true); } };
-  const tourner = (n) => { if (!z.isConnected) { if (vu) return; } else { vu = 1; if (n - (tourner.n ?? 0) > (app.lecture ? 240 : 66)) { tourner.n = n; dessiner((performance.now() - debut) / 1000 + 0.9); } if (CALME.matches && n - debut > 3000) return; } requestAnimationFrame(tourner); };
+  const tourner = (n) => { if (!z.isConnected) { if (vu) return; } else { vu = 1; if (!assoupi()) dessiner((performance.now() - debut) / 1000 + 0.9); if (CALME.matches && n - debut > 3000) return; } setTimeout(() => requestAnimationFrame(tourner), assoupi() ? 300 : app.lecture ? 225 : 52); };
   requestAnimationFrame(tourner); return z;
 }
 const TOUS_EMOJIS = [...new Set(Object.values(EMOJIS).flatMap((l) => l.split(' ')))].map((e) => [e, e, '', sensEmoji(e)]);

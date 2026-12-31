@@ -5,7 +5,7 @@ const ok = (n) => console.log('✔', n), proche = (a, b, e, n = '') => assert.ok
 
 /** Lance chaque partie demandée (ou toutes) dans une page neuve. */
 module.exports = (parties) => (async () => {
-  const voulue = process.argv[2], serveur = require('./serveur.cjs')();
+  const voulue = process.argv[2], remplacements = {}, serveur = require('./serveur.cjs')(remplacements); // remplacements : fichiers servis à la place des vrais
   if (voulue && !parties[voulue]) throw new Error(`Parties possibles : ${Object.keys(parties).join(', ')}`);
   await new Promise((r) => serveur.listen(0, r));
   const url = `http://localhost:${serveur.address().port}/montage/`, nav = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -40,7 +40,7 @@ module.exports = (parties) => (async () => {
   const clarte = () => app(() => { const c = app.capture(96), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, moy = (f) => { let s = 0, n = 0; for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (f(x, y)) { const i = (y * c.width + x) * 4; s += d[i] + d[i + 1] + d[i + 2]; n++; } return s / n / 3; }; return { tout: moy(() => true), haut: moy((x, y) => y < 6), gauche: moy((x) => x < 4), l: c.width, h: c.height }; });
   const fermer = async (x) => { await nav.close(); serveur.close(); fs.rmSync(dossier, { recursive: true }); if (x) throw x; };
   try {
-    for (const [nom, fn] of Object.entries(parties)) if (!voulue || voulue === nom) { await ouvrir(); await fn({ page, ctx, url, app, outil, importer, ouvrir, essai, dossier, analyser, rouge, bleu, clarte }); }
+    for (const [nom, fn] of Object.entries(parties)) if (!voulue || voulue === nom) { await ouvrir(); await fn({ page, ctx, remplacements, erreurs, url, app, outil, importer, ouvrir, essai, dossier, analyser, rouge, bleu, clarte }); }
     assert.deepEqual(erreurs, []); ok('aucune erreur JavaScript');
   } catch (e) { return fermer(e); }
   await fermer();

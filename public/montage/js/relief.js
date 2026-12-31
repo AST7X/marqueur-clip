@@ -4,6 +4,7 @@ import { Arret } from './parcours.js';
 import { borner } from './projet.js';
 import { MORCEAU } from './releve.js';
 import { TACTILE } from './ui.js';
+import { Rythme, souffler } from './chaleur.js';
 
 const COTE = 518, GARDE = 320, REPERE = 256; // image donnée au réseau, relief gardé, petite image qui sert à recaler le relief sur le mouvement
 const dodo = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -107,15 +108,15 @@ async function passage(m, de, a, gardes, suivi, signal) {
     const poser = () => { for (let x; (x = pretes.get(I.length)); ) { const i = I.length; pretes.delete(i); I.push(x.I); if (i >= vus) { D.push(x.D); E.push(x.E); bas.push(x.bas); haut.push(x.haut); suivi(part + (1 - part) * ((i + 1) / n)); } } if (D.length - range >= 12 || (D.length > range && performance.now() - dernier > 4000)) ranger(); };
     let partir; const lance = new Promise((ok) => { partir = ok; }); // les autres attendent que le premier ait chargé le réseau : il n'est téléchargé qu'une fois
     const travail = async (w) => {
-      if (w) await lance; try { while (!casse && (rendues.length || suivante < n)) {
-        const i = rendues.shift() ?? suivante++, mesure = i >= vus; let x;
-        for (let essai = 0; !x; essai++) try { if (mesure) await libre(signal); x = await mesurer(w, { j: photo ? await createImageBitmap(m.image) : r.J[i], mesure, L, H, l, h, rl, rh }); }
+      const rythme = new Rythme(0.15); if (w) await lance; try { while (!casse && (rendues.length || suivante < n)) {
+        const i = rendues.shift() ?? suivante++, mesure = i >= vus; let x, duree = 0;
+        for (let essai = 0; !x; essai++) try { if (mesure) await libre(signal); const t0 = performance.now(); x = await mesurer(w, { j: photo ? await createImageBitmap(m.image) : r.J[i], mesure, L, H, l, h, rl, rh }); duree = performance.now() - t0; }
         catch (e) {
           if (signal?.aborted) { casse = true; throw new Arret('Arrêté'); } const ferme = e instanceof Arret; console.warn('Mesure reprise', e); fermerUn(w); // fermé par un export, qui avait besoin de la mémoire : on recommence
           if (w && !ferme) { ensemble = 1; rendues.push(i); return; } // pas assez de mémoire pour deux : le premier finit seul
           if (essai > (ferme ? 8 : 1)) { casse = true; throw e; } await dodo(300);
         }
-        pretes.set(i, x); poser(); if (mesure) partir();
+        pretes.set(i, x); poser(); if (mesure) { partir(); if (suivante < n) await souffler(rythme.repos(duree), signal); }
       } } finally { partir(); }
     };
     while (I.length < n) await Promise.all(Array.from({ length: Math.min(ensemble, n) }, (_, w) => travail(w)));

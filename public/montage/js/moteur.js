@@ -2,6 +2,7 @@
 import * as S from './shaders.js';
 import { apparence, principaleA, masqueA, dureeClip, finClip, vitesseA, tempsSource, REGLAGES_NEUTRES } from './projet.js';
 import { dessinerTexte, cleTexte, etatTexte } from './texte.js';
+import { prete } from './polices.js';
 import { valeursRoues, rouesUtiles, courbesUtiles, tableCourbes } from './etalonnage.js';
 import { correction } from './stabilisation.js';
 import { medias } from './medias.js';
@@ -15,6 +16,17 @@ const NEUTRES = Object.keys(REGLAGES_NEUTRES), connus = new Set(S.EFFETS.map((e)
 /** Programme de couleurs qui contient juste ce que demande ce clip. */
 function variante(o) { const cle = JSON.stringify(o); if (!variantes.has(cle)) variantes.set(cle, S.shaderEffet(o)); return variantes.get(cle); }
 const rvb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+/** Vrai si ce clip change d'une image à l'autre même quand sa vidéo ne bouge pas : effet animé, grain, flou de mouvement. */
+const remue = (c) => !!(c.flouMouv?.force || c.flouMouv?.trainee || c.reglages?.grain || (c.filtre && S.FILTRES[c.filtre.nom]?.grain) || c.effets?.some((e) => S.EFFETS_VIVANTS.has(e.nom)));
+/** Empreinte de l'image du montage à l'instant t : tant qu'elle reste la même, la redessiner donnerait exactement les mêmes points. null : quelque chose bouge sans arrêt. images : l'image de chaque clip, comme pour rendre(). */
+export function empreinte(p, t, images) {
+  const m = principaleA(p, t); if (m?.b) return null; const l = [...(m ? [m.a] : []), ...p.calques.filter((c) => t >= c.debut && t < finClip(c))]; if (l.some((c) => remue(c) || (c.detourage && medias.get(c.media)?.genre === 'image'))) return null;
+  let film = false; const e = l.map((c) => {
+    const u = t - c.debut, x = [c.id, apparence(c, u), correction(c, u), c.masque && masqueA(c.masque, u)]; if (c.genre === 'effet') return x; if (c.genre === 'texte' || c.genre === 'autocollant') return [...x, etatTexte(c, u), prete(c.police)];
+    const i = images(c, u); film ||= c.genre === 'video'; return i ? [...x, i.version, !!i.pret, i.masque ? i.cleMasque : 0] : x;
+  }); return JSON.stringify([e, p.finition > 0 && !film && Math.floor(t * 30)]); // le grain du Style TikTok change à chaque image de la vidéo ; sans vidéo, 30 fois par seconde
+}
 
 export class Moteur {
   constructor(toile) {

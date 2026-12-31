@@ -18,7 +18,7 @@ import { exporter, choisirEncodeur, laisserMonter } from './export.js';
 import { preparerApercus } from './prerendu.js';
 import { creerVideo, exportEnCours, estExporte, surExport, retrouverVideo } from './tache-export.js';
 import { accorderVoix } from './dire.js';
-import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, poids, enregistrerFichier, IOS, TACTILE, bouger, glisserVers } from './ui.js';
+import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, choixOuvert, poids, enregistrerFichier, IOS, TACTILE, bouger, glisserVers } from './ui.js';
 import { outils, ongletsDe, PANNEAUX } from './panneaux.js';
 import { melanger, wav } from './son.js';
 import { plaque } from './plaque.js';
@@ -39,7 +39,7 @@ const app = {
     if (this.mode === 'couper' && !this.ouvert) id ??= this.sousLigne()?.id ?? null; const avant = this.clip?.genre; this.sel = id; const c = this.clip; if (!c) this.sel = null;
     if (c && (this.t < c.debut || this.t >= P.finClip(c))) this.aller(P.borner(this.t, c.debut, P.finClip(c) - 0.02));
     if (this.ouvert && ((!c && SEL.has(this.ouvert)) || (c && c.genre !== avant) || !(outils(this).some((o) => o.id === this.ouvert) || ongletsDe(this, this.ouvert)?.includes(this.ouvert)))) this.fermerPanneau(); else if (this.ouvert) this.panneau(this.ouvert);
-    frise.dessiner(); majOutils(); this.rendreBientot();
+    frise.dessiner(); majOutils(); majTransport(); this.rendreBientot();
   },
   /** À appeler après chaque modification terminée : range, enregistre, ajoute à l'historique. */
   change({ histoire = true } = {}) {
@@ -56,7 +56,7 @@ const app = {
     this.pause(); this.rang += d; this.p = JSON.parse(this.histoire[this.rang]); lecteur.p = this.p;
     this.change({ histoire: false }); if (this.ouvert) this.clip || !SEL.has(this.ouvert) ? this.panneau(this.ouvert) : this.fermerPanneau();
   },
-  rendreBientot() { sale = true; },
+  rendreBientot() { sale = true; reveiller(); },
   panneau(id) {
     if (SEL.has(id) && !this.clip) return this.fermerPanneau();
     this.viseur?.remove(); this.viseur = null; this.ouvert = id; this.pause(); const def = PANNEAUX[id], z = $('#panneau'), haut = z.scrollTop, meme = z.dataset.id === id, onglets = ongletsDe(this, id), avant = z.querySelector('.onglets')?.scrollLeft ?? 0;
@@ -179,14 +179,14 @@ const app = {
   },
   majOutils: () => majOutils(), lireTout: (f) => lireTout(f),
   oublierVideo(id) { lecteur.oublier(id); },
-  get styleComplet() { return !allure.direct || !allure.fixe; }, set styleComplet(v) { if (v) localStorage.setItem(COMPLET, '1'); else localStorage.removeItem(COMPLET); allure = faireAllure(); },
+  get styleComplet() { return !allure.direct || !allure.fixe; }, set styleComplet(v) { if (v) localStorage.setItem(COMPLET, '1'); else localStorage.removeItem(COMPLET); allure = faireAllure(); reveiller(); },
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null, get lecture() { return lecteur.joue; },
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
 const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['recherche', 'kills', 'marque', 'voixoff', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
 const COULEUR = new Set(['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut']), NEUTRE = JSON.stringify(ETALON_NEUTRE()), NEUTRE2 = JSON.stringify({ ...ETALON_NEUTRE(), accord: null });
 let passage = null;
-const large = () => innerWidth >= 900; // sur ordinateur, le panneau est une colonne toujours là
+const ORDI = matchMedia('(min-width: 900px) and (min-height: 521px)'), large = () => ORDI.matches; // sur ordinateur, le panneau est une colonne toujours là ; un grand téléphone couché n'en est pas un
 window.app = app;
 
 let moteur, lecteur, frise, sale = false, minuterieSauver;
@@ -203,6 +203,17 @@ function preparerStyles() {
   const { p } = app, ok = () => app.p === p && allure.direct && !exportEnCours() && !enCours(); if (ok() && !enMain(2500) && !document.querySelector('dialog[open]')) preparerApercus(p, ok, () => app.rendreBientot());
 }
 
+// ---------- Clavier du téléphone ----------
+/** Quand on écrit, la page se resserre dans ce que le clavier laisse libre : on voit toujours le texte sur la vidéo. */
+if (TACTILE && globalThis.visualViewport) {
+  const v = visualViewport; let prevu = 0, haute = 0, large0 = 0;
+  const ajuster = () => {
+    prevu = 0; if (innerWidth !== large0) { large0 = innerWidth; haute = 0; } haute = Math.max(haute, innerHeight); const z = $('#atelier'), e = document.activeElement, ecrit = !!app.p && v.scale < 1.05 && z.contains(e) && e.matches('textarea,input:not([type=range],[type=checkbox],[type=color],[type=file])'), oui = ecrit && haute - v.height > 120, avant = z.classList.contains('clavier');
+    if (oui) { z.style.setProperty('--vue', `${Math.round(v.height)}px`); z.style.setProperty('--decale', `${Math.round(v.offsetTop)}px`); } if (oui === avant) return; z.classList.toggle('clavier', oui); if (oui) e.scrollIntoView({ block: 'nearest' }); else if (scrollY) scrollTo(0, 0);
+  }, bientot = () => { prevu ||= requestAnimationFrame(ajuster); };
+  for (const e of ['resize', 'scroll']) v.addEventListener(e, bientot); for (const e of ['focusin', 'focusout']) addEventListener(e, bientot);
+}
+
 // ---------- Aperçu ----------
 function majForme() {
   const r = P.rapport(app.p, medias), z = $('#apercu'); z.classList.toggle('cadre-choisi', app.p.format !== 'original'); const g = getComputedStyle(z), l = z.clientWidth - 2 * parseFloat(g.paddingLeft), H = z.clientHeight - 2 * parseFloat(g.paddingTop); if (l <= 0 || H <= 0) return;
@@ -210,31 +221,42 @@ function majForme() {
   const k = Math.min(3, devicePixelRatio || 1), max = TACTILE ? 1600 : 1920, q = Math.min(k, max / Math.max(large, haut)), pair = (v) => Math.max(2, Math.round((v * q) / 2) * 2);
   moteur.taille(pair(large), pair(haut)); app.rendreBientot();
 }
-function boucle() {
-  requestAnimationFrame(boucle); if (!app.p) return;
-  if (lecteur.joue) {
-    const encore = lecteur.avancer(), ici = performance.now(); if (passage && lecteur.t >= passage.fin) { const { retour } = passage; passage = null; app.pause(); app.aller(retour); return; }
-    const fait = moteur.pret(); if (fait) { moteur.finesse = Math.min(allure.finesse, 0.99); moteur.direct = allure.direct; lecteur.dessiner(); moteur.poserJalon(); } if (lecteur.attente !== null) allure.debut(ici); else if (allure.tic(ici, fait, moteur.lourd, lecteur.cadence)) localStorage.setItem(ALLURE, allure.n);
-    if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); app.suivreCoupe(); if (!encore) sale = true; majCadre();
-  } else if (sale) {
-    if (!moteur.pret()) return; // pendant un glissement, on dessine au rythme de la puce ; les détails reviennent dès que la main s'arrête
-    const vite = main.bas && enMain(160); moteur.finesse = vite ? 0.7 : 1; moteur.direct = !!vite && allure.direct; sale = false; calme = performance.now(); lecteur.dessiner(); moteur.poserJalon(); lecteur.entretenir(); majCadre(); reste2 = vite && moteur.lourd;
-  } else if (reste2 && !(main.bas && enMain(160))) { reste2 = false; sale = true; }
-  else if (calme && performance.now() - calme > 350) { calme = 0; lecteur.preparer(); } // le son de la suite est prêt avant l'appui sur Lire
-  else if (allure.direct && !document.hidden && !enMain(400) && performance.now() > apprisVu && moteur.pret()) { if (apprendreStyles()) moteur.poserJalon(); else { apprisVu = performance.now() + 1000; preparerStyles(); } }
+let calme = 0, reste2 = false, prevu = 0, reveil = 0, prochain = 0;
+/** Relance la boucle de l'aperçu. À l'arrêt, elle dort : un écran où rien ne bouge ne doit rien coûter à la batterie. */
+function reveiller() { if (!prevu) { clearTimeout(reveil); prevu = requestAnimationFrame(boucle); } }
+function boucle(image) {
+  prevu = 0; if (!app.p) return; const attend = tour(image); if (attend === 0) reveiller(); else if (attend && !prevu) { clearTimeout(reveil); reveil = setTimeout(reveiller, attend); }
 }
-let calme = 0, reste2 = false;
+/** Un tour de boucle. Renvoie dans combien de millisecondes refaire un tour (0 : à la prochaine image de l'écran), ou rien si tout est fini. */
+function tour(image) {
+  const ici = performance.now();
+  if (lecteur.joue) {
+    const encore = lecteur.avancer(); if (passage && lecteur.t >= passage.fin) { const { retour } = passage; passage = null; app.pause(); app.aller(retour); return 0; }
+    // On ne redessine que si l'image a changé, et jamais plus de 60 fois par seconde sur un téléphone à écran rapide, sauf si la vidéo en montre davantage
+    const pas = 1000 / Math.max(60, lecteur.cadence), fait = moteur.pret() && !(TACTILE && !sale && image < prochain - 2 && image > prochain - 100); if (fait) { prochain = Math.max(prochain, image - pas) + pas; moteur.finesse = Math.min(allure.finesse, 0.99); moteur.direct = allure.direct; if (lecteur.dessiner(!sale)) moteur.poserJalon(); sale = false; }
+    if (lecteur.attente !== null) allure.debut(ici); else if (allure.tic(ici, fait, moteur.lourd, lecteur.cadence)) localStorage.setItem(ALLURE, allure.n);
+    if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); app.suivreCoupe(); if (!encore) sale = true; majCadre(); return 0;
+  }
+  if (sale) {
+    if (!moteur.pret()) return 0; // pendant un glissement, on dessine au rythme de la puce ; les détails reviennent dès que la main s'arrête
+    const vite = main.bas && enMain(160); moteur.finesse = vite ? 0.7 : 1; moteur.direct = !!vite && allure.direct; sale = false; calme = ici; lecteur.dessiner(); moteur.poserJalon(); lecteur.entretenir(); majCadre(); reste2 = vite && moteur.lourd; return reste2 ? 0 : 360;
+  }
+  if (reste2) { if (!(main.bas && enMain(160))) { reste2 = false; sale = true; } return 0; }
+  if (calme) { const reste = 350 - (ici - calme); if (reste > 0) return reste + 5; calme = 0; lecteur.preparer(); return allure.direct ? 0 : undefined; } // le son de la suite est prêt avant l'appui sur Lire
+  if (!allure.direct || document.hidden) return; if (enMain(400)) return 200; if (ici < apprisVu) return apprisVu - ici + 5; if (!moteur.pret()) return 0;
+  if (apprendreStyles()) { moteur.poserJalon(); return 0; } preparerStyles(); apprisVu = ici + 1000; return 1000;
+}
 /** Safari peut retirer la puce graphique à une page restée en arrière-plan : on refait le moteur, sur une toile neuve s'il le faut. */
 function surveillerMoteur(toile) {
   const refaire = () => { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; lecteur.changerMoteur(moteur); if (app.p) majForme(); };
   toile.addEventListener('webglcontextrestored', refaire);
   toile.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setTimeout(() => { if (toile !== $('#ecran') || !moteur.gl.isContextLost()) return; const n = h('canvas', { id: 'ecran' }); toile.replaceWith(n); surveillerMoteur(n); refaire(); }, 1200); });
 }
-let temps0, joue0;
+let temps0, joue0, part0;
 function majTransport() {
   const d = Math.floor(app.t * 10 + 1e-6), s = `${P.duree(d / 10)},${d % 10}`, fin = P.duree(P.dureeProjet(app.p)); if (s + fin !== temps0) { temps0 = s + fin; $('#temps b').replaceChildren(...[...s].map((c) => (/\d/.test(c) ? h('i', {}, c) : c))); // chiffres de même largeur : le temps ne tremble pas
     $('#temps span').textContent = fin; }
-  const g = $('#glisse'), total = P.dureeProjet(app.p) || 1; g.value = app.t / total; g.style.setProperty('--d', `${(app.t / total) * 100}%`);
+  const g = $('#glisse'), part = Math.round((app.t / (P.dureeProjet(app.p) || 1)) * 2000) / 2000; if (part !== part0) { part0 = part; g.value = part; g.style.setProperty('--d', `${part * 100}%`); } // moins d'un point d'écran : rien à redessiner
   if (lecteur.joue !== joue0) { joue0 = lecteur.joue; const b = $('#jouer'); b.replaceChildren(icone(joue0 ? 'pause' : 'jouer')); b.setAttribute('aria-label', joue0 ? 'Pause' : 'Lire'); }
   const c = app.clip, k = $('#cle'); k.hidden = !c || c.genre === 'son' || c.genre === 'effet';
   if (!k.hidden) k.classList.toggle('actif', c.cles.some((q) => Math.abs(q.t - app.local) < P.TOLERANCE_CLE));
@@ -343,7 +365,7 @@ async function enregistrerProjet(leger = false) {
 }
 async function ouvrirAtelier(p) {
   $('#accueil').hidden = true; $('#atelier').hidden = false;
-  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); lecteur.copies = () => allure.direct; frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); boucle(); }
+  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); lecteur.copies = () => allure.direct; lecteur.auDepart = reveiller; frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); }
   lecteur.toutOublier(); const change = rajeunir(p); Object.assign(app, { p, sel: null, ouvert: null, mode: null, histoire: [], rang: -1 }); lecteur.p = p; lecteur.t = 0; $('#nom').value = p.nom;
   app.fermerPanneau(); app.change(); frise.toutVoir(); if (frise.zoom > 120) frise.zoomer(120);
   if (p.format !== 'original' && await cadrer(p) && app.p === p) app.change();
@@ -439,7 +461,7 @@ const lire = () => { if (lecteur.joue) app.pause(); else { lecteur.jouer(); majT
 $('#jouer').onclick = lire; for (const e of ['police', 'reseau']) addEventListener(e, () => app.rendreBientot()); // un texte se redessine quand sa police arrive
 $('#glisse').oninput = (e) => { app.pause(); app.aller(e.target.value * P.dureeProjet(app.p)); };
 $('#debut').onclick = () => { app.pause(); app.aller(0); };
-$('#annuler').onclick = () => app.voyager(-1); $('#refaire').onclick = () => app.voyager(1); $('#quitter').onclick = accueil;
+$('#annuler').onclick = () => app.voyager(-1); $('#refaire').onclick = () => app.voyager(1); $('#quitter').onclick = () => accueil().then(nouveaute);
 $('#plus').onclick = () => frise.zoomer(frise.zoom * 1.5); $('#moins').onclick = () => frise.zoomer(frise.zoom / 1.5); $('#tout').onclick = () => frise.toutVoir();
 /** Montre le montage en grand. Le vrai plein écran n'existe pas sur iPhone : l'atelier se réduit alors à l'image. */
 const pleinEcran = (v = !$('#atelier').classList.contains('plein')) => {
@@ -470,13 +492,28 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 21; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
-let vueLe = 0; async function nouveaute() {
-  if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
-  if (!app.p && !enCours() && !exportEnCours() && !document.querySelector('dialog[open]')) return location.reload(); if (exportEnCours()) return; message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });
+const VERSION = 22; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+// Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule sur l'accueil si on ne fait rien, sur demande dans un montage.
+const SECOURS = 'serviceWorker' in navigator && !/[?&]sanscache/.test(location.search); let vueLe = -1e9;
+const libre = () => !app.p && !enCours() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation');
+/** Télécharge la version v. Renvoie faux si le téléchargement n'a pas abouti : on réessaiera. */
+async function telecharger() {
+  const r = SECOURS && await navigator.serviceWorker.getRegistration(); if (!r) return true; try { await r.update(); } catch { return !!r.waiting; }
+  const w = r.installing; if (w) await new Promise((ok) => { const f = () => { if (w.state !== 'installing') ok(); }; w.addEventListener('statechange', f); f(); }); return !w || w.state !== 'redundant';
+}
+async function changerVersion(v, demande) {
+  const w = SECOURS && (await navigator.serviceWorker.getRegistration())?.waiting, partir = () => location.reload(); if (w) { navigator.serviceWorker.addEventListener('controllerchange', partir, { once: true }); w.postMessage('maj'); setTimeout(partir, 5000); return; }
+  if (!demande && sessionStorage.getItem('braise-maj') === String(v)) return; sessionStorage.setItem('braise-maj', v); // une seule fois : jamais de rechargement en boucle
+  if (globalThis.caches) for (const c of await caches.keys()) if (c.startsWith('braise-appli-')) await caches.delete(c); partir();
+}
+async function nouveaute() {
+  if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION) || !(await telecharger())) return;
+  for (let i = 0; !app.p && !libre() && i < 20; i++) await new Promise((r) => setTimeout(r, 1500)); if (libre()) return changerVersion(v); if (!app.p || exportEnCours()) return;
+  message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); changerVersion(v, true); }] });
 }
 document.addEventListener('visibilitychange', nouveaute); setInterval(nouveaute, 300000);
-if ('serviceWorker' in navigator && !/[?&]sanscache/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});
 app.outilsTests = { dialogueExport, exporter, P, medias, lireFichier, choisirEncodeur, conversionDirecte };
 await Promise.all([document.fonts.load('500 16px "Mona Sans"').catch(() => {}), accueil().then(nettoyer).then(reprendreAnalyses).then(retrouverVideo).catch((e) => console.warn('Démarrage', e))]).then(() => app.rendreBientot());
 document.documentElement.dataset.pret = '';
+// L'appli d'abord ; ensuite seulement, sa copie sur l'appareil et la recherche d'une nouvelle version
+if (SECOURS) setTimeout(() => navigator.serviceWorker.register('sw.js').then((r) => r.waiting?.postMessage(VERSION)).catch(() => {}), 1200); setTimeout(nouveaute, 2500);

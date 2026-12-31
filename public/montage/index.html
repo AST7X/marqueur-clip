@@ -12,6 +12,17 @@
 <link rel="preload" href="polices/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{ "imports": { "mediabunny": "./vendor/mediabunny.js" } }</script>
+<script>
+// L'appli gardée sur l'appareil ne démarre pas (fichier perdu ou abîmé) : on jette cette copie et on recharge depuis le réseau, une seule fois
+addEventListener('error', function (e) {
+  if ('pret' in document.documentElement.dataset || (e.target !== window && e.target.tagName !== 'SCRIPT') || !navigator.onLine || !(navigator.serviceWorker && navigator.serviceWorker.controller) || sessionStorage.getItem('braise-repare')) return;
+  sessionStorage.setItem('braise-repare', '1'); caches.keys().then(function (l) { return Promise.all(l.filter(function (c) { return c.indexOf('braise-appli-') === 0; }).map(function (c) { return caches.delete(c); })); }).then(function () { location.reload(); });
+}, true);
+// Une fois la page affichée, tout ce qu'il faut pour démarrer est demandé d'un coup, au lieu d'être découvert fichier après fichier
+requestAnimationFrame(function () { setTimeout(function () {
+  ('vendor/mediabunny js/projet js/montage-auto js/ui js/icones js/medias js/preparation js/export js/moteur js/shaders js/texte js/polices js/stickers js/etalonnage js/stabilisation js/rendu js/realisme js/sol js/personnage js/affichage js/matieres js/relief js/parcours js/grilles js/releve js/chaleur js/apercu-vif js/son js/detourage js/decoupe js/analyse js/fond js/cadrage js/kills js/kills-donnees js/effets-kills js/plan-montage js/marque js/lecture js/prerendu js/frise js/allure js/tache-export js/dire js/panneaux js/vignettes js/favoris js/panneau-texte js/panneau-couleur js/panneau-image js/panneau-fond js/panneau-son js/panneau-rendu js/panneau-recherche js/panneau-kills js/voix-off js/miniature js/plaque').split(' ').forEach(function (f) { var l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f + '.js'; document.head.append(l); });
+}); });
+</script>
 <script type="module" src="js/app.js"></script>
 </head>
 <body>

@@ -50,7 +50,7 @@ h1 { font-size: clamp(1.72rem, 7.4vw, 2.5rem); font-weight: 520; font-stretch: 1
 .connu .plaque { flex-grow: 0; height: 25dvh; min-height: 170px; } .connu h1 { display: none; } .connu .intro { padding-top: 16px; } .connu #projets { padding-top: 34px; } .connu .note { margin-top: auto; }
 
 /* Atelier, téléphone d'abord */
-#atelier { height: 100dvh; display: grid; grid-template: "entete" auto "apercu" minmax(0, 1fr) "transport" auto "frise" clamp(170px, 31dvh, 300px) "outils" auto / minmax(0, 1fr); overflow: hidden; padding-bottom: env(safe-area-inset-bottom); background: var(--g1); }
+#atelier { height: 100dvh; display: grid; grid-template: "entete" auto "apercu" minmax(0, 1fr) "transport" auto "frise" clamp(170px, 31dvh, 300px) "outils" auto / minmax(0, 1fr); overflow: hidden; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--g1); }
 #entete { grid-area: entete; display: flex; align-items: center; gap: 2px; padding: max(6px, env(safe-area-inset-top)) 10px 6px 4px; }
 #nom { flex: 1; min-width: 0; background: none; border: 0; border-radius: 6px; padding: 8px; font-weight: 580; text-overflow: ellipsis; }
 #exporter { margin-left: 6px; min-height: 36px; padding: 6px 14px; } #exporter .ic { display: none; }
@@ -63,7 +63,7 @@ h1 { font-size: clamp(1.72rem, 7.4vw, 2.5rem); font-weight: 520; font-stretch: 1
 #transport { grid-area: transport; display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: center; padding: 4px 6px 4px 14px; }
 #temps i { display: inline-block; width: .63em; text-align: center; font-style: normal; } #temps { white-space: nowrap; font-size: .87rem; color: var(--gris); } #temps b { color: var(--ivoire); font-size: 1rem; font-weight: 560; margin-right: 5px; }
 #jouer { width: 48px; height: 44px; margin: 0 4px; grid-column: 3; } #jouer .ic { width: 25px; height: 25px; } #debut { grid-column: 2; } #cle { grid-column: 4; }
-#glisse { display: none; grid-column: 1 / -1; grid-row: 1; height: 26px; --g: 0%; padding-right: 8px; } #glisse::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--ivoire) var(--d), var(--g3) var(--d)); } #glisse::-moz-range-track { background: linear-gradient(90deg, var(--ivoire) var(--d), var(--g3) var(--d)); } @media (max-width: 899px) and (min-height: 521px) { .avec-panneau #glisse { display: block; } .avec-panneau #transport > :not(#glisse) { grid-row: 2; } }
+#glisse { display: none; grid-column: 1 / -1; grid-row: 1; height: 26px; --g: 0%; padding-right: 8px; } #glisse::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--ivoire) var(--d), var(--g3) var(--d)); } #glisse::-moz-range-track { background: linear-gradient(90deg, var(--ivoire) var(--d), var(--g3) var(--d)); } @media (max-width: 899px) and (min-height: 521px), (max-width: 559px) { .avec-panneau #glisse { display: block; } .avec-panneau #transport > :not(#glisse) { grid-row: 2; } }
 #cle.actif { color: var(--ambre); }
 #inviter { color: var(--ivoire); } #version, #inviter { background: none; min-height: 0; padding: 12px 4px; margin: -12px 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
 /* Vidéos sources de l'aperçu : dans la page et « visibles » pour que Safari les lise à pleine vitesse, mais cachées derrière l'aperçu */
@@ -119,7 +119,7 @@ button { transition: scale .12s; } button:active:not(:disabled) { scale: .965; }
 #panneau { display: none; background: var(--g1); overflow-y: auto; padding: 0 16px 20px; min-height: 0; flex-direction: column; gap: 14px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--g3) transparent; }
 #panneau > * { flex: none; }
 #panneau.ouvert { display: flex; grid-row: frise / outils; grid-column: 1; z-index: 10; }
-.avec-panneau #outils { display: none; } @media (max-width: 899px) and (min-height: 521px) { .avec-panneau #zone-frise { visibility: hidden; } } #atelier.avec-panneau { grid-template-rows: auto minmax(0, 1fr) auto clamp(250px, 46dvh, 440px) 0; }
+.avec-panneau #outils { display: none; } @media (max-width: 899px), (max-height: 520px) { .avec-panneau #zone-frise { visibility: hidden; } .avec-panneau .zoom > :not(#plein) { display: none; } } #atelier.avec-panneau { grid-template-rows: auto minmax(0, 1fr) auto clamp(250px, 46dvh, 440px) 0; }
 .tete-panneau { position: sticky; top: 0; z-index: 2; background: var(--g1); display: flex; align-items: center; justify-content: space-between; padding-top: 6px; min-height: 52px; margin: 0 -8px -8px 0; }
 .aide, small { color: var(--gris); font-size: .87rem; line-height: 1.42; font-weight: 450; } small, .aide { text-wrap: pretty; } .aide { max-width: 60ch; }
 .curseur { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; flex: 1; } .curseur input { grid-area: 2 / 1 / 3 / 3; } .curseur output { grid-area: 1 / 2; color: var(--gris); }
@@ -250,12 +250,27 @@ progress { appearance: none; -webkit-appearance: none; width: 100%; height: 3px;
   .intro { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 48px; padding-top: 26px; } h1 { font-size: clamp(2.2rem, 3.35vw, 3.5rem); max-width: 19em; line-height: 1.04; } .departs { grid-template-columns: auto auto auto; } .departs button { padding: 16px 22px; min-height: 76px; }
   .connu .plaque { height: 34dvh; min-height: 230px; } .connu .intro { grid-template-columns: auto; justify-content: start; } #liste { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 28px 18px; }
   .formats { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; padding: 0; }
+}
+@media (min-width: 900px) and (min-height: 521px) {
   #atelier, #atelier.avec-panneau { grid-template: "entete entete" auto "panneau apercu" minmax(0, 1fr) "panneau transport" auto "outils outils" auto "frise frise" clamp(200px, 32dvh, 330px) / 320px minmax(0, 1fr); }
   #panneau, #panneau.ouvert { display: flex; grid-area: panneau; } .avec-panneau #outils { display: flex; } #entete { padding: 6px 12px 6px 6px; } #outils { justify-content: safe center; scrollbar-width: thin; scrollbar-color: var(--g3) transparent; }
   #outils::-webkit-scrollbar { display: block; height: 8px; } #apercu { padding: 18px; } #zone-frise { border-top: 1px solid var(--g2); }
 }
 @media (max-width: 420px) { #tout { display: none; } }
-@media (max-height: 520px) and (max-width: 899px) { #atelier, #atelier.avec-panneau { grid-template: "entete transport" auto "apercu frise" minmax(0, 1fr) "outils outils" auto / 40% minmax(0, 1fr); } #panneau.ouvert { grid-area: frise; } }
+@media (max-height: 520px) and (min-width: 560px) { #atelier, #atelier.avec-panneau { grid-template: "entete transport" auto "apercu frise" minmax(0, 1fr) "outils outils" auto / 40% minmax(0, 1fr); } #panneau.ouvert { grid-area: frise; } }
+/* On écrit sur un téléphone : le clavier prend la moitié de l'écran, l'aperçu et le champ se partagent le reste */
+#atelier.clavier { position: fixed; inset: var(--decale, 0) 0 auto; height: var(--vue); padding-bottom: 0; } #atelier.clavier > :is(#entete, #transport, #outils) { display: none; }
+#atelier.clavier.clavier { grid-template: "apercu" minmax(0, 1fr) "frise" minmax(0, 1.2fr) / minmax(0, 1fr); } #atelier.clavier #panneau.ouvert { grid-area: frise; padding-bottom: 8px; } #atelier.clavier #apercu { padding: 6px; } #atelier.clavier #cadre i { display: none; }
+@media (max-height: 520px) and (min-width: 560px) { #atelier.clavier.clavier { grid-template: "apercu frise" minmax(0, 1fr) / 40% minmax(0, 1fr); } }
+/* Au doigt : les petites touches se touchent un peu au-delà de leur bord, sans changer d'aspect */
+@media (pointer: coarse) {
+  #nom, input:not([type=range], [type=checkbox], [type=color]), textarea, select { font-size: max(16px, 1em); } /* en dessous de 16 px, Safari agrandit toute la page quand on écrit */
+  #exporter, .choix button, .onglets button, .familles button, .tuile > .etoile { position: relative; } .tuile > .etoile { position: absolute; } :is(#exporter, .choix button, .onglets button, .familles button)::after { content: ""; position: absolute; inset: -4px 0; } .tuile > .etoile::after { content: ""; position: absolute; inset: 0 0 -8px -8px; }
+}
+/* Accueil d'un téléphone couché : les boutons tiennent sur le premier écran */
+@media (max-height: 520px) and (min-width: 560px) { #accueil header { height: 52px; } .plaque, .connu .plaque { min-height: 96px; height: 27dvh; } .intro, .connu .intro { padding-top: 10px; gap: 14px; grid-template-columns: minmax(0, 1fr); } h1 { font-size: 1.45rem; } .departs button { min-height: 60px; padding: 10px 16px; } }
+@media (max-width: 350px) { #transport { padding: 4px 2px 4px 10px; } #jouer { margin: 0; } }
+html:not([data-pret]) .departs button { opacity: .5; pointer-events: none; } .departs button { transition: opacity .25s; } /* l'appli se charge encore */
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* Kills et montage auto : en ivoire ce que tu as filmé, en ambre ce que Braise pose dessus */

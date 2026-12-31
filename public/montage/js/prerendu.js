@@ -8,6 +8,7 @@ import { veutRelief } from './rendu.js';
 import { chargerMatieres } from './matieres.js';
 import { enAttente, reliefManquant } from './relief.js';
 import { h, bouton, pile, TACTILE } from './ui.js';
+import { Rythme } from './chaleur.js';
 import * as P from './projet.js';
 
 const VERSION = 1, PAS = 1, MAX = 90, FINESSE = 0.45; // version du style ; longueur d'une tranche et durée la plus longue d'une copie, en secondes ; bits par point : l'herbe est pleine de détails, une vidéo ordinaire l'effacerait (120 Mo au plus par copie)
@@ -65,14 +66,15 @@ async function fabriquer({ m, rendu, cle, t, large }, suivi, signal, voulu) {
   const dessus = () => { if (signal.aborted || !voulu()) throw Object.assign(new Error('Arrêté'), { voulu: true }); }, attendre = async () => { let vu = false; while (enAttente() && !signal.aborted) { if (!vu) { vu = true; suivi(fait()); } await dodo(150); } dessus(); };
   const id = `${m.id}|${cle}|${l}`; if (reste?.id !== id) reste = { id, paquets: new Map(), ids: new Map(), ips, meta: null }; const { paquets, ids } = reste; for (const [k, x] of ids) if (t.get(k) !== x) { ids.delete(k); paquets.delete(k); } if (paquets.size) ips = reste.ips;
   let toile, mo, fini = paquets.size, meta = reste.meta; const fait = () => fini / Math.max(1, aFaire.length);
+  const rythme = new Rythme(0.6); // rien ne presse : la puce souffle entre deux images
   const tranche = async (k, lecteur) => { // une tranche commence toujours par une image complète
     const l0 = [], s0 = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: new MB.NullTarget() }), src = new MB.VideoSampleSource({ codec: enc.codec, bitrate: Math.round(Math.min(l * H * ips * FINESSE, 960e6 / (ks.length * PAS))), fullCodecString: enc.chaine, hardwareAcceleration: enc.materiel, keyFrameInterval: 0.5, latencyMode: 'realtime', onEncoderConfig: (c) => { c.framerate = ips; }, onEncodedPacket: (q, x) => { l0.push(q); if (x?.decoderConfig) reste.meta = meta = x; } });
     s0.addVideoTrack(src); await s0.start(); const n = Math.round(PAS * ips);
     try {
       for (let i = 0; i < n; i++) {
-        if (enAttente() || i % 6 === 0) await attendre(); const s = k * PAS + i / ips; if (s > m.duree) break; if (mo.gl.isContextLost()) throw new Error('WebGL perdu'); await lecteur.preparer(s + 1e-4, 1); const im = lecteur.image; if (!im) break;
+        if (enAttente() || i % 6 === 0) await attendre(); const s = k * PAS + i / ips, t0 = performance.now(); if (s > m.duree) break; if (mo.gl.isContextLost()) throw new Error('WebGL perdu'); await lecteur.preparer(s + 1e-4, 1); const im = lecteur.image; if (!im) break;
         mo.rendre(p, Math.min(s, m.duree - 1e-3), () => ({ tex: im.tex, l: im.l, h: im.h, s: im.t })); const v = new MB.VideoSample(toile, { timestamp: s, duration: 1 / ips }); try { await src.add(v, { keyFrame: i === 0 }); } finally { v.close(); }
-        if (i % 5 === 0) { suivi((fini + i / n) / aFaire.length); await dodo(0); }
+        const repos = rythme.repos(performance.now() - t0); if (i % 5 === 0) suivi((fini + i / n) / aFaire.length); if (repos || i % 5 === 0) await dodo(repos);
       }
       await s0.finalize();
     } catch (e) { await s0.cancel().catch(() => {}); throw e; } return l0;
@@ -82,8 +84,8 @@ async function fabriquer({ m, rendu, cle, t, large }, suivi, signal, voulu) {
       toile = document.createElement('canvas'); mo = new Moteur(toile); if (TACTILE) mo.coteFlux = 288; mo.taille(l, H); let lecteur = null, dernier = -9;
       try {
         for (const k of aFaire) {
-          if (paquets.has(k)) continue; if (k !== dernier + 1) { await lecteur?.fermer().catch(() => {}); lecteur = new Images(mo, clip, 1 / ips, true); } dernier = k; const t0 = performance.now(); let q = await tranche(k, lecteur);
-          if (!paquets.size && !avant && ips === 30 && m.ips > 45 && ((performance.now() - t0) / q.length) * 60 * aFaire.length * PAS < 40000) { reste.ips = ips = 60; await lecteur.fermer().catch(() => {}); lecteur = new Images(mo, clip, 1 / ips, true); q = await tranche(k, lecteur); } // appareil rapide : 60 images par seconde
+          if (paquets.has(k)) continue; if (k !== dernier + 1) { await lecteur?.fermer().catch(() => {}); lecteur = new Images(mo, clip, 1 / ips, true); } dernier = k; const t0 = performance.now(), r0 = rythme.total; let q = await tranche(k, lecteur);
+          if (!paquets.size && !avant && ips === 30 && m.ips > 45 && ((performance.now() - t0 - rythme.total + r0) / q.length) * 60 * aFaire.length * PAS < 40000) { reste.ips = ips = 60; await lecteur.fermer().catch(() => {}); lecteur = new Images(mo, clip, 1 / ips, true); q = await tranche(k, lecteur); } // appareil rapide : 60 images par seconde
           if (q.length) { paquets.set(k, q); ids.set(k, t.get(k)); } fini++; suivi(fait());
         }
       } finally { await lecteur?.fermer().catch(() => {}); }
