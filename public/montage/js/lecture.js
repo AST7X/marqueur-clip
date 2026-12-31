@@ -10,6 +10,7 @@ import { masqueDecoupe } from './decoupe.js';
 import { empreinte } from './moteur.js';
 import { TACTILE } from './ui.js';
 import { copiePour, rouvrirCopie } from './prerendu.js';
+import { imageOrigine } from './nette.js';
 
 const GARDES = TACTILE ? 3 : 6; // vidéos gardées ouvertes : les rouvrir prend plus d'une seconde sur un téléphone
 const dodo = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -17,7 +18,7 @@ const dodo = (ms) => new Promise((r) => setTimeout(r, ms));
 export class Lecteur {
   constructor(moteur, auChangement, auProbleme = () => {}) {
     this.moteur = moteur; this.auChangement = auChangement; this.auProbleme = auProbleme;
-    this.videos = new Map(); this.images = new Map(); this.libres = []; this.visibles = new Set(); this.numero = 0; this.version = 0;
+    this.auManque = () => {}; this.videos = new Map(); this.images = new Map(); this.libres = []; this.visibles = new Set(); this.numero = 0; this.version = 0;
     this.t = 0; this.numeroPaire = 0; this.compte = 0; this.joue = false; this.attente = null; this.p = null; this.bilan = { sauts: 0, vitesses: 0, images: 0 };
   }
   // ---------- Images ----------
@@ -48,21 +49,23 @@ export class Lecteur {
     if (clip.flouMouv?.force > 0 && x.tex) x.voisin = this.voisin(clip, m, x, s); else x.voisin = null;
     const nette = x.tex && this.nette(m, x, s); return nette ? { ...x, pret: false, tex: nette.tex, l: nette.l, h: nette.h, version: nette.version } : x.tex ? x : null;
   };
-  /** En pause : l'image exacte de la vidéo d'origine, en pleine définition, remplace celle de la version légère dès qu'elle est décodée. */
+  /** En pause : l'image exacte de la vidéo d'origine, en pleine définition, remplace celle de la version légère dès qu'elle est lue. */
   nette(m, x, s) {
-    if (this.joue || x.sansNette > 3 || (!m.legere && !x.pret && !(x.depuis && performance.now() - x.depuis > 500))) return null; // sans version légère, l'original n'est décodé à part que si la vidéo reste coincée
+    if (this.joue || (!m.legere && !x.pret && !(x.depuis && performance.now() - x.depuis > 500))) return null; // sans version légère, l'original n'est lu à part que si la vidéo reste coincée
     if (x.pleine && Math.abs(x.pleine.s - s) < 0.002) return x.pleine;
-    if (x.attendue !== s) { x.attendue = s; clearTimeout(x.minuteur); x.minuteur = setTimeout(() => { this.suite = (this.suite ?? Promise.resolve()).then(() => this.decoderNette(m, x, s)).catch((e) => { console.warn('Image d’origine', e); x.sansNette = (x.sansNette ?? 0) + 1; x.attendue = undefined; this.originaux?.get(m.id)?.e.dispose(); this.originaux?.delete(m.id); setTimeout(this.auChangement, 300); }); }, 90); }
+    if (x.attendue !== s) { x.attendue = s; x.rates = 0; this.demanderNette(m, x, s, 90); }
     return null;
   }
-  async decoderNette(m, x, s) {
-    const utile = () => !this.joue && x.attendue === s && x.el.braise === x; if (!utile()) return;
-    this.originaux ??= new Map(); let z = this.originaux.get(m.id);
-    if (!z) { if (this.originaux.size > 1) { const [id, vieux] = this.originaux.entries().next().value; this.originaux.delete(id); vieux.e.dispose(); } const e = ouvrirEntree(m); this.originaux.set(m.id, z = { e, sink: new MB.VideoSampleSink(await e.getPrimaryVideoTrack()) }); }
-    const q = await z.sink.getSample((x.tenue === undefined ? s : x.exact) + 1e-3); if (!q) return; if (!utile()) { q.close(); return; }
-    const k = Math.min(1, 2560 / Math.max(q.displayWidth, q.displayHeight)), f = document.createElement('canvas'); f.width = Math.round(q.displayWidth * k); f.height = Math.round(q.displayHeight * k); q.draw(f.getContext('2d'), 0, 0, f.width, f.height); q.close();
-    x.pleine = { s, tex: this.moteur.envoyer(x.pleine?.tex ?? null, f, true), l: f.width, h: f.height, version: ++this.compte }; f.width = 1; this.auChangement();
+  /** Une image à la fois. Si la lecture échoue, on recommence un peu plus tard, en laissant de la mémoire. */
+  demanderNette(m, x, s, delai) {
+    x.enRoute = true; clearTimeout(x.minuteur); const la = () => x.attendue === s, utile = () => !this.joue && la() && x.el.braise === x;
+    x.minuteur = setTimeout(() => { this.suite = (this.suite ?? Promise.resolve()).then(async () => {
+      if (utile()) { const f = await imageOrigine(m, (x.tenue === undefined ? s : x.exact) + 1e-3, x.rates); if (utile()) { x.pleine = { s, tex: this.moteur.envoyer(x.pleine?.tex ?? null, f, true), l: f.width, h: f.height, version: ++this.compte }; x.enRoute = false; this.auChangement(); } f.width = 1; }
+      if (la() && x.enRoute) { x.enRoute = false; x.attendue = undefined; } // partie avant d'être montrée : elle sera redemandée au retour
+    }).catch((e) => { console.warn('Image d’origine', e); if (!la()) return; if (++x.rates < 6 && utile()) { this.auManque(); this.demanderNette(m, x, s, 300 * 2 ** x.rates); } else x.enRoute = false; this.auChangement(); }); }, delai);
   }
+  /** Vrai tant que la vraie image d'un clip affiché est en train d'arriver. */
+  affineEncore() { return !this.joue && [...this.videos].some(([id, x]) => this.visibles.has(id) && x.enRoute && x.rates < 2); }
   /** Image voisine de celle affichée, pour le flou de mouvement : la précédente en lecture, la suivante (décodée à part) en pause. */
   voisin(clip, m, x, s) {
     if (this.joue || (x.tenue !== undefined && x.texAvant && !x.copie)) { const dt = x.avant - x.exact; return x.texAvant && Math.abs(dt) < 0.2 ? { tex: x.texAvant, l: x.l, h: x.h, dt, cle: `${m.id}|${x.exact}|${x.avant}` } : null; }
@@ -204,7 +207,7 @@ export class Lecteur {
   /** Après une perte de la puce graphique : toutes les images sont à renvoyer. */
   changerMoteur(moteur) { this.moteur = moteur; this.images.clear(); for (const x of this.videos.values()) Object.assign(x, { tex: null, texMasque: null, masque: null, cleMasque: null, tenue: undefined, sec: null, image: NaN, temps: NaN, texAvant: null, exact: undefined, paire: null, voisin: null, pleine: null, attendue: undefined }); this.auChangement(); }
   /** Au retour dans l'appli : redemande les images, Safari les a parfois vidées. */
-  reveiller() { for (const x of this.videos.values()) Object.assign(x, { demande: undefined, temps: NaN }); this.auChangement(); }
+  reveiller() { for (const x of this.videos.values()) { Object.assign(x, { demande: undefined, temps: NaN }); if (!x.enRoute && x.pleine?.s !== x.attendue) x.attendue = undefined; } this.auChangement(); }
   /** encore : la même image est déjà à l'écran, on ne la redessine que si quelque chose y a changé. Renvoie vrai si un dessin a été fait. */
   dessiner(encore = false) {
     if (!this.p || this.moteur.gl.isContextLost()) return false;

@@ -10,7 +10,7 @@ import { RENDU_NEUTRE, rajeunirRendu, veutRelief } from './rendu.js';
 import { ecran, preparerMedias, mediasDe } from './preparation.js';
 import { cadrer } from './cadrage.js';
 import { reprendre as reprendreAnalyses, surFin, enCours, analyserEnFond, estVoulu, vouloir } from './fond.js';
-import { laisserPasser, reliefAFaire, reliefManquant, mesurerImage, tailleMesure, garderSeul, SOBRE } from './relief.js';
+import { laisserPasser, reliefAFaire, reliefManquant, mesurerImage, tailleMesure, garderSeul, fermerRelief, SOBRE } from './relief.js';
 import { Allure, DIRECT, enMain, main } from './allure.js';
 import { apprendre, vignetteAMesurer, garderVue } from './apercu-vif.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer, manquants, fichesDe } from './medias.js';
@@ -254,7 +254,9 @@ function tour(image) {
   }
   if (reste2) { if (!(main.bas && enMain(160))) { reste2 = false; sale = true; } return 0; }
   if (calme) { const reste = 350 - (ici - calme); if (reste > 0) return reste + 5; calme = 0; lecteur.preparer(); return allure.direct || SOBRE ? 0 : undefined; } // le son de la suite est prêt avant l'appui sur Lire
-  if (!(allure.direct || SOBRE) || document.hidden) return; if (enMain(400)) return 200; if (SOBRE) { affiner(ici); if (!allure.direct) return; } if (ici < apprisVu) return apprisVu - ici + 5; if (!moteur.pret()) return 0;
+  if (!(allure.direct || SOBRE) || document.hidden) return; if (enMain(400)) return 200;
+  if (SOBRE) { if (lecteur.affineEncore()) return 250; affiner(ici); if (!allure.direct) return; } // d'abord la vraie image, puis son relief : jamais les deux à la fois
+  if (ici < apprisVu) return apprisVu - ici + 5; if (!moteur.pret()) return 0;
   if (apprendreStyles()) { moteur.poserJalon(); return 0; } if (SOBRE && !styles().some((c) => estVoulu(c.media))) return; // plus rien à faire : la boucle dort jusqu'au prochain geste
   preparerStyles(); apprisVu = ici + 1000; return 1000;
 }
@@ -377,7 +379,7 @@ async function enregistrerProjet(leger = false) {
 }
 async function ouvrirAtelier(p) {
   $('#accueil').hidden = true; $('#atelier').hidden = false;
-  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); lecteur.copies = () => allure.direct; lecteur.auDepart = reveiller; frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); }
+  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); lecteur.copies = () => allure.direct; lecteur.auManque = () => { if (!mesure && !enCours()) fermerRelief(); }; lecteur.auDepart = reveiller; frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); }
   lecteur.toutOublier(); const change = rajeunir(p); Object.assign(app, { p, sel: null, ouvert: null, mode: null, histoire: [], rang: -1 }); lecteur.p = p; lecteur.t = 0; $('#nom').value = p.nom;
   app.fermerPanneau(); app.change(); frise.toutVoir(); if (frise.zoom > 120) frise.zoomer(120);
   if (p.format !== 'original' && await cadrer(p) && app.p === p) app.change();
@@ -519,7 +521,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => (lecteur?.joue ? 'lecture' : main.bas || enMain(600) ? 'main' : null)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 25; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 26; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 // Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule sur l'accueil si on ne fait rien, sur demande dans un montage.
 const SECOURS = 'serviceWorker' in navigator && !/[?&]sanscache/.test(location.search); let vueLe = -1e9;
 const libre = () => !app.p && !enCours() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation');

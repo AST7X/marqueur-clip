@@ -4,6 +4,7 @@ import { personnageA, solA, echelle } from '../public/montage/js/personnage.js';
 import { feuillage, suivreArbres } from '../public/montage/js/arbres.js';
 import { ajusterCamera, camera, accroche } from '../public/montage/js/sol.js';
 import { affichageA } from '../public/montage/js/affichage.js';
+import { ciel, cielA, COLS } from '../public/montage/js/ciel.js';
 
 const alea = (g) => () => (g = (g * 16807) % 2147483647) / 2147483647, L = 160, H = 90, CIEL = [150, 190, 255], HERBE = [110, 170, 60], PEAU = [225, 215, 235], ARBRE = [70, 120, 40];
 /** Un pré en pente, un personnage debout à gauche du centre, un arbre au fond à droite. */
@@ -47,4 +48,14 @@ test('affichage : un panneau fixe devant un décor qui défile est protégé', (
   const f = alea(11), motif = Array.from({ length: 64 }, () => 60 + f() * 140), z = scene(9); z.sol = { T: z.T, H: z.T.map(() => [1, 0, 0.06, 0, 1, 0, 0, 0, 1]) };
   z.I = z.T.map((_, i) => { const im = new Uint8Array(L * H * 4).fill(255); for (let y = 0; y < H; y++) for (let x = 0; x < L; x++) { const panneau = x > 100 && x < 140 && y > 20 && y < 34, v = panneau ? ((x >> 1) + (y >> 1)) % 2 ? 240 : 20 : motif[(((x + i * 10) >> 2) + (y >> 2) * 5) % 64]; im.fill(v, (y * L + x) * 4, (y * L + x) * 4 + 3); } return im; });
   const m = affichageA(z, 4); assert.ok(m); assert.ok(m[27 * L + 120] > 128, 'panneau'); assert.ok(m[60 * L + 40] < 128 && m[10 * L + 30] < 128, 'décor');
+});
+
+test('Ciel : trouvé quand il y en a un, jamais inventé vu d’en haut', () => {
+  const l = 160, h = 90, faire = (f) => { const a = alea(3), d = new Float32Array(l * h); for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) d[y * l + x] = Math.max(0, f(x / l, y / h) + (a() - 0.5) * 0.002); return d; }, moy = (v) => v.reduce((a, b) => a + b) / v.length;
+  const vide = ciel(faire((x, y) => (y < 0.4 ? 0 : (y - 0.4) * 1.5)), l, h); assert.ok(vide.sur > 0.95 && Math.abs(moy(vide.bas) - 0.42) < 0.05, `ciel vide : ${vide.sur}, ${moy(vide.bas)}`);
+  const dome = ciel(faire((x, y) => (y < 0.5 ? 0.06 + (0.5 - y) * 0.12 : 0.06 + (y - 0.5) * 1.6)), l, h); assert.ok(dome.sur > 0.95 && moy(dome.bas) > 0.45 && moy(dome.bas) < 0.6, `ciel en dôme : ${dome.sur}, ${moy(dome.bas)}`);
+  for (const [nom, f] of Object.entries({ 'mer vue d’en haut': (x, y) => 0.02 + y ** 2 * 0.8, 'mer très loin': (x, y) => 0.008 + y ** 1.5 * 0.5, 'mur en face': () => 0.5, 'sol vu de dessus': (x, y) => 0.2 + y * 0.3 })) assert.ok(ciel(faire(f), l, h).sur < 0.05, `${nom} : pas de ciel`);
+  // Un arbre cache une partie du ciel : l'horizon est repris de ses voisines. Un ciel déjà bleu est reconnu, un ciel mauve non
+  const D = Uint16Array.from(faire((x, y) => (x > 0.3 && x < 0.4 ? 0.6 : y < 0.4 ? 0 : (y - 0.4) * 1.5)), (v) => Math.min(1, v) * 65535), z = (c) => ({ T: [0], D: [D], E: [1], haut: [1], coupes: [0], l, h, rl: l, rh: h, I: [Uint8Array.from({ length: l * h * 4 }, (_, i) => [...c, 255][i % 4])] }), b = cielA(z([70, 150, 230]), 0), v = cielA(z([190, 140, 235]), 0);
+  assert.ok(b.sur > 0.95 && b.bleu > 0.9 && v.bleu < 0.1, `${b.sur} ${b.bleu} ${v.bleu}`); assert.ok(b.bas.length === COLS && Math.min(...b.bas) > 0.35, 'horizon continu derrière l’arbre');
 });

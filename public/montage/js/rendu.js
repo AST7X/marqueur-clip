@@ -6,7 +6,7 @@ import { matieres } from './matieres.js';
 
 const SANS_REEL = { hdr: 0, reel: 0, photo: 0, matiere: 0, brume: 0 }, SANS_STYLE = { peinture: 0, couleurs: 0, eclat: 0, contours: 0, ...SANS_REEL };
 export const RENDUS = {
-  ultra: { nom: 'Ultra réaliste', details: 0.35, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, hdr: 0.2, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.4 },
+  ultra: { nom: 'Ultra réaliste', details: 0.75, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, hdr: 0.35, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.3 },
   hdr: { nom: '4K HDR', details: 0, lumiere: 0, peinture: 0.6, couleurs: 0, eclat: 0, contours: 1, hdr: 1, reel: 0.5, photo: 0, matiere: 1, brume: 0.3 },
   dlss5: { nom: 'Lumineux', details: 0.8, lumiere: 0.8, peinture: 0.8, couleurs: 1, eclat: 1, contours: 1, ...SANS_REEL },
   naturel: { nom: 'Naturel', details: 0.35, lumiere: 0.3, ...SANS_STYLE }, realiste: { nom: 'Réaliste', details: 0.6, lumiere: 0.65, ...SANS_STYLE },
@@ -15,7 +15,7 @@ export const RENDUS = {
 /** Réglages d'un rendu tout prêt, sans son nom. */
 export const reglagesRendu = (nom) => { const { nom: _, ...r } = RENDUS[nom]; return r; };
 // Réglages des styles tels qu'ils étaient dans les versions d'avant : un clip fait à ce moment-là passe tout seul au style d'aujourd'hui
-const ANCIENS = [[{ details: 0.6, lumiere: 0.65 }, 'ultra', true], [{ details: 0.35, contours: 1, reel: 1, photo: 1, matiere: 0.8, brume: 0.5 }, 'ultra']], NOMS = ['details', 'lumiere', 'peinture', 'couleurs', 'eclat', 'contours', 'hdr', 'reel', 'photo', 'matiere', 'brume'];
+const ANCIENS = [[{ details: 0.6, lumiere: 0.65 }, 'ultra', true], [{ details: 0.35, contours: 1, reel: 1, photo: 1, matiere: 0.8, brume: 0.5 }, 'ultra'], [{ details: 0.35, contours: 1, hdr: 0.2, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.4 }, 'ultra']], NOMS = ['details', 'lumiere', 'peinture', 'couleurs', 'eclat', 'contours', 'hdr', 'reel', 'photo', 'matiere', 'brume'];
 /** Remet un rendu au goût du jour s'il n'a pas été réglé à la main. Renvoie vrai s'il a changé. */
 export function rajeunirRendu(r) {
   if (!r) return false; const a = ANCIENS.find(([v, , sansReel]) => NOMS.every((k) => (r[k] ?? 0) === (v[k] ?? 0)) && (!sansReel || r.reel === undefined)); if (!a) return false;
@@ -173,7 +173,9 @@ const TRAITS = `${COMMUN}uniform sampler2D uTex; uniform vec2 uPas; float L(floa
 void main(){ float a=L(-1.,-1.),b=L(0.,-1.),c=L(1.,-1.),d=L(-1.,0.),e=L(1.,0.),f=L(-1.,1.),g=L(0.,1.),h=L(1.,1.); vec2 v=vec2(c+2.*e+h-a-2.*d-f,f+2.*g+h-a-2.*b-c)*.25; sortie=vec4(v.x*v.x,v.y*v.y,v.x*v.y,1); }`;
 /** Efface les fins contours noirs des jeux au style dessin animé : agrandit les couleurs claires, puis les ramène à leur place. */
 const GOMME = `${COMMUN}uniform sampler2D uTex; uniform vec2 uPas; uniform float uSigne; void main(){ vec4 m=textureLod(uTex,uv,0.)*uSigne; for(int i=1;i<=3;i++) m=max(m,max(textureLod(uTex,uv+uPas*float(i),0.)*uSigne,textureLod(uTex,uv-uPas*float(i),0.)*uSigne)); sortie=m*uSigne; }`;
-const GOMMER = `${COMMUN}uniform sampler2D uTex,uNet; uniform float uForce; void main(){ vec4 c=textureLod(uTex,uv,0.), n=textureLod(uNet,uv,0.); float l=lum(c.rgb), d=lum(n.rgb)-l, blanc=min(n.r,min(n.g,n.b)); sortie=vec4(mix(c.rgb,n.rgb,uForce*smoothstep(.03,.1,d)*(1.-smoothstep(.34,.46,l))*(1.-smoothstep(.62,.8,l/max(lum(n.rgb),.01)))*(1.-smoothstep(.5,.64,blanc))),c.a); }`;
+/** N'efface qu'un vrai trait de dessin : fin dans au moins une direction. Le creux sombre entre deux poutres, plus large, reste sombre. */
+const GOMMER = `${COMMUN}uniform sampler2D uTex,uNet; uniform float uForce; uniform vec2 uPas; void main(){ vec4 c=textureLod(uTex,uv,0.), n=textureLod(uNet,uv,0.); float l=lum(c.rgb), d=lum(n.rgb)-l, blanc=min(n.r,min(n.g,n.b)), w=smoothstep(.03,.1,d)*(1.-smoothstep(.34,.46,l))*(1.-smoothstep(.62,.8,l/max(lum(n.rgb),.01)))*(1.-smoothstep(.5,.64,blanc));
+  if(w>.01){ float fin=0.; for(int i=0;i<4;i++){ float a=float(i)*.7854; vec2 o=vec2(cos(a),sin(a))*uPas; fin=max(fin,min(lum(textureLod(uTex,uv+o,0.).rgb),lum(textureLod(uTex,uv-o,0.).rgb))-l); } w*=smoothstep(.55,.9,fin/max(d,.01)); } sortie=vec4(mix(c.rgb,n.rgb,uForce*w),c.a); }`;
 /** Lisse le long des traits, comme un coup de pinceau : le bruit part, les formes restent. */
 const PINCEAU = `${COMMUN}uniform sampler2D uTex,uTraits; uniform vec2 uPas; uniform float uForce;
 vec2 sens(vec2 p){ vec3 t=textureLod(uTraits,p,0.).xyz; float d=t.x-t.y, r=sqrt(d*d+4.*t.z*t.z); vec2 v=vec2(d-r,2.*t.z); if(dot(v,v)<1e-12) v=t.x>t.y?vec2(0,1):vec2(1,0); return normalize(v); }
@@ -232,7 +234,7 @@ const travail = (mo, cle, l, h) => { const c = mo.cible(cle, l, h, 'RGBA8', true
 function gommer(mo, cle, img, force) {
   const e = 0.9 * (0.3 + (0.7 * Math.max(img.l, img.h)) / 1920), a = travail(mo, `${cle}-go`, img.l, img.h), b = mo.cible('st-g', img.l, img.h); let de = img;
   for (const signe of [1, -1]) { mo.passe(GOMME, a, { uTex: de, uPas: [e / img.l, 0], uSigne: signe }); mo.passe(GOMME, b, { uTex: a, uPas: [0, e / img.h], uSigne: signe }); de = b; }
-  mo.passe(GOMMER, a, { uTex: img, uNet: b, uForce: force }); mo.mip(a.tex); return a;
+  mo.passe(GOMMER, a, { uTex: img, uNet: b, uForce: force, uPas: [(3.6 * e) / img.l, (3.6 * e) / img.h] }); mo.mip(a.tex); return a;
 }
 /** Applique le style : { peinture, couleurs, eclat } de 0 à 1. Deux images seulement servent à tour de rôle, car en 4K chacune pèse lourd : avec `reprise`, celle qui arrive est réutilisée. */
 export function styliser(mo, cle, img, { peinture = 0, couleurs = 0, eclat = 0 }, reprise = false) {

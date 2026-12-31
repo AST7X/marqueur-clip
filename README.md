@@ -55,7 +55,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `moteur.js`, `shaders.js` | Rendu WebGL 2 : effets, filtres, transitions, flou de mouvement, images intermédiaires |
 | `rendu.js`, `panneau-rendu.js` | Rendu IA : agrandissement ×2 par réseau de neurones (WebGL 2, par morceaux) puis lumière et matières. « 4K HDR » : contraste local par échelle, couleur renforcée plus que la lumière. Style TikTok |
 | `relief.js`, `relief-ouvrier.js`, `sol.js`, `realisme.js` | « Ultra réaliste » (par défaut) : distance de chaque point (Depth Anything V2), mouvement du sol, puis soleil, ombres, herbe, feuilles, brume et couleurs de photo. La dose de HDR dépend de la zone : presque rien sur le personnage, le ciel et les arbres |
-| `personnage.js`, `arbres.js`, `affichage.js`, `matieres.js` | Ce que « Ultra réaliste » doit reconnaître : le personnage, le mouvement propre aux arbres, les panneaux du jeu qui vont et viennent ; et les matières posées sur l'image (`vendor/matieres/`) |
+| `personnage.js`, `arbres.js`, `affichage.js`, `ciel.js`, `matieres.js` | Ce que « Ultra réaliste » doit reconnaître : le personnage, le vrai ciel (une mer vue d'en haut n'en est pas), le mouvement propre aux arbres, les panneaux du jeu qui vont et viennent ; et les matières posées sur l'image (`vendor/matieres/`) |
 | `fond.js` | Analyses en arrière-plan : file, pastille d'avancement, reprise après fermeture de la page. Sur un téléphone, rien n'est calculé d'avance (il chaufferait) : seule l'image arrêtée est mesurée, le clip entier l'est à l'export, ou quand on touche « Préparer la lecture complète » |
 | `mots-kills.js`, `lecture-ouvrier.js`, `kills.js`, `effets-kills.js`, `panneau-kills.js` | Kills : lit l'écran du jeu (PaddleOCR, `vendor/lecture`), comprend les annonces en plusieurs langues, puis pose zooms, sons, stickers, ralentis et compteur sur chaque kill |
 | `plan-montage.js`, `montage-auto.js` | Montage auto : tempo de la musique, choix des passages, coupes et kills calés sur les temps, modèles |
@@ -74,6 +74,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `absents.js` | Montage dont des fichiers ne sont pas sur l'appareil : les reprendre dans le Drive ou les rechoisir |
 | `medias.js`, `preparation.js` | Fichiers importés et préparation avant le montage : vignettes, forme d'onde, version légère |
 | `lecture.js` | Aperçu : lecture des vidéos et du son |
+| `nette.js` | En pause, l'image exacte de la vidéo d'origine à la place de la version légère, même quand le décodeur du téléphone refuse ou se bloque |
 | `export.js`, `ecriture.js` | Création du fichier (WebCodecs), par tranches de 2 s |
 | `detourage.js`, `decoupe.js`, `panneau-fond.js`, `soustitres.js` | IA sur l'appareil : personne, objet peint au pinceau et suivi, chroma key (MediaPipe) ; sous-titres (Whisper) |
 | `app.js`, `frise.js`, `panneaux.js`, `panneau-*.js`, `vignettes.js`, `ui.js` | Interface |
