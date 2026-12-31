@@ -68,7 +68,7 @@ void main(){ vec4 s=texture(uTex,uv); if(s.a<.004){ sortie=s; return; } vec3 c=s
   float loin=smoothstep(4.,11.,z)*terre*.55*uForce.x; vec3 F=texture(uFlou,q).rgb, cf=mix(c,F,loin);
   vec2 azur=texture(uAzur,q).xy; cl*=max(lisiere,smoothstep(.028,.044,length(lab(lin(F)).yz))*mix(1.,smoothstep(.55,.8,azur.x/max(azur.y,.01)),smoothstep(.05,.12,d))); // un mur blanc ou un nuage garde sa couleur
   { vec3 k=lab(lin(c)); cl*=mix(1.,smoothstep(.02,.045,length(k.yz))*smoothstep(.5,.62,k.x),1.-jeu); } // sous les textes du jeu, seul le ciel lui-même change
-  float ds=mix(d,clamp(dot(uPlan,vec3(q-.5,1.)),.02,1.2),pres); vec3 b=lab(lin(cf)); float C=length(b.yz), h=degrees(atan(b.z,b.y)), sol=max(dansol(q,g.y,d)*(1.-smoothstep(.3,.6,bois.z/max(bois.w,.02))*smoothstep(.02,.1,bois.w)),pres)*(1.-P), arbre=feuillage(lab(lin(F)))*smoothstep(.3,.6,bois.z/max(bois.w,.02))*jeu*(1.-cl)*(1.-P)*(1.-pres)*M;
+  float ds=mix(d,clamp(dot(uPlan,vec3(q-.5,1.)),.02,1.2),pres); vec3 b=lab(lin(cf)), b0=b; float C=length(b.yz), h=degrees(atan(b.z,b.y)), sol=max(dansol(q,g.y,d)*(1.-smoothstep(.3,.6,bois.z/max(bois.w,.02))*smoothstep(.02,.1,bois.w)),pres)*(1.-P), arbre=feuillage(lab(lin(F)))*smoothstep(.3,.6,bois.z/max(bois.w,.02))*jeu*(1.-cl)*(1.-P)*(1.-pres)*M;
   cf=mix(cf,F,arbre*.8); float pre=sol*bosse(h,130.,32.)*smoothstep(.03,.07,C)*jeu*M*(1.-pres); vec3 net=textureLod(uTex,q,4.).rgb; cf=mix(cf,max(mix(cf,F,.6),mix(net,F,.25)),pre*(1.-smoothstep(.0,.12,lum(F)-lum(net)))); vec3 I=lin(cf); // herbe : les traits noirs du dessin s'effacent
   // Surface : pente du relief, plus les petits creux et bosses visibles dans l'image
   vec3 n=vec3(g.xy,-sqrt(max(0.,1.-dot(g.xy,g.xy)))); vec2 e=vec2(lum(texture(uTex,q+vec2(1.2,0.)*uPas).rgb)-lum(texture(uTex,q-vec2(1.2,0.)*uPas).rgb),lum(texture(uTex,q+vec2(0.,1.2)*uPas).rgb)-lum(texture(uTex,q-vec2(0.,1.2)*uPas).rgb)); e*=1.-smoothstep(.12,.4,length(e)); n=normalize(vec3(n.xy*(1.-.3*P)-e*(1.5-1.1*P)*terre*(1.-arbre),n.z));
@@ -76,16 +76,16 @@ void main(){ vec4 s=texture(uTex,uv); if(s.a<.004){ sortie=s; return; } vec3 c=s
   // Personnage : le blanc lavande redevient neutre et garde de la place pour la lumière
   if(P>.01){ float pale=(1.-smoothstep(.08,.15,C))*bosse(h,300.,55.); vec3 k=lab(I); k.yz*=1.-.08*pale*P*M; k.x=mix(k.x,k.x-.10*smoothstep(.45,1.,k.x)-.125*smoothstep(.86,.55,k.x)*smoothstep(.2,.5,k.x),P*M); I=max(rgb(k),0.); }
   vec3 lum1=(.06+(1.78+.62*P)*jour)*vec3(1.16,1.,.80)*.72+(.30+.5*haut)*vec3(.74,.92,1.22)*(.66-.24*P); float k=.85*uForce.x*smoothstep(.03,.2,d)*terre*(1.-.42*P); vec3 o=I*mix(vec3(1),lum1,min(k,1.))*(1.-g.z*uForce.x*jeu*vec3(1,.97,.9)*(1.+.2*P-.55*pres));
-  // Couleurs d'une photo : verts moins fluo, violet calmé
+  // Couleurs d'une photo : verts un peu moins fluo, violet calmé. La couleur et la clarté sont rendues plus bas
   b=lab(o); C=length(b.yz); h=degrees(atan(b.z,b.y)); float vert=bosse(h,135.,30.), viol=bosse(h,305.,30.), cyan=bosse(h,215.,30.), brun=bosse(h,52.,24.)*smoothstep(.02,.05,C);
-  float D=uForce.y; h+=D*(-7.*vert-15.*viol+8.*cyan); float C2=C*(1.-D*(.02+.24*vert+.12*viol+.06*cyan)); C2=mix(C2,C2/(1.+C2*mix(.5,1.3,vert)),D); b.x*=1.-D*.09*vert;
-  float hv=max(arbre,vert*sol*M*jeu); h+=hv*clamp(127.-h,-26.,26.)*.65; C2*=1.-.2*hv; b.x*=1.-.2*hv;
+  float D=uForce.y; h+=D*(-6.*vert-10.*viol+6.*cyan); float C2=C*(1.-D*(.06*vert+.04*viol)); C2=mix(C2,C2/(1.+C2*mix(.3,.6,vert)),D); b.x*=1.-D*.03*vert;
+  float hv=max(arbre,vert*sol*M*jeu); h+=hv*clamp(127.-h,-26.,26.)*.55; C2*=1.-.05*hv; b.x*=1.-.12*hv;
   o=max(rgb(vec3(b.x,C2*vec2(cos(radians(h)),sin(radians(h))))),0.);
   // Matières, à la taille que donne la distance. Un détail déjà présent dans l'image passe avant.
   float plat=1.-smoothstep(.06,.24,length(c-(texture(uTex,q+vec2(3.,0.)*uPas).rgb+texture(uTex,q-vec2(3.,0.)*uPas).rgb+texture(uTex,q+vec2(0.,3.)*uPas).rgb+texture(uTex,q-vec2(0.,3.)*uPas).rgb)*.25)*1.7), reste=(1.-P)*(1.-cl)*M*terre;
   if(reste>.01){
     vec2 sA=suivi(uSolA,q)*T+1024., sB=suivi(uSolB,q)*T+1235.; float nf=clamp(log2(max(ds,.001)/.06)*1.38,0.,5.6);
-    float mh=(vert+brun*.2)*sol*smoothstep(.02,.06,C)*max(plat,pre)*reste*smoothstep(.0,.04,ds); if(mh>.01){ float t=herbe(sA,nf)*uPoids.x+herbe(sB,nf)*uPoids.y; o*=exp(mh*(clamp(.50*t,-1.4,.8)-.22)); o=mix(o,o*vec3(1.06,1.02,.80),clamp(mh*t*.25,0.,.5)); }
+    float mh=(vert+brun*.2)*(1.-smoothstep(.15,.18,length(b0.yz))*step(q.x,.3)*step(.84,q.y))*sol*smoothstep(.02,.06,C)*max(plat,pre)*reste*smoothstep(.0,.04,ds); if(mh>.01){ float t=herbe(sA,nf)*uPoids.x+herbe(sB,nf)*uPoids.y; o*=exp(mh*(clamp(.50*t,-1.4,.8)-.22)); o=mix(o,o*vec3(1.06,1.02,.80),clamp(mh*t*.25,0.,.5)); }
     if(arbre>.01){ // feuilles photographiées, regroupées en touffes que le soleil éclaire d'en haut à gauche
       float t=taille(lA,nv).r*uPoids.x+taille(lB,nv).r*uPoids.y; vec2 v=vec2(20.,20.)*tf; float a0=taches(lA,nv,6.)*uPoids.x+taches(lB,nv,6.)*uPoids.y, a1=taches(lA-v,nv,6.)*uPoids.x+taches(lB-v,nv,6.)*uPoids.y, touffe=clamp(a0-a1,-1.6,1.6)*.6+a0*.35;
       o*=exp(arbre*(clamp(.52*t,-1.5,.72)+.32*touffe-.10)); o=mix(o,o*vec3(1.13,1.04,.62),arbre*clamp(t*.22+touffe*.12,0.,.55)); o=mix(o,o*vec3(.86,.98,1.02),arbre*clamp(-t*.25,0.,.5)); }
@@ -103,7 +103,9 @@ void main(){ vec4 s=texture(uTex,uv); if(s.a<.004){ sortie=s; return; } vec3 c=s
   vec3 ha=lin(texture(uHalo,q).rgb); o+=ha*ha*.13*uForce.x*(1.-.6*P);
   o*=.79; o=mix(vec3(lum(o)),o,1.06); vec3 film=clamp(1.15*o*(2.51*o+.03)/(o*(2.43*o+.59)+.14),0.,1.); vec3 r=gam(film); r=mix(r,r*r*(3.-2.*r),.22); r=mix(c,r,max(uForce.x,uForce.y));
   // Ciel : un vrai bleu, plus profond en haut, et des nuages clairs ; les taches de la compression disparaissent. Un ciel déjà bleu garde le sien, avec ses nuages
-  if(cl*uCiel>.01){ vec3 w=texture(uHalo,q).rgb; float L0=lab(lin(w)).x, L1=lab(lin(F)).x, Lc=lab(lin(c)).x, nuage=smoothstep(.84,.96,L0); L1=mix(L0,L1,smoothstep(.018,.05,abs(L1-L0))); float det=(Lc-L1)*(1.-lisiere)*(1.-pres); L1=mix(L1,.76,max(lisiere,pres)); float Y=mix(.61,.77,smoothstep(.0,.62,uv.y))+(L1-.76)*.5+nuage*.10+det*smoothstep(.02,.06,abs(det)), Cc=mix(.135,.09,smoothstep(0.,.62,uv.y))*(1.-.7*nuage); r=mix(r,clamp(gam(max(rgb(vec3(Y,Cc*vec2(cos(radians(246.)),sin(radians(246.))))),0.)),0.,1.),cl*uCiel); }
+  if(cl*uCiel>.01){ vec3 w=texture(uHalo,q).rgb; float L0=lab(lin(w)).x, L1=lab(lin(F)).x, Lc=lab(lin(c)).x, nuage=smoothstep(.84,.96,L0); L1=mix(L0,L1,smoothstep(.018,.05,abs(L1-L0))); float det=(Lc-L1)*(1.-lisiere)*(1.-pres); L1=mix(L1,.76,max(lisiere,pres)); float Y=mix(.61,.77,smoothstep(.0,.62,uv.y))+(L1-.76)*.5+nuage*.10+det*smoothstep(.02,.06,abs(det)), Cc=mix(.145,.10,smoothstep(0.,.62,uv.y))*(1.-.7*nuage); r=mix(r,clamp(gam(max(rgb(vec3(Y,Cc*vec2(cos(radians(246.)),sin(radians(246.))))),0.)),0.,1.),cl*uCiel); }
+  // Couleurs en valeur : les tons moyens reprennent de la clarté, les couleurs de la force ; le noir et le blanc ne bougent pas, et une couleur déjà vive ne déborde pas
+  if(D>.01){ vec3 k=lab(lin(clamp(r,0.,1.))); float a=k.x, H=degrees(atan(k.z,k.y)), v0=bosse(H,120.,24.), K0=length(k.yz), e=min(1.,a+D*(1.15-.35*v0)*(1.-.5*bosse(H,248.,26.))*mix(.45,1.,smoothstep(.015,.07,K0))*a*a*pow(max(0.,1.-a),1.5)), s=e/max(a,.02)*(1.+D*.34*(1.-.55*v0-1.35*bosse(H,52.,22.))*(1.-.6*P)*smoothstep(.012,.05,K0)*(1.-smoothstep(.13,.25,K0))), t0=radians(D*9.*bosse(H,114.,16.)); k.yz=mat2(cos(t0),sin(t0),-sin(t0),cos(t0))*k.yz; vec3 w=rgb(vec3(e,k.yz*s)); float g=dot(w,vec3(.2126,.7152,.0722)), bas=min(w.r,min(w.g,w.b)), tot=max(w.r,max(w.g,w.b)), f=1.; if(bas<0.) f=min(f,g/max(g-bas,1e-4)); if(tot>1.) f=min(f,(1.-g)/max(tot-g,1e-4)); r=gam(clamp(vec3(g)+(w-g)*clamp(f,0.,1.),0.,1.)); }
   vec2 v=uv-.5; r*=1.-uForce.x*.36*(v.x*v.x+v.y*v.y*.6);
   r+=(alea(gl_FragCoord.xy)+alea(gl_FragCoord.yx+17.)-1.)*.016*uForce.x*(1.-r);
   sortie=vec4(clamp(r,0.,1.)*s.a,s.a); }`;
