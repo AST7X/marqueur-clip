@@ -82,7 +82,8 @@ const PLACES = [0.5, 0.15, 0.85, 0.32, 0.68, 0.03, 0.97, 0.42];
 function estimerToile(v, s, hud) { const [l, h] = tailleEstimee(v.width, v.height), c = new OffscreenCanvas(l, h), x = c.getContext('2d'); x.drawImage(v, 0, 0, l, h); const d = x.getImageData(0, 0, l, h).data; c.width = 1; return estimer(d, l, h, s, hud ?? null); }
 /** Une image du clip avec son style appris, à la taille où elle est montrée. Renvoie null si rien n'a pu être appris. */
 export function styleVif(mo, nom, img, clip, m, agrandi, s) {
-  if (!m) return null; const z = zoneA(clip, m, s), x = modele(clip, m, z); if (!x.v) { regarder(mo, clip, m, z, garderDans([[clip.de, clip.a]], clip, m, z).concat([[s, s + 0.01]])); if (!x.v) return null; } else if (x.attend) resoudre(x);
+  if (!m) return null; const z = zoneA(clip, m, s); let x = modele(clip, m, z); if (!x.v && z) { const y = modele(clip, m, null); if (y.v) x = y; } // passage à peine analysé : la table du clip en attendant, plutôt qu'un calcul en pleine lecture
+  if (!x.v) { regarder(mo, clip, m, z, garderDans([[clip.de, clip.a]], clip, m, z).concat([[s, s + 0.01]])); if (!x.v) return null; } else if (x.attend) resoudre(x);
   const gl = mo.gl; mo.vifs ??= new Map(); let t = mo.vifs.get(x.k);
   if (t?.v !== x.v) {
     if (!t) { if (mo.vifs.size > 12) { const [k, y] = mo.vifs.entries().next().value; gl.deleteTexture(y.tex); mo.vifs.delete(k); } mo.vifs.set(x.k, t = { tex: gl.createTexture() }); }

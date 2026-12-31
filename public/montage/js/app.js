@@ -210,7 +210,7 @@ const styles = () => [...app.p.principale, ...app.p.calques].filter((c) => c.gen
 const POSE = 2500; let mesure = null, panneMesure = -1e9;
 /** Sur un téléphone, rien n'est analysé d'avance. Le style réaliste se voit tout de suite, d'après un relief estimé ; une image qui reste à l'écran sans qu'on y touche est ensuite mesurée pour de bon. */
 function affiner(ici) {
-  if (mesure || !moteur.manques || exportEnCours() || enCours() || ici - panneMesure < 30000) return; if (enMain(POSE)) return 500;
+  if (mesure || !moteur.manques || exportEnCours() || enCours() || ici - panneMesure < 30000) return; if (moteur.manques.length && enMain(POSE)) return 500;
   const { p } = app, x = moteur.manques.shift(), m = x && medias.get(x.media); if (!m) return;
   mesure = mesurerImage(m, x.s, moteur.photographier(x.img, ...tailleMesure(m))).then((z) => { if (app.p !== p) return; garderSeul(m, z); if (!lecteur.joue) app.rendreBientot(); }).catch((e) => { if (e?.message !== 'Arrêté') { panneMesure = performance.now(); console.warn('Relief d’une image', e); } }).finally(() => { mesure = null; if (app.p) reveiller(); });
 }
@@ -256,9 +256,9 @@ function tour(image) {
   if (reste2) { if (!(main.bas && enMain(160))) { reste2 = false; sale = true; } return 0; }
   if (calme) { const reste = 350 - (ici - calme); if (reste > 0) return reste + 5; calme = 0; lecteur.preparer(); return allure.direct || SOBRE ? 0 : undefined; } // le son de la suite est prêt avant l'appui sur Lire
   if (!(allure.direct || SOBRE) || document.hidden) return; if (enMain(400)) return 200;
-  if (SOBRE) { if (lecteur.affineEncore()) return 250; for (const c of styles()) { const m = medias.get(c.media); if (!matieres) chargerMatieres().catch(() => {}); if (!m.cadres && m.apercusFaits) chercherAffichage(m).then((x) => { if (x) { app.rendreBientot(); reveiller(); } }); } const attend = affiner(ici); if (attend && !allure.direct) return attend; if (!allure.direct) return; } // d'abord la vraie image, puis son relief : jamais les deux à la fois
+  let attend; if (SOBRE) { if (lecteur.affineEncore()) return 250; for (const c of styles()) { const m = medias.get(c.media); if (!matieres) chargerMatieres().catch(() => {}); if (!m.cadres && m.apercusFaits) chercherAffichage(m).then((x) => { if (x) { app.rendreBientot(); reveiller(); } }); } attend = affiner(ici); if (!allure.direct) return attend; } // d'abord la vraie image, puis son relief : jamais les deux à la fois
   if (ici < apprisVu) return apprisVu - ici + 5; if (!moteur.pret()) return 0;
-  if (apprendreStyles()) { moteur.poserJalon(); return 0; } if (SOBRE && !styles().some((c) => estVoulu(c.media))) return; // plus rien à faire : la boucle dort jusqu'au prochain geste
+  if (apprendreStyles()) { moteur.poserJalon(); return 0; } if (SOBRE && !styles().some((c) => estVoulu(c.media))) return attend; // plus rien à faire : la boucle dort jusqu'au prochain geste
   preparerStyles(); apprisVu = ici + 1000; return 1000;
 }
 /** Safari peut retirer la puce graphique à une page restée en arrière-plan : on refait le moteur, sur une toile neuve s'il le faut. */
