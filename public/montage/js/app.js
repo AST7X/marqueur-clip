@@ -1,5 +1,6 @@
 // Point d'entrée : accueil, atelier, historique, aperçu et export.
 import * as P from './projet.js';
+import { dialogueAuto } from './montage-auto.js';
 import { Moteur } from './moteur.js';
 import { Lecteur } from './lecture.js';
 import { Frise } from './frise.js';
@@ -166,12 +167,17 @@ const app = {
     const c = this.clip; if (!c) return; const d = P.diviser(this.p, c.id, this.t); if (!d) return message('Place la tête de lecture au milieu du clip.'); const piste = P.pisteDe(this.p, c.id), t = c.debut;
     this.p[piste] = this.p[piste].filter((x) => x !== (cote === 'avant' ? c : d)); if (cote === 'avant') d.animE = c.animE; else { c.animS = d.animS; c.transition = d.transition; } this.change(); if (cote === 'avant' && piste === 'principale') this.aller(t); this.selectionner((cote === 'avant' ? d : c).id);
   },
+  /** Fait un montage complet à partir de clips et d'une musique. Le montage ouvert est gardé à part. */
+  montageAuto() {
+    const deja = this.p ? [...new Set(this.p.principale.map((c) => c.media))].map((id) => medias.get(id)).filter((m) => m && !m.temporaire && m.nom !== 'Image figée.png') : [];
+    dialogueAuto({ deja, lireTout, ouvrir: async (p) => { navigator.storage?.persist?.(); if (this.p) { this.pause(); await enregistrerProjet(); } p.nom = `${p.nom} du ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`; await ouvrirAtelier(p); this.selectionner(null); this.aller(0); frise.toutVoir(); await lecteur.pret(5000); } });
+  },
   majOutils: () => majOutils(), lireTout: (f) => lireTout(f),
   oublierVideo(id) { lecteur.oublier(id); },
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null, get lecture() { return lecteur.joue; },
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
-const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['recherche', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
+const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['recherche', 'kills', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
 const COULEUR = new Set(['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut']), NEUTRE = JSON.stringify(ETALON_NEUTRE()), NEUTRE2 = JSON.stringify({ ...ETALON_NEUTRE(), accord: null });
 let passage = null;
 const large = () => innerWidth >= 900; // sur ordinateur, le panneau est une colonne toujours là
@@ -428,7 +434,7 @@ $('#nom').onchange = (e) => { app.p.nom = e.target.value.trim() || 'Mon montage'
 app.exporter = (choisi = null) => { app.pause(); if (!P.dureeProjet(app.p)) return message('Ajoute d’abord une vidéo ou une photo.'); dialogueExport(app.p, { choisi }); };
 $('#exporter').onclick = () => app.exporter();
 $('#nouveau').onclick = async () => commencer(await choisirFichiers(MEDIA, true));
-$('#convertir').onclick = () => conversionDirecte();
+$('#convertir').onclick = () => conversionDirecte(); $('#auto').onclick = () => app.montageAuto();
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', async (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files ?? [])]; if (!f.length || document.querySelector('dialog[open]')) return; if (app.p) app.importer('principale', f); else if (e.target.closest?.('#convertir')) conversionDirecte(f[0]); else commencer(f); });
 addEventListener('keydown', (e) => {
@@ -445,7 +451,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 14; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 15; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 let vueLe = 0; async function nouveaute() {
   if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
   if (!app.p && !enCours() && !exportEnCours() && !document.querySelector('dialog[open]')) return location.reload(); if (exportEnCours()) return; message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });

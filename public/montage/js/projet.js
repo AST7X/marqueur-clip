@@ -36,14 +36,15 @@ export const COURBES = {
   sortie: { nom: 'Flash à la fin', points: [[0, 1], [0.3, 1], [0.55, 1], [0.75, 5], [1, 6]] },
 };
 
-const PAS = 200;
+/** Finesse du calcul d'une courbe : un ralenti court dans un long clip doit rester précis. */
+const pasDe = (L) => Math.max(200, Math.min(6000, Math.ceil(L / 0.02)));
 const tables = new WeakMap();
 /** Temps de frise cumulé à chaque fraction du clip source, pour une courbe de vitesse. */
 function table(clip) {
   const cle = `${clip.de}|${clip.a}|${JSON.stringify(clip.courbe)}`;
   const connue = tables.get(clip);
   if (connue?.cle === cle) return connue;
-  const L = clip.a - clip.de, pts = clip.courbe, temps = new Float64Array(PAS + 1);
+  const L = clip.a - clip.de, pts = clip.courbe, PAS = pasDe(L), temps = new Float64Array(PAS + 1);
   const v = (s) => {
     let i = 0;
     while (i < pts.length - 2 && s > pts[i + 1][0]) i++;
@@ -51,22 +52,28 @@ function table(clip) {
     return v0 * (v1 / v0) ** borner((s - s0) / (s1 - s0 || 1), 0, 1);
   };
   for (let i = 0; i < PAS; i++) temps[i + 1] = temps[i] + L / PAS / v((i + 0.5) / PAS);
-  const r = { cle, temps, v0: v(0), v1: v(1) };
+  const r = { cle, temps, PAS, v0: v(0), v1: v(1) };
   tables.set(clip, r);
   return r;
 }
 
-export const dureeClip = (c) => (c.courbe ? table(c).temps[PAS] : (c.a - c.de) / c.vitesse);
+export const dureeClip = (c) => (c.courbe ? table(c).temps.at(-1) : (c.a - c.de) / c.vitesse);
 
 /** Temps source affiché à `t` secondes après le début du clip (prolongé au-delà des bords). */
 export function tempsSource(c, t) {
   if (!c.courbe) return c.de + t * c.vitesse;
-  const { temps, v0, v1 } = table(c), fin = temps[PAS];
+  const { temps, PAS, v0, v1 } = table(c), fin = temps[PAS];
   if (t <= 0) return c.de + t * v0;
   if (t >= fin) return c.a + (t - fin) * v1;
   let bas = 0, haut = PAS;
   while (haut - bas > 1) { const m = (bas + haut) >> 1; if (temps[m] <= t) bas = m; else haut = m; }
   return c.de + ((bas + (t - temps[bas]) / (temps[haut] - temps[bas])) / PAS) * (c.a - c.de);
+}
+
+/** Instant du clip (secondes après son début) où l'on voit le temps source s. */
+export function tempsFrise(c, s) {
+  if (!c.courbe) return (s - c.de) / c.vitesse; const { temps, PAS, v0, v1 } = table(c), x = ((s - c.de) / (c.a - c.de)) * PAS; if (x <= 0) return (s - c.de) / v0; if (x >= PAS) return temps[PAS] + (s - c.a) / v1;
+  const i = Math.floor(x); return temps[i] + (x - i) * (temps[i + 1] - temps[i]);
 }
 
 export const vitesseA = (c, t) => (c.courbe ? (tempsSource(c, t + 0.01) - tempsSource(c, t - 0.01)) / 0.02 : c.vitesse);

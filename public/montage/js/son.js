@@ -213,16 +213,28 @@ export async function baisserSousLaVoix(p, c, force = 0.75) {
 }
 
 // ---------- Repérage du rythme ----------
-export async function trouverRythme(m, de, a) {
-  const { voies: [d], cadence } = await lirePassage(m, de, a), H = Math.round(cadence / 100), e = [];
+/** Attaques nettes d'un son (coups de batterie, basses), en secondes à partir de zero. */
+function attaquesDe(d, cadence, zero) {
+  const H = Math.round(cadence / 100), e = [];
   let bas = 0;
   for (let i = 0; i + H < d.length; i += H) { let s = 0; for (let k = 0; k < H; k++) { bas += (d[i + k] - bas) * 0.03; s += bas * bas; } e.push(Math.log(1e-5 + s / H)); }
   const flux = e.map((v, i) => Math.max(0, v - (e[i - 2] ?? v))), temps = [];
   for (let i = 3; i < flux.length - 3; i++) {
     const autour = flux.slice(Math.max(0, i - 40), i + 40), moy = autour.reduce((s, v) => s + v, 0) / autour.length;
-    if (flux[i] > moy * 2.2 + 0.25 && flux[i] === Math.max(...flux.slice(i - 3, i + 4)) && (!temps.length || i / 100 + de - temps.at(-1) > 0.22)) temps.push(i / 100 + de);
+    if (flux[i] > moy * 2.2 + 0.25 && flux[i] === Math.max(...flux.slice(i - 3, i + 4)) && (!temps.length || i / 100 + zero - temps.at(-1) > 0.22)) temps.push(i / 100 + zero);
   }
   return temps;
+}
+export async function trouverRythme(m, de, a) { const { voies: [d], cadence } = await lirePassage(m, de, a); return attaquesDe(d, cadence, de); }
+/** Écoute tout un fichier, par morceaux pour ne pas remplir la mémoire : { niveaux (un par pas), attaques }. null s'il n'a pas de son. */
+export async function ecouterTout(m, pas = 0.1, { suivi, signal, max = 600 } = {}) {
+  const niveaux = [], attaques = [], fin = Math.min(m.duree, max);
+  for (let t = 0; t < fin - 0.02; t += 20) {
+    const lu = await lirePassage(m, t, Math.min(fin, t + 20)); if (!lu) return null; if (signal?.aborted) break; const { voies: [g, d], cadence } = lu, n = Math.round(cadence * pas);
+    for (let i = 0; i + n / 2 < g.length; i += n) { let s = 0, k = 0; for (let j = i; j < Math.min(g.length, i + n); j += 3, k++) s += g[j] ** 2 + d[j] ** 2; niveaux.push(Math.sqrt(s / (2 * k || 1))); }
+    attaques.push(...attaquesDe(g, cadence, t)); suivi?.(Math.min(1, (t + 20) / fin)); await new Promise((r) => setTimeout(r));
+  }
+  return { niveaux, attaques, pas };
 }
 
 // ---------- Bruitages fabriqués sur place ----------

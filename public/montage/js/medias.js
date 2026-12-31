@@ -22,7 +22,7 @@ const preparations = async (mode, fn) => {
   const tr = b.transaction('m', mode), r = fn(tr.objectStore('m')); return new Promise((ok, non) => { tr.oncomplete = () => ok(r?.result); tr.onerror = tr.onabort = () => non(tr.error ?? r?.error); });
 };
 /** Garde ce qui a été préparé : version légère, vignettes, forme d'onde, mesure des tremblements. */
-export const garder = (m) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ id: m.id, legere: m.legere, versionLegere: m.versionLegere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab, reliefs: m.reliefs, bandes: m.bandes, decoupes: m.decoupes })).catch((e) => console.warn('Préparation non gardée', e)));
+export const garder = (m) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ id: m.id, legere: m.legere, versionLegere: m.versionLegere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab, reliefs: m.reliefs, bandes: m.bandes, decoupes: m.decoupes, kills: m.kills })).catch((e) => console.warn('Préparation non gardée', e)));
 // Analyses commencées, rangées par morceaux sous « fichier~passage~morceau » : si la page est fermée, elles reprennent où elles en étaient
 const suite = (debut) => IDBKeyRange.bound(`${debut}~`, `${debut}~\uffff`);
 export const garderPartiel = (m, cle, o) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ ...o, id: `${m.id}~${cle}` })).catch((e) => console.warn('Analyse non gardée', e)));
@@ -49,7 +49,7 @@ export async function relire(m) {
 }
 /** Garde le fichier sur l'appareil. */
 export async function enregistrer(m) {
-  const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, decoupes, apercusFaits, ...reste } = m;
+  const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, decoupes, kills, apercusFaits, ...reste } = m;
   await requete('medias', 'readwrite', (s) => s.put(reste));
 }
 export async function chargerMedias(ids) {

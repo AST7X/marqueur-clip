@@ -2277,3 +2277,9 @@ des paquets @lobehub/fluent-emoji-3d et @lobehub/fluent-emoji-anim-1 à 4,
 Copyright (c) LobeHub, licence MIT. Réduites et rangées en planches pour cette
 application. Le texte de la licence MIT est celui donné plus haut. Les autres
 stickers sont dessinés par cette application.
+
+================================================================================
+PaddleOCR PP-OCRv3 (vendor/lecture : trouver.onnx et lire.onnx), licence Apache-2.0
+Copyright (c) 2021 PaddlePaddle Authors. Conversion ONNX : RapidOCR, licence Apache-2.0.
+Modifié : poids passés en 16 bits, et signes réduits à l'alphabet latin.
+Le texte de la licence Apache 2.0 est donné plus haut (@huggingface/transformers).

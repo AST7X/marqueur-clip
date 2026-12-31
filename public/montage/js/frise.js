@@ -3,6 +3,7 @@ import { STICKERS } from './stickers.js';
 import { h, icone } from './ui.js';
 import { medias, apercus } from './medias.js';
 import * as P from './projet.js';
+import { killsDe } from './kills-donnees.js';
 
 // Une teinte par type de contenu, sourde pour laisser la place aux images. Le fond en est tiré en CSS.
 export const COULEURS = { video: '#d8c7b0', image: '#d8c7b0', calque: '#8cc0e4', calques: '#8cc0e4', autocollant: '#8cc0e4', texte: '#b9adf2', effet: '#ee9db0', son: '#8fd0a6' };
@@ -89,7 +90,7 @@ export class Frise {
     const m = medias.get(c.media), genre = c.genre === 'video' || c.genre === 'image' ? (P.pisteDe(this.p, c.id) === 'calques' ? 'calque' : 'video') : c.genre, choisi = this.app.sel === c.id;
     const nom = c.sticker ? c.texte?.replaceAll('\n', ' ') || STICKERS.get(c.sticker)?.nom || 'Sticker' : c.genre === 'texte' || c.genre === 'autocollant' ? c.texte : c.genre === 'effet' ? c.nom : m?.nom ?? '';
     const marques = [c.vitesse !== 1 && `${String(+c.vitesse.toFixed(2)).replace('.', ',')}×`, c.courbe && 'courbe', c.detourage && 'détouré', c.stab > 0 && 'stable', c.flouMouv && 'flou de mouvement', c.filtre && 'filtre', c.effets.length && c.genre !== 'effet' && 'effet', c.volume === 0 && m?.son && 'muet'].filter(Boolean);
-    const cle = JSON.stringify([genre, nom, choisi, haut, marques, !!m, c.suivi || c.masque?.cles ? 1 : 0, c.suivi ? 0 : c.cles.map((k) => k.t), c.rythme ? [c.rythme, c.de, c.a, c.vitesse] : 0, c.cles.length || c.rythme ? this.zoom : 0]); this.vus.add(c.id);
+    const ici = c.genre === 'video' && genre === 'video' ? killsDe(m, c.de, c.a) : [], cle = JSON.stringify([genre, nom, choisi, haut, marques, !!m, c.suivi || c.masque?.cles ? 1 : 0, c.suivi ? 0 : c.cles.map((k) => k.t), c.rythme ? [c.rythme, c.de, c.a, c.vitesse] : 0, c.cles.length || c.rythme ? this.zoom : 0, ici.map((k) => k.t), c.courbeKill ? c.courbe : 0]); this.vus.add(c.id);
     const connu = this.elements.get(c.id); if (connu?.cle === cle) { connu.c = c; connu.saut = 0; this.tailler(connu); return connu.e; }
     const x = { c, cle }, e = x.e = h(`div.clip${choisi ? '.choisi' : ''}`, { tabindex: '0', role: 'button', 'aria-pressed': String(choisi), 'data-id': c.id, style: `--c:${COULEURS[genre]}` });
     if (m) { const vieille = connu?.toile; e.append(x.toile = vieille ?? h('canvas')); if (vieille) x.peint = connu.peint; if (!m.vignettes && !m.ondes) apercus(m, () => { this.peindreBientot(); this.app.rendreBientot(); }); }
@@ -97,6 +98,7 @@ export class Frise {
     if (genre === 'video' && marques.length) e.append(h('span.marques', {}, marques.join(', ')));
     if (!c.suivi) for (const k of c.cles) e.append(h('i.cle', { style: `left:${k.t * this.zoom}px` }));
     for (const s of c.rythme ?? []) { if (s < c.de || s > c.a) continue; e.append(h('i.temps', { style: `left:${((s - c.de) / c.vitesse) * this.zoom}px` })); }
+    x.kills = ici.map((k) => { const i = h('i.kill', {}, icone('crane')); e.append(i); return { i, t: k.t }; });
     if (choisi) e.append(h('span.poignee.gauche', { 'data-bord': 'g' }), h('span.poignee.droite', { 'data-bord': 'd' }), x.duree = h('span.duree'));
     e.addEventListener('pointerdown', (ev) => this.saisir(ev, x.c, e));
     e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); this.app.selectionner(c.id); } });
@@ -106,6 +108,7 @@ export class Frise {
   tailler(x) {
     const { c, e } = x, d = P.dureeClip(c), g = this.large + (c.debut + (x.saut ?? 0)) * this.zoom, l = Math.max(6, d * this.zoom); if (g !== x.gauche) { x.gauche = g; e.style.left = `${g}px`; } if (l !== x.largeur) { x.largeur = l; e.style.width = `${l}px`; }
     if (d !== x.d) { x.d = d; e.setAttribute('aria-label', `${e.querySelector('.titre')?.textContent ?? medias.get(c.media)?.nom ?? ''}, ${P.duree(d)}`); if (x.duree) x.duree.textContent = `${d.toFixed(1).replace('.', ',')} s`; }
+    for (const k of x.kills ?? []) { const p = P.tempsFrise(c, k.t) * this.zoom; if (p !== k.p) { k.p = p; k.i.style.left = `${p}px`; k.i.hidden = p < 0 || p > l + 1; } }
   }
 
   // ---------- Glisser ----------

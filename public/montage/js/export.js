@@ -13,6 +13,17 @@ import { mesurerRelief, reliefManquant, fermerRelief } from './relief.js';
 import { retenir } from './fond.js';
 import { chargerMatieres } from './matieres.js';
 import { TACTILE } from './ui.js';
+import { toileDe } from './grilles.js';
+
+let retourne;
+/** Vrai si l'appareil met l'image à l'envers en la passant de la carte graphique à la vidéo (certaines versions de Safari). On passe alors par une toile simple. */
+function imageRetournee() {
+  return retourne ??= (() => {
+    const c = globalThis.document ? Object.assign(document.createElement('canvas'), { width: 32, height: 32 }) : toileDe(32, 32), g = c.getContext('webgl2', { alpha: false, preserveDrawingBuffer: true }), o = toileDe(32, 32).getContext('2d', { willReadFrequently: true }); if (!g) return false;
+    g.clearColor(0, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); g.enable(g.SCISSOR_TEST); g.scissor(0, 16, 32, 16); g.clearColor(1, 1, 1, 1); g.clear(g.COLOR_BUFFER_BIT); // blanc en haut, noir en bas
+    try { const f = new VideoFrame(c, { timestamp: 0 }); o.drawImage(f, 0, 0, 32, 32); f.close(); return o.getImageData(16, 27, 1, 1).data[0] > o.getImageData(16, 4, 1, 1).data[0] + 100; } catch { return false; } finally { g.getExtension('WEBGL_lose_context')?.loseContext(); }
+  })();
+}
 
 let occupe = () => false;
 /** f() dit pourquoi l'export doit laisser la place : « lecture » pendant que le montage joue, « main » quand on touche l'écran. */
@@ -203,7 +214,7 @@ async function creer(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true,
   if (son) sortie.addAudioTrack(son);
 
   const lecteurs = new Map(), photos = new Map(), n = Math.max(1, Math.round(total * ips)), MORCEAU = 4;
-  let ecran, creees = 0, toile, moteur;
+  let ecran, creees = 0, toile, moteur, copie;
   const ouvrirMoteur = () => {
     toile = document.createElement('canvas'); moteur = new Moteur(toile); moteur.taille(l, h);
     if (Math.max(l, h) > moteur.maxTexture || moteur.gl.drawingBufferWidth < l || moteur.gl.drawingBufferHeight < h) throw new Definitif('La puce graphique de ton appareil est limitée à une définition plus basse. Choisis 1080p.');
@@ -233,7 +244,8 @@ async function creer(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true,
       await x.preparer(tempsSource(c, local), Math.max(0.01, vitesseA(c, local)));
     }
     moteur.rendre(p, milieu, fournir, { nettete, rendu });
-    const image = new MB.VideoSample(toile, { timestamp: t, duration: 1 / ips });
+    let source = toile; if (imageRetournee()) { copie ??= toileDe(l, h).getContext('2d'); copie.drawImage(toile, 0, 0); source = copie.canvas; }
+    const image = new MB.VideoSample(source, { timestamp: t, duration: 1 / ips });
     try { await tranches.ajouter(image); } finally { image.close(); }
   };
   try {
