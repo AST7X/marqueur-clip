@@ -12,8 +12,9 @@ import { reprendre as reprendreAnalyses, surFin, enCours, analyserEnFond } from 
 import { laisserPasser, reliefAFaire, reliefManquant } from './relief.js';
 import { Allure, enMain, main } from './allure.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
-import { exporter, choisirEncodeur, NOMS_CODECS, Annule } from './export.js';
-import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, reste, poids, enregistrerFichier, IOS, TACTILE, bouger, glisserVers } from './ui.js';
+import { exporter, choisirEncodeur, laisserMonter } from './export.js';
+import { creerVideo, exportEnCours, estExporte, surExport, retrouverVideo } from './tache-export.js';
+import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, poids, enregistrerFichier, IOS, TACTILE, bouger, glisserVers } from './ui.js';
 import { outils, ongletsDe, PANNEAUX } from './panneaux.js';
 import { melanger, wav } from './son.js';
 import { plaque } from './plaque.js';
@@ -335,7 +336,7 @@ async function accueil() {
   let l = []; try { l = (await lireProjets()).sort((a, b) => b.modifie - a.modifie); } catch { message('Ton navigateur bloque l’enregistrement (navigation privée ?) : tes montages ne seront pas gardés.', { erreur: true }); }
   $('#projets').hidden = !l.length; $('#accueil').classList.toggle('connu', l.length > 0);
   $('#liste').replaceChildren(...l.map((p) => h('li', {}, h('button.projet', { type: 'button', onclick: () => reprendre(p) }, p.apercu ? h('img', { src: p.apercu, alt: '' }) : '', h('strong', {}, p.nom), h('span', {}, `${P.duree(p.duree ?? 0)}, ${new Date(p.modifie).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`)),
-    h('button.rond', { type: 'button', 'aria-label': `Supprimer ${p.nom}`, onclick: async () => { if (await demander(`Supprimer « ${p.nom} » ?`, 'Le montage et ses fichiers importés seront effacés de cette appli. Tes vidéos d’origine ne bougent pas.', 'Supprimer')) { await supprimerProjet(p.id); accueil(); } } }, icone('supprimer')))));
+    h('button.rond', { type: 'button', 'aria-label': `Supprimer ${p.nom}`, onclick: async () => { if (estExporte(p.id)) return message('Sa vidéo est en train d’être créée. Attends qu’elle soit prête pour supprimer ce montage.'); if (await demander(`Supprimer « ${p.nom} » ?`, 'Le montage et ses fichiers importés seront effacés de cette appli. Tes vidéos d’origine ne bougent pas.', 'Supprimer')) { await supprimerProjet(p.id); accueil(); } } }, icone('supprimer')))));
 }
 function demander(titre, texte, oui) {
   return new Promise((ok) => { const d = h('dialog.fenetre.petite', { onclose: () => { ok(d.returnValue === 'oui'); d.remove(); } }, h('h2', {}, titre), h('p', {}, texte), h('div.actions', {}, bouton('Garder', () => d.close(''), { classe: 'discret' }), bouton(oui, () => d.close('oui'), { classe: 'principal' }))); document.body.append(d); d.showModal(); });
@@ -382,30 +383,11 @@ function dialogueExport(p, { direct = false, choisi = null } = {}) {
     [...p.principale, ...p.calques].some((c) => medias.has(c.media) && !c.rendu) && interrupteur('Style DLSS 5', o.rendu, regle('rendu'), 'Rend toute la vidéo ultra réaliste, dans l’esprit du DLSS 5. L’export est bien plus long.'),
     h('h3', {}, 'Qualité'), choix([[0.6, 'Légère'], [1, 'Haute'], [1.7, 'Maximale']], o.qualite, regle('qualite')),
     h('details', {}, h('summary', {}, 'Format vidéo'), choix([['auto', 'Automatique'], ['avc', 'H.264'], ['hevc', 'HEVC'], ['av1', 'AV1']], o.codec, regle('codec')), h('p.aide', {}, 'Laisse sur automatique, sauf si un site refuse ta vidéo : essaie alors H.264.')));
-  const lancer = async () => {
-    const [l, H] = P.dimensions(r, o.petit), ctl = new AbortController(), barre = h('progress', { max: 1 }), detail = h('p', { 'aria-live': 'off' }), mini = h('canvas.mini'); let fini = false;
-    d.replaceChildren(h('h2', {}, 'Création de ta vidéo'), mini, barre, detail, h('p.aide', {}, 'Garde cette page ouverte et ton appareil branché. La 4K 120 demande beaucoup de calcul.'), bouton('Annuler', () => { ctl.abort(); }, { classe: 'discret' }));
-    d.oncancel = (e) => { if (!fini) e.preventDefault(); };
-    const garde = (e) => e.preventDefault(); addEventListener('beforeunload', garde);
-    lecteur?.toutOublier();
-    try {
-      const x = await exporter(p, { l, h: H, ips: o.ips, qualite: o.qualite, codec: o.codec, fluide: o.fluide, prudent: p.finition > 0, nettete: o.rendu ? o.nettete / 3 : o.nettete, rendu: o.rendu ? RENDU_NEUTRE() : null }, (s) => {
-        if (s.avance && s.etape !== 'Finalisation du fichier') barre.value = s.avance; else barre.removeAttribute('value');
-        detail.textContent = s.images ? `${Math.floor(s.avance * 100)} %, ${reste(s.reste)}` : s.etape;
-        if (s.toile) { const k = 220 / Math.max(s.toile.width, s.toile.height), w = Math.round(s.toile.width * k), hh = Math.round(s.toile.height * k); if (mini.width !== w) { mini.width = w; mini.height = hh; } mini.getContext('2d').drawImage(s.toile, 0, 0, w, hh); }
-      }, ctl.signal);
-      fini = true; const nom = `${(p.nom || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${o.petit === 2160 ? '4K' : `${o.petit}p`} ${o.ips}ips.mp4`, f = new File([x.fichier], nom, { type: 'video/mp4' }), partage = navigator.canShare?.({ files: [f] });
-      const partager = () => navigator.share({ files: [f] }).catch((e) => { if (e.name === 'AbortError') return; console.warn('Partage', e); message('Le partage n’a pas marché : la vidéo va dans tes téléchargements.', { erreur: true }); enregistrerFichier(f, nom); });
-      app.dernierExport = { ...x, nom };
-      d.replaceChildren(h('h2', {}, 'Ta vidéo est prête'), mini, h('p', {}, `${x.l} × ${x.h}, ${x.ips} images par seconde, ${NOMS_CODECS[x.codec]}, ${poids(f.size)}.`),
-        h('div.actions', {}, IOS && partage && bouton('Mettre dans Photos', partager, { ic: 'partager', classe: 'principal' }), bouton(IOS ? 'Mettre dans Fichiers' : 'Enregistrer la vidéo', () => enregistrerFichier(f, nom), { ic: 'telecharger', classe: IOS && partage ? '' : 'principal' }), !IOS && partage && bouton('Partager', partager, { ic: 'partager' })),
-        IOS && partage ? h('p.aide', {}, 'Dans la fenêtre qui s’ouvre, choisis « Enregistrer la vidéo ».') : '', bouton('Fermer', () => d.close(), { classe: 'discret' }));
-    } catch (e) {
-      fini = true; if (e instanceof Annule) { d.close(); message('Export annulé.'); }
-      else { console.error(e); d.replaceChildren(h('h2', {}, 'La vidéo n’a pas pu être créée'), h('p', {}, e.message),
-        h('p.aide', {}, `Détail technique : ${[e.detail ?? e.name, `${l} × ${H} à ${o.ips}`].filter(Boolean).join(', ')}.`),
-        h('div.actions', {}, secours(o).map(([petit, ips, nom], i) => bouton(`Réessayer en ${nom}`, () => { Object.assign(o, { petit, ips }); lancer(); }, { classe: i ? '' : 'principal' })), bouton('Changer les réglages', () => { d.close(); dialogueExport(p, { direct }); }), bouton('Fermer', () => d.close(), { classe: 'discret' }))); }
-    } finally { removeEventListener('beforeunload', garde); app.rendreBientot(); }
+  const copie = structuredClone(p); // le montage peut changer pendant que la vidéo se crée
+  const lancer = () => {
+    const [l, H] = P.dimensions(r, o.petit), nom = `${(p.nom || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${o.petit === 2160 ? '4K' : `${o.petit}p`} ${o.ips}ips.mp4`; d.close();
+    creerVideo({ p: copie, nom, options: { l, h: H, ips: o.ips, qualite: o.qualite, codec: o.codec, fluide: o.fluide, prudent: p.finition > 0, nettete: o.rendu ? o.nettete / 3 : o.nettete, rendu: o.rendu ? RENDU_NEUTRE() : null },
+      secours: secours(o).map(([petit, ips, texte]) => [`Réessayer en ${texte}`, () => { Object.assign(o, { petit, ips }); lancer(); }]), regler: () => dialogueExport(copie, { direct }) });
   };
   const plus = !direct && h('details', {}, h('summary', {}, 'Autres exports'), h('div.actions', {},
     bouton('Image affichée (PNG)', () => { const e = $('#ecran'), avant = [moteur.l, moteur.h], [l, H] = P.dimensions(r, 1080); moteur.taille(l, H); lecteur.dessiner(); e.toBlob((b) => enregistrerFichier(b, `${p.nom}.png`)); moteur.taille(...avant); app.rendreBientot(); }, { ic: 'image' }),
@@ -458,16 +440,16 @@ addEventListener('keydown', (e) => {
   else if ((k === 'arrowleft' || k === 'arrowright') && e.target.type !== 'range') { app.pause(); app.aller(app.t + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } else return;
   e.preventDefault();
 });
-laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
+laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 12; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 13; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 let vueLe = 0; async function nouveaute() {
   if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
-  if (!app.p && !enCours() && !document.querySelector('dialog[open]')) return location.reload(); message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });
+  if (!app.p && !enCours() && !exportEnCours() && !document.querySelector('dialog[open]')) return location.reload(); if (exportEnCours()) return; message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });
 }
 document.addEventListener('visibilitychange', nouveaute); setInterval(nouveaute, 300000);
 if ('serviceWorker' in navigator && !/[?&]sanscache/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});
 app.outilsTests = { dialogueExport, exporter, P, medias, lireFichier, choisirEncodeur, conversionDirecte };
-await Promise.all([document.fonts.load('500 16px "Mona Sans"').catch(() => {}), accueil().then(nettoyer).then(reprendreAnalyses).catch((e) => console.warn('Démarrage', e))]).then(() => app.rendreBientot());
+await Promise.all([document.fonts.load('500 16px "Mona Sans"').catch(() => {}), accueil().then(nettoyer).then(reprendreAnalyses).then(retrouverVideo).catch((e) => console.warn('Démarrage', e))]).then(() => app.rendreBientot());
 document.documentElement.dataset.pret = '';

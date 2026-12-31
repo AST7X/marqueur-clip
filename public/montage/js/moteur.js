@@ -148,26 +148,28 @@ export class Moteur {
     return avant;
   }
   /** Crée l'image située à la fraction t entre A et B ({tex, l, h} avec mipmaps). */
-  interpoler(nom, A, B, t, cleCouple, prudent = false) {
-    if (!this.flottant) return this.melanger(nom, A, B, t);
+  interpoler(nom, A, B, t, cleCouple, prudent = false, style = (x) => x) {
+    if (!this.flottant) return this.melanger(nom, style(A), style(B), t);
     const net = this.flux('flux', A, B, t, cleCouple, 512);
     if (this.couple !== cleCouple) { this.couple = cleCouple; this.coupure = this.coutMoyen(net) > 0.13; this.vif = prudent && this.ecart('flux-a', 'flux-b') > 15 / 255; }
-    if (this.vif) return A; // mouvement trop rapide : la vraie image d'avant vaut mieux qu'une image inventée
-    if (this.coupure) return t < 0.5 ? A : B; // changement de plan : surtout ne rien mélanger
-    const r = this.cible(nom, A.l, A.h);
-    this.passe(S.FLUX_RENDU, r, { uA: A, uB: B, uFlux: net, uT: t });
+    if (this.vif) return style(A); // mouvement trop rapide : la vraie image d'avant vaut mieux qu'une image inventée
+    if (this.coupure) return style(t < 0.5 ? A : B); // changement de plan : surtout ne rien mélanger
+    const a = style(A), b = style(B), fin = a !== A && Math.max(a.l, a.h) < 2100, r = this.cible(nom, a.l, a.h, 'RGBA8', fin);
+    this.passe(S.FLUX_RENDU, r, { uA: a, uB: b, uFlux: net, uT: t, uNet: a !== A }); if (fin) this.mip(r.tex); r.flux = net;
     return r;
   }
   /** Flou de mouvement : étale l'image le long du déplacement mesuré avec l'image voisine (img.voisin). */
   flouMouvement(nom, img, clip, t, version = 0) {
-    const f = clip.flouMouv, v = img.voisin; if (!f?.force || f.image === false || !v?.tex || !this.flottant || Math.abs(v.dt) < 1e-4 || Math.abs(v.dt) > 0.25) return img;
-    const K = (f.force * 0.1 * Math.abs(vitesseA(clip, t))) / v.dt, cle = `${clip.id}|${v.cle}|${K.toFixed(4)}`, r = this.cible(`${nom}-mouv`, img.l, img.h, 'RGBA8', true);
+    const f = clip.flouMouv, v = img.voisin, q = img.origine ?? img; if (!f?.force || f.image === false || !v?.tex || !this.flottant || Math.abs(v.dt) < 1e-4 || Math.abs(v.dt) > 0.25) return img;
+    const K = (f.force * (img.stylee ? 0.045 : 0.1) * Math.abs(vitesseA(clip, t))) / v.dt, cle = `${clip.id}|${v.cle}|${K.toFixed(4)}`, r = this.cible(`${nom}-mouv`, img.l, img.h, 'RGBA8', true), grand = Math.max(img.l, img.h) > 2100; // en 4K, le flou est calculé en plus petit : ce qui bouge n'a plus de détail fin
     if (r.cle !== cle || r.source !== img.tex || r.version !== version || r.zone !== `${this.zone?.r}`) {
-      const F = this.flux('mouv', img, v, 0, `${clip.id}|${v.cle}`, this.coteFlux), asp = img.l / img.h, l = Math.max(4, Math.round(F.l / 6)), h = Math.max(4, Math.round(F.h / 6));
+      const F = v.flux ?? this.flux('mouv', q, v, 0, `${clip.id}|${v.cle}`, this.coteFlux), asp = img.l / img.h, l = Math.max(4, Math.round(F.l / 6)), h = Math.max(4, Math.round(F.h / 6));
       const m1 = this.cible('mouv-m1', l, h, 'RGBA16F'), m2 = this.cible('mouv-m2', l, h, 'RGBA16F');
       this.passe(S.VITESSE_MAX, m1, { uFlux: F, uPas: [1 / F.l, 1 / F.h], uAsp: asp, uVoisins: false });
       this.passe(S.VITESSE_MAX, m2, { uFlux: m1, uPas: [1 / l, 1 / h], uAsp: asp, uVoisins: true });
-      this.passe(S.FLOU_MOUVEMENT, r, { uTex: img, uFlux: F, uMax: m2, uK: K, uAsp: asp, uBorne: 0.16 }); Object.assign(r, { cle, source: img.tex, version, zone: `${this.zone?.r}` }); this.mip(r.tex);
+      const u = { uTex: img, uFlux: F, uMax: m2, uK: K, uAsp: asp, uBorne: 0.16 };
+      if (grand) { const k = 1920 / Math.max(img.l, img.h), p = this.cible(`${nom}-mouvp`, Math.round(img.l * k), Math.round(img.h * k), 'RGBA8', true); this.passe(S.FLOU_MOUVEMENT, p, u); this.mip(p.tex); this.passe(S.FLOU_POSE, r, { ...u, uFlou: p }); } else this.passe(S.FLOU_MOUVEMENT, r, u);
+      Object.assign(r, { cle, source: img.tex, version, zone: `${this.zone?.r}` }); this.mip(r.tex);
     }
     return { tex: r.tex, l: r.l, h: r.h, masque: img.masque, version: img.version };
   }
@@ -274,16 +276,27 @@ export class Moteur {
     if (!G && (b.opacite <= 0 || b.l < 0.5 || b.h < 0.5)) return;
     const rendu = !texte && !img.pret && (clip.rendu ?? this.renduPartout), stab = texte ? null : correction(clip, t); let im = img;
     if (rendu || (!texte && clip.flouMouv?.force > 0)) {
-      const agrandi = Math.max(b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), b.h / Math.max(1, img.h * (1 - clip.recadrage.h - clip.recadrage.b))), base = this.reduire(`pt-${nom}`, img, agrandi); this.lourd = true;
-      this.zone = !G && !stab && !b.rot && !(clip.effets?.length) ? this.visible(clip, b, base) : null;
-      im = this.flouMouvement(`fx-${nom}`, base, clip, t, img.version);
-      if (rendu) im = rendreIA(this, `ia-${nom}`, im, rendu, (agrandi * img.l) / im.l, clip.genre === 'image' ? clip.media : img.version ? `${clip.id}|${img.version}` : null, veutRelief(rendu) ? img.relief ?? reliefA(clip.media, clip.genre === 'image' ? 0 : img.s ?? tempsSource(clip, t)) : null, img);
-      this.zone = null;
+      const vrai = Math.max(b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), b.h / Math.max(1, img.h * (1 - clip.recadrage.h - clip.recadrage.b))), agrandi = img.paire && clip.cles.length ? 2 ** (Math.ceil(Math.log2(vrai) * 4) / 4) : vrai; this.lourd = true;
+      // Le style d'abord, le flou ensuite : les brins d'herbe et les feuilles filent avec le mouvement
+      const styler = (x, s = null) => {
+        const base = this.reduire(`pt-${nom}`, x, agrandi); if (!rendu) return base; this.zone = !G && !stab && !b.rot && !clip.effets?.length && !(img.paire && clip.cles.length) ? this.visible(clip, b, base) : null;
+        const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}` : null, veutRelief(rendu) ? x.relief ?? reliefA(clip.media, clip.genre === 'image' ? 0 : s ?? x.s ?? tempsSource(clip, t)) : null, x); this.zone = null; return r;
+      };
+      im = img.paire && rendu ? this.creerStylee(clip, img, nom, agrandi, styler) : styler(img); im = this.flouMouvement(`fx-${nom}`, { tex: im.tex, l: im.l, h: im.h, masque: im.masque, version: im.version, voisin: img.voisin, origine: img, stylee: !!rendu }, clip, t, img.version); // plus léger sur un clip stylé : l'herbe et les feuilles restent lisibles
     }
     im = this.traiter(`fx-${nom}`, im, clip, t);
     if (!texte) im = this.trainee(im, clip, t);
     if (b.flou > 0.01) im = this.flouter(`anim-${nom}`, im, b.flou * (texte ? 0.22 : 0.05));
     this.coller(cible, clip, im, G ?? [b], texte, stab, b, t);
+  }
+  /** Image créée entre deux images de la vidéo (img.paire) : chaque vraie image n'est stylée qu'une fois, puis les deux sont fondues le long du mouvement. */
+  creerStylee(clip, img, nom, agrandi, styler) {
+    const { a, b, u, cle, prudent } = img.paire, garder = (x) => {
+      const n = `st-${nom}-${x.numero % 2}`, k = `${clip.id}|${x.numero}|${agrandi.toFixed(3)}|${JSON.stringify(clip.rendu)}`, c = this.cibles.get(n); if (c?.cle === k) return c;
+      const s = styler(x, x.t), fin = Math.max(s.l, s.h) < 2100, r = this.cible(n, s.l, s.h, 'RGBA8', fin); this.passe(S.COPIE, r, { uTex: s, uRot: 0, uRect: [0, 0, 1, 1] }); if (fin) this.mip(r.tex); r.cle = k; return r;
+    };
+    if (u <= 0) return { ...garder(a), masque: a.masque }; if (u >= 1) return { ...garder(b), masque: b.masque };
+    const r = this.interpoler(`stm-${nom}`, a, b, u, cle, prudent, garder); if (this.vif || this.coupure) img.voisin = null; else if (r.flux && img.voisin) img.voisin.flux = r.flux; return { tex: r.tex, l: r.l, h: r.h, masque: (u < 0.5 ? a : b).masque };
   }
   /** Image ramenée à la taille où le style est calculé : celle de l'écran en aperçu, 1920 points au plus à l'export. Au-delà, on paierait des points que personne ne voit. */
   reduire(nom, img, agrandi) {

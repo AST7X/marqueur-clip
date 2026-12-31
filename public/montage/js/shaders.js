@@ -321,14 +321,19 @@ uniform sampler2D uAvant;
 void main(){ vec2 z=1./vec2(textureSize(uAvant,0)); vec3 v[9]; int n=0; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) v[n++]=texture(uAvant,uv+vec2(i,j)*z).xyz;
   float m=1e9; vec3 r=v[4]; for(int i=0;i<9;i++){ float s=0.; for(int j=0;j<9;j++) s+=distance(v[i].xy,v[j].xy)/(.02+v[j].z); if(s<m){m=s;r=v[i];} } sortie=vec4(r.xy,r.z,1); }`;
 export const FLUX_RENDU = `${TETE}
-uniform sampler2D uA,uB,uFlux; uniform float uT;
-void main(){ vec3 f=texture(uFlux,uv).xyz; vec2 pa=uv-uT*f.xy, pb=uv+(1.-uT)*f.xy;
+uniform sampler2D uA,uB,uFlux; uniform float uT; uniform bool uNet;
+// uNet : images déjà stylées. On ne mélange pas deux textures fines (l'herbe deviendrait floue), on déplace la plus proche.
+void main(){ vec3 f=texture(uFlux,uv).xyz; float k=uNet?step(.51,uT):uT; vec2 pa=uv-uT*f.xy, pb=uv+(1.-uT)*f.xy;
   vec4 a=textureLod(uA,pa,0.), b=textureLod(uB,pb,0.); float ha=float(all(equal(pa,clamp(pa,0.,1.)))), hb=float(all(equal(pb,clamp(pb,0.,1.))));
-  float w=uT; if(ha<hb) w=1.; else if(hb<ha) w=0.;
-  vec4 m=mix(a,b,w), s=mix(textureLod(uA,uv,0.),textureLod(uB,uv,0.),uT);
+  float w=k; if(ha<hb) w=1.; else if(hb<ha) w=0.;
+  vec4 m=mix(a,b,w), s=mix(textureLod(uA,uv,0.),textureLod(uB,uv,0.),k);
   sortie=mix(m,s,smoothstep(.07,.2,f.z)); }`;
 
 // ---------- Flou de mouvement ----------
+/** Pose le flou calculé en petit là où ça bouge, et garde l'image fine ailleurs. */
+export const FLOU_POSE = `${TETE}
+uniform sampler2D uTex,uFlou,uMax; uniform float uK,uAsp;
+void main(){ float l=length(textureLod(uMax,uv,0.).xy*uK*vec2(uAsp,1.)); sortie=mix(textureLod(uTex,uv,0.),textureLod(uFlou,uv,0.),smoothstep(.0008,.0026,l)); }`;
 // Le flux donne, pour chaque point, son déplacement jusqu'à l'image voisine. On garde le plus grand déplacement
 // des environs pour que le flou déborde autour de ce qui bouge, puis on moyenne l'image le long de ce déplacement.
 export const VITESSE_MAX = `${TETE}

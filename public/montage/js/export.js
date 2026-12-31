@@ -10,10 +10,13 @@ import * as S from './shaders.js';
 import { chargerPolicesDe } from './polices.js';
 import { chargerReseau, veutRelief } from './rendu.js';
 import { mesurerRelief, reliefManquant, fermerRelief } from './relief.js';
-import { suspendre } from './fond.js';
+import { retenir } from './fond.js';
 import { chargerMatieres } from './matieres.js';
 import { TACTILE } from './ui.js';
 
+let occupe = () => false;
+/** f() dit pourquoi l'export doit laisser la place : « lecture » pendant que le montage joue, « main » quand on touche l'écran. */
+export const laisserMonter = (f) => { occupe = f; };
 export class Annule extends Error {}
 class Definitif extends Error {}
 
@@ -51,16 +54,19 @@ class Images {
     if (!this.suite) await this.ouvrir(s);
     while (this.apres && (!this.cour || this.apres.t <= s + 1e-4)) { this.libre = this.cour; this.cour = this.apres; this.apres = await this.lire(); }
     this.image = this.cour; if (this.cour) this.cour.voisin = null;
-    const { cour: a, apres: b } = this;
+    const { cour: a, apres: b } = this, paire = (u) => { this.image = { ...this.image, paire: { a, b: b ?? a, u, cle: `${this.clip.id}|${b?.numero}`, prudent: this.prudent } }; }; // clip stylé : le moteur ne style chaque vraie image qu'une fois
     if (this.fluide && a && b) {
-      const ecart = b.t - a.t, u = (s - a.t) / ecart;
+      const ecart = b.t - a.t, n = ecart / (this.pas * vitesse), rond = Math.round(n); let u = (s - a.t) / ecart;
+      if (rond > 1 && Math.abs(n - rond) < 0.02) u = Math.round(u * rond) / rond; // 59,94 vers 120 : une image sur deux reste la vraie, au lieu d'être toutes recréées
       // Utile seulement si la source a moins d'images que la sortie, et hors trous dans la vidéo
       if (ecart > this.pas * vitesse * 1.05 && ecart < 0.25 && u > 0.03) {
         if (u > 0.97) this.image = b;
+        else if (this.style) { this.creees = (this.creees ?? 0) + 1; this.image = { tex: a.tex, l: a.l, h: a.h, voisin: this.clip.flouMouv?.force ? { tex: b.tex, l: b.l, h: b.h, dt: ecart, cle: `${a.numero}-${s.toFixed(5)}` } : null }; return paire(u); }
         else { const r = this.moteur.interpoler(`flux-${this.clip.id}`, a, b, u, `${this.clip.id}|${b.numero}`, this.prudent); if (r === a) { this.image = a; a.voisin = null; return; } this.image = { tex: r.tex, l: r.l, h: r.h, masque: (u < 0.5 ? a : b).masque }; this.creees = (this.creees ?? 0) + 1; if (this.clip.flouMouv?.force) { const v = u < 0.5 ? b : a; this.image.voisin = { tex: v.tex, l: v.l, h: v.h, dt: v.t - s, cle: `${a.numero}-${s.toFixed(5)}` }; } return; }
       }
     }
     if (this.clip.flouMouv?.force && a) { const v = b ?? null, i = this.image; if (v && i === a) i.voisin = { tex: v.tex, l: v.l, h: v.h, dt: v.t - a.t, cle: `${a.numero}` }; else if (i === b) i.voisin = { tex: a.tex, l: a.l, h: a.h, dt: a.t - b.t, cle: `${b.numero}r` }; }
+    if (this.style && a) paire(this.image === a ? 0 : 1);
   }
   async fermer() {
     await this.suite?.return?.(); this.entree?.dispose();
@@ -140,26 +146,30 @@ async function codecSon() {
   await aac; return 'aac';
 }
 
+/** Vidéos finies qu'on n'a pas encore enregistrées dans ses photos : à ne pas effacer. */
+export const gardes = new Set();
 /** Fichier de sortie écrit au fur et à mesure sur l'appareil, ou en mémoire si ce n'est pas possible. */
 async function destination() {
   const nom = `export-${Date.now()}.mp4`, options = { chunked: true, chunkSize: 8 << 20 };
   try {
     const d = await navigator.storage.getDirectory();
-    for await (const n of d.keys()) if (n.startsWith('export-')) await d.removeEntry(n).catch(() => {});
+    for await (const n of d.keys()) if (n.startsWith('export-') && !gardes.has(n)) await d.removeEntry(n).catch(() => {});
     if ('createWritable' in FileSystemFileHandle.prototype) {
       const f = await d.getFileHandle(nom, { create: true });
-      return { cible: new MB.StreamTarget(await f.createWritable(), options), fichier: () => f.getFile() };
+      return { cible: new MB.StreamTarget(await f.createWritable(), options), fichier: () => f.getFile(), nom };
     }
     const w = new Worker(new URL('ecriture.js', import.meta.url)), envoi = (m, transfert = []) => new Promise((ok, non) => { w.onmessage = ({ data: r }) => (r.ok ? ok() : non(new DOMException(r.message, r.nom))); w.onerror = () => non(new Error('Écriture impossible')); w.postMessage(m, transfert); });
     await envoi({ ouvrir: nom });
     const flux = new WritableStream({ write: ({ data, position }) => { const c = data.slice(); return envoi({ data: c, position }, [c.buffer]); }, close: async () => { await envoi({ fermer: true }); w.terminate(); }, abort: async () => { await envoi({ fermer: true }).catch(() => {}); w.terminate(); } });
-    return { cible: new MB.StreamTarget(flux, options), fichier: async () => (await d.getFileHandle(nom)).getFile() };
+    return { cible: new MB.StreamTarget(flux, options), fichier: async () => (await d.getFileHandle(nom)).getFile(), nom };
   } catch (e) { console.warn('Écriture directe impossible, on garde la vidéo en mémoire', e); }
   // En morceaux : un seul bloc de plusieurs centaines de Mo ferait fermer la page sur un téléphone
   let vue = new Blob([]);
   const flux = new WritableStream({ write: ({ data, position }) => { const c = data.slice(); vue = position >= vue.size ? new Blob([vue, c]) : new Blob([vue.slice(0, position), c, vue.slice(position + c.byteLength)]); } });
   return { cible: new MB.StreamTarget(flux, options), fichier: async () => new Blob([vue], { type: 'video/mp4' }) };
 }
+/** Attend que le montage ne joue plus et que l'écran ne soit plus touché. Renvoie le temps passé à attendre. */
+const ceder = async (signal, dire) => { let t0 = 0; while (occupe() && !signal?.aborted) { t0 ||= performance.now(); dire(occupe()); await pause(120); } return t0 ? performance.now() - t0 : 0; };
 const auPremierPlan = () => (TACTILE && document.hidden ? new Promise((ok) => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); ok(); } }; document.addEventListener('visibilitychange', f); }) : null);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -167,7 +177,8 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
  * Exporte le projet. options : { l, h, ips, qualite, codec, fluide, nettete, rendu }.
  * suivi({ avance, reste, toile }) est appelé régulièrement ; signal permet d'annuler.
  */
-export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true, prudent = false, nettete = 0, rendu = null }, suivi = () => {}, signal) {
+export async function exporter(...a) { try { return await creer(...a); } finally { retenir(false); } }
+async function creer(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true, prudent = false, nettete = 0, rendu = null }, suivi = () => {}, signal) {
   const total = dureeProjet(p); if (!total) throw new Error('Ajoute au moins une vidéo ou une photo avant d’exporter.');
   const verifier = () => { if (signal?.aborted) throw new Annule('Export annulé'); };
   suivi({ etape: 'Recherche du meilleur encodeur', avance: 0 });
@@ -178,12 +189,12 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
   if (visuels.some((c) => c.detourage)) { suivi({ etape: 'Chargement du détourage', avance: 0 }); await chargerDetourage(); }
   if (visuels.some((c) => (c.rendu ?? rendu)?.agrandir)) { suivi({ etape: 'Chargement du rendu IA', avance: 0 }); try { await chargerReseau(); } catch (e) { console.warn(e); throw new Error('Le rendu IA n’a pas pu se charger. Vérifie ta connexion et réessaie.'); } }
   if (visuels.some((c) => veutRelief(c.rendu ?? rendu))) { suivi({ etape: 'Chargement des matières', avance: 0 }); try { await chargerMatieres(); } catch (e) { console.warn(e); throw new Error('Les matières du Style DLSS 5 n’ont pas pu se charger. Vérifie ta connexion et réessaie.'); } }
-  await suspendre(); // une analyse en arrière-plan ? l'export reprend là où elle en est
+  await retenir(true); // une analyse en arrière-plan ? l'export reprend là où elle en est, et les autres attendent leur tour
   const plats = visuels.filter((c) => veutRelief(c.rendu ?? rendu) && reliefManquant(medias.get(c.media), c.de, c.a).length), aVoir = plats.reduce((s, c) => s + Math.max(0.5, c.a - c.de), 0); let vus = 0;
   try { for (const c of plats) { const d = Math.max(0.5, c.a - c.de); await mesurerRelief(medias.get(c.media), c.de, c.a, (v) => suivi({ etape: `Analyse du relief, ${Math.floor(((vus + v * d) / aVoir) * 100)} %`, avance: (vus + v * d) / aVoir }), signal); vus += d; } }
   catch (e) { verifier(); console.warn(e); throw new Error('L’analyse du relief n’a pas marché. Vérifie ta connexion et réessaie, ou coupe le Style DLSS 5.'); }
-  verifier(); fermerRelief(); // le réseau pèse lourd : on rend sa mémoire avant l'encodage
-  const { cible, fichier } = await destination();
+  verifier(); fermerRelief(); if (!TACTILE) retenir(false); // le réseau pèse lourd : on rend sa mémoire avant l'encodage. Sur téléphone, les autres analyses attendent la fin
+  const { cible, fichier, nom: stock } = await destination(); if (stock) gardes.add(stock);
   const sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: cible });
   const piste = new MB.EncodedVideoPacketSource(enc.codec), tranches = new Tranches(enc, piste);
   sortie.addVideoTrack(piste, { frameRate: ips });
@@ -217,7 +228,7 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
         continue;
       }
       let x = lecteurs.get(c.id);
-      if (!x) { lecteurs.set(c.id, x = new Images(moteur, c, 1 / ips)); x.fluide = fluide || c.fluide; x.prudent = prudent; }
+      if (!x) { lecteurs.set(c.id, x = new Images(moteur, c, 1 / ips)); x.fluide = fluide || c.fluide; x.prudent = prudent; x.style = !!(c.rendu ?? rendu); }
       const local = t - c.debut; // exactement sur la grille de la source quand les cadences sont égales
       await x.preparer(tempsSource(c, local), Math.max(0.01, vitesseA(c, local)));
     }
@@ -228,18 +239,19 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
   try {
     await veille(); document.addEventListener('visibilitychange', retour);
     await sortie.start();
-    const debutReel = performance.now(); let dernier = 0, i = 0, pannes = 0, plusLoin = 0;
+    const debutReel = performance.now(); let dernier = 0, i = 0, pannes = 0, plusLoin = 0, attente = 0;
     for (;;) {
       try {
         if (!moteur) ouvrirMoteur();
         await tranches.ouvrir();
         for (; i < n; i++) {
-          verifier(); await auPremierPlan();
+          verifier(); const cache = performance.now(); if (TACTILE && document.hidden) { await auPremierPlan(); attente += performance.now() - cache; }
+          attente += await ceder(signal, (raison) => suivi({ etape: raison === 'lecture' ? 'En pause pendant la lecture' : 'En pause', avance: i / n, attente: raison, images: n })); verifier();
           if (i % Math.round(ips) === 0) await etapeSon(i / ips + 1);
           await rendre(i);
           const ici = performance.now();
           if (ici - dernier > 400 || i === n - 1) {
-            dernier = ici; const ecoule = (ici - debutReel) / 1000, fait = (i + 1) / n;
+            dernier = ici; const ecoule = (ici - debutReel - attente) / 1000, fait = (i + 1) / n;
             suivi({ etape: 'Création de la vidéo', avance: fait, reste: i > 5 ? (ecoule / fait) * (1 - fait) : null, toile, image: i + 1, images: n });
             await pause(0);
           }
@@ -260,9 +272,9 @@ export async function exporter(p, { l, h, ips, qualite = 1, codec = 'auto', flui
     for (const id of [...lecteurs.keys()]) await fermer(id);
     suivi({ etape: 'Finalisation du fichier', avance: 1 });
     await sortie.finalize();
-    return { fichier: await fichier(), codec: enc.codec, l, h, ips, images: n, creees };
+    return { fichier: await fichier(), stock, codec: enc.codec, l, h, ips, images: n, creees };
   } catch (e) {
-    for (const id of [...lecteurs.keys()]) await fermer(id);
+    if (stock) gardes.delete(stock); for (const id of [...lecteurs.keys()]) await fermer(id);
     await tranches.abandonner();
     if (sortie.state !== 'finalized') await sortie.cancel().catch(() => {});
     if (e?.name === 'QuotaExceededError') throw new Error('Il n’y a plus assez de place sur ton appareil pour cette vidéo. Libère de l’espace ou baisse la qualité.');

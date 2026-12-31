@@ -74,6 +74,9 @@ export function glisserVers(e, f, duree = 260) {
   bouger(e, [{ transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px,${a.top + a.height / 2 - b.top - b.height / 2}px) scale(${a.width / b.width})` }, { transform: 'none' }], duree);
 }
 
+/** Pile des tâches en cours (analyse, création de la vidéo), en haut de l'écran. */
+export const pile = () => document.querySelector('.taches') ?? document.body.appendChild(h('div.taches'));
+
 let minuteur;
 export function message(texte, { erreur = false, action, duree } = {}) {
   const m = document.querySelector('#message');

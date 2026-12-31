@@ -1,5 +1,5 @@
 // Analyses en arrière-plan : on continue à monter, ou on quitte le montage, pendant qu'elles avancent. Une pastille montre où elles en sont.
-import { h, bouton, message } from './ui.js';
+import { h, bouton, message, pile } from './ui.js';
 import { Arret } from './parcours.js';
 import { medias, chargerMedias, analysesCommencees, lirePartiels, oublierPartiels } from './medias.js';
 import { mesurerRelief, reliefAFaire, fermerRelief, enAttente } from './relief.js';
@@ -17,7 +17,7 @@ document.addEventListener('visibilitychange', veiller);
 const duree = (s) => (s < 50 ? 'bientôt finie' : `encore ${Math.round(s / 60) || 1} min`);
 let etat = null;
 function montrer(part, reste) {
-  if (!pastille) { pastille = h('div.fond-tache', { role: 'status' }, h('i'), h('span', {}, h('b', {}, 'Analyse du clip'), h('small')), bouton('', stopper, { ic: 'fermer', 'aria-label': 'Arrêter l’analyse' })); document.body.append(pastille); }
+  if (!pastille) { pastille = h('div.fond-tache', { role: 'status' }, h('i'), h('span', {}, h('b', {}, 'Analyse du clip'), h('small')), bouton('', stopper, { ic: 'fermer', 'aria-label': 'Arrêter l’analyse' })); pile().append(pastille); }
   etat = part === null ? null : [part, reste]; ecrire();
 }
 function ecrire() {
@@ -40,16 +40,18 @@ async function tourner() {
   clearInterval(horloge); fermerRelief(); pastille?.remove(); pastille = etat = null; ecran?.release?.().catch(() => {}); ecran = null; arret = null;
   if (faits && actif > 8000) message('Analyse finie.');
 }
-const demarrer = () => (tour ??= tourner().finally(() => { tour = null; if (file.length) demarrer(); }));
+let retenu = false;
+const demarrer = () => retenu ? null : (tour ??= tourner().finally(() => { tour = null; if (file.length) demarrer(); }));
 /** Ajoute un passage à analyser. */
 export function analyserEnFond(l) {
   for (const { m, de, a } of l) if (!file.some((t) => t.m === m && t.de <= de && t.a >= a)) file.push({ m, de, a, d: Math.max(0.5, a - de) });
-  if (file.length) demarrer();
+  if (file.length) demarrer(); if (retenu && file.length) message('L’analyse commencera quand ta vidéo sera créée.');
 }
 /** Arrête tout et oublie ce qui était commencé. */
 async function stopper() { const l = file.map((t) => t.m); await suspendre(); for (const m of l) await oublierPartiels(m); }
-/** Arrête en gardant ce qui est fait : l'export prend la suite. */
-export async function suspendre() { file.splice(1); arret?.abort(); await tour; }
+async function suspendre() { file.splice(1); arret?.abort(); await tour; }
+/** Pendant un export, les analyses attendent : ce qui est fait est gardé, et la suite reprend quand on les relâche. */
+export async function retenir(v) { if (v === retenu) return; retenu = v; if (v) { const l = [...file]; arret?.abort(); await tour; for (const t of l) if (!file.includes(t)) file.push(t); } else if (file.length) demarrer(); }
 /** Au démarrage : reprend les analyses coupées par la fermeture de la page. */
 export async function reprendre() {
   for (const id of await analysesCommencees()) {

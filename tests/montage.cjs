@@ -98,7 +98,7 @@ require('./commun.cjs')({
     const rythme = await app(async () => { const { wav, trouverRythme } = await import('./js/son.js'), { lireFichier } = app.outilsTests, b = new AudioBuffer({ length: 48000 * 4, numberOfChannels: 1, sampleRate: 48000 }), d = b.getChannelData(0); for (let k = 0; k < 8; k++) for (let i = 0; i < 6000; i++) d[k * 24000 + 4800 + i] = 0.8 * Math.sin(i * 0.009) * Math.exp(-i / 1500); const m = await lireFichier(new File([wav(b)], 'r.wav'), { temporaire: true }); return trouverRythme(m, 0, 4); });
     assert.equal(rythme.length, 8); rythme.forEach((t, i) => proche(t, 0.1 + i * 0.5, 0.04, 'temps')); ok('débruitage sans perte, rythme trouvé');
     await ouvrir(); await importer('#nouveau', [essai]); await page.waitForSelector('.r-principale .clip');
-    await outil('Son'); for (const [f, b] of [['Passages', 'Woosh'], ['Interface', 'Pop']]) { await page.evaluate(() => app.selectionner(null)); if (await app(() => app.ouvert !== 'audio')) await outil('Son'); await page.click(`.familles button:text-is("${f}")`); await page.click(`#panneau button:has(span:text-is("${b}"))`); await page.waitForFunction((b) => app.p.sons.some((c) => app.outilsTests.medias.get(c.media).nom === b), b); }
+    await outil('Son'); for (const [f, b] of [['Passages', 'Woosh'], ['Tirs', '-200 au SPAS-12'], ['Interface', 'Pop']]) { await page.evaluate(() => app.selectionner(null)); if (await app(() => app.ouvert !== 'audio')) await outil('Son'); await page.click(`.familles button:text-is("${f}")`); await page.click(`#panneau button:has(span:text-is("${b}"))`); await page.waitForFunction((b) => app.p.sons.some((c) => app.outilsTests.medias.get(c.media).nom === b), b); }
     ok('bruitages ajoutés');
   },
 
@@ -154,5 +154,28 @@ require('./commun.cjs')({
     await verifier(r, '120 images par seconde sur une puce qui n’en annonce que 60');
     r = await export2s('const p = FileSystemFileHandle.prototype, v = p.createWritable; delete p.createWritable; return () => { p.createWritable = v; };'); await verifier(r, 'écriture sans createWritable (anciens iPhone)');
     r = await export2s('const p = StorageManager.prototype, v = p.getDirectory; p.getDirectory = () => Promise.reject(new DOMException("non", "SecurityError")); return () => { p.getDirectory = v; };'); await verifier(r, 'export en mémoire (navigation privée)');
+  },
+
+  async fond({ page, app, outil, importer, ouvrir, essai, analyser, rouge, bleu }) {
+    // On continue à monter pendant que la vidéo se crée ; elle est gardée tant qu'on ne l'a pas enregistrée
+    await page.setViewportSize({ width: 390, height: 760 }); await importer('#nouveau', [essai, essai]); await page.waitForSelector('.r-principale .clip >> nth=1'); await app(() => { app.p.nom = 'Essai'; });
+    const lancer = async (petit, ips) => { await app(([petit, ips]) => app.exporter({ petit, ips }), [petit, ips]); await page.click('dialog .actions .principal'); await page.waitForSelector('dialog h2:has-text("Création de ta vidéo")'); };
+    await lancer(1080, 60); await page.click('dialog button:has-text("Continuer mon montage")'); await page.waitForSelector('.tache-export'); assert.equal(await page.locator('dialog[open]').count(), 0);
+    const part = () => app(() => Number(document.querySelector('.tache-export').style.getPropertyValue('--part'))), lire = () => page.innerText('.tache-export');
+    await page.waitForFunction(() => Number(document.querySelector('.tache-export')?.style.getPropertyValue('--part')) > 0.02);
+    // Lecture : la création laisse la place, puis repart
+    await app(() => app.aller(0)); await page.click('#jouer'); await page.waitForFunction(() => /en pause/.test(document.querySelector('.tache-export').innerText)); const a = await part(); await page.waitForTimeout(500); assert.equal(await part(), a, 'elle attend pendant la lecture'); await page.click('#jouer');
+    await page.waitForFunction((a) => Number(document.querySelector('.tache-export').style.getPropertyValue('--part')) > a, a); ok('la vidéo se crée pendant le montage, et laisse la place à la lecture');
+    // Le montage change : la vidéo demandée, elle, ne change pas
+    await app(() => { app.p.principale.shift(); app.outilsTests.P.enchainer(app.p); app.change(); }); assert.equal(await page.locator('.r-principale .clip').count(), 1);
+    await lancer(720, 30); await page.waitForSelector('dialog p:has-text("juste après")'); await page.click('dialog button:has-text("Continuer mon montage")'); assert.match(await lire(), /1 après/);
+    await page.waitForFunction(() => app.dernierExport?.h === 1080, null, { timeout: 90000 }); let r = await analyser([0.2, 1.2, 1.8]); assert.equal(r.images, 120); rouge(r.coul[0]); rouge(r.coul[1]); bleu(r.coul[2]);
+    await page.waitForFunction(() => app.dernierExport?.h === 720, null, { timeout: 60000 }); r = await analyser([0.2, 0.8]); assert.equal(r.images, 30); ok('le montage peut changer, et une deuxième vidéo attend son tour');
+    // Page fermée avant d'avoir enregistré : la vidéo est toujours là
+    await page.waitForSelector('.tache-export.prete'); await page.waitForTimeout(300); await ouvrir(); await page.waitForSelector('.tache-export.prete'); assert.match(await page.innerText('.tache-export'), /encore 1/); await page.click('.tache-export .voir');
+    const [t] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Enregistrer la vidéo")')]); assert.match(t.suggestedFilename(), /720p 30ips\.mp4$/); await page.click('dialog button:has-text("Fermer")'); await page.waitForSelector('.tache-export b:text-is("Ta vidéo est prête")'); assert.doesNotMatch(await page.innerText('.tache-export'), /encore/);
+    await page.click('.tache-export .croix'); await page.waitForSelector('.tache-export', { state: 'detached' }); await ouvrir(); await page.waitForTimeout(500); assert.equal(await page.locator('.tache-export').count(), 0); ok('vidéo retrouvée après fermeture, oubliée une fois enregistrée');
+    // Annuler
+    await page.click('.projet'); await page.waitForSelector('#atelier:not([hidden])'); await page.waitForSelector('.preparation', { state: 'detached' }); await lancer(2160, 60); await page.click('dialog button:has-text("Annuler l’export")'); await page.waitForSelector('dialog[open]', { state: 'detached' }); assert.equal(await page.locator('.tache-export').count(), 0); ok('export annulé');
   },
 });

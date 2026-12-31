@@ -97,19 +97,19 @@ function preparerReseau(mo) {
   return mo.reseau = r;
 }
 /** Double la définition d'une image. Renvoie null tant que le réseau n'est pas chargé. */
-export function reconstruire(mo, cle, img) {
+export function reconstruire(mo, cle, img, zone = null) { // zone : [x, y, l, h], seule partie de l'image à refaire
   if (!mo.flottant) return null; const r = preparerReseau(mo); if (!r) { chargerReseau().catch((e) => console.warn(e)); return null; }
-  const gl = mo.gl, sortie = mo.cible(cle, img.l * 2, img.h * 2, 'RGBA8', true), taille = [img.l, img.h], nx = Math.ceil(img.l / TUILE), ny = Math.ceil(img.h / TUILE), tl = Math.ceil(img.l / nx), th = Math.ceil(img.h / ny), L = tl + 2 * MARGE, H = th + 2 * MARGE;
+  const gl = mo.gl, sortie = mo.cible(cle, img.l * 2, img.h * 2, 'RGBA8', true), taille = [img.l, img.h], [zx, zy, zl, zh] = zone ?? [0, 0, img.l, img.h], nx = Math.ceil(zl / TUILE), ny = Math.ceil(zh / TUILE), tl = Math.ceil(zl / nx), th = Math.ceil(zh / ny), L = tl + 2 * MARGE, H = th + 2 * MARGE;
   const A = lot(mo, 'ia-a', C, L, H), Z = lot(mo, 'ia-b', C, L, H), S = lot(mo, 'ia-s', 3, L, H), entrees = (x) => Object.fromEntries(x.t.map((t, i) => [`uE${i}`, t]));
   mo.meler(false);
   for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
-    const X = x * tl, Y = y * th, coin = [X - MARGE, Y - MARGE]; let a = A, b = Z;
+    const X = zx + x * tl, Y = zy + y * th, coin = [X - MARGE, Y - MARGE]; let a = A, b = Z;
     mo.passe(ENTREE, a, { uTex: img, uCoin: coin, uTaille: taille, ...r.entree }); mo.vider(S);
     for (let k = 0; k < COUCHES; k++) {
       if (k) { const m = r.milieu[k - 1]; m.blocs.forEach((t, i) => gl.bindBufferBase(gl.UNIFORM_BUFFER, i, t)); mo.passe(MILIEU, b, { ...entrees(a), uB: m.uB }); [a, b] = [b, a]; }
       mo.meler(true, gl.ONE, gl.ONE); mo.passe(BILAN, S, { ...entrees(a), uK: r.bilan[k] }); mo.meler(false);
     }
-    const l = Math.min(tl, img.l - X), h = Math.min(th, img.h - Y);
+    const l = Math.min(tl, zx + zl - X), h = Math.min(th, zy + zh - Y);
     mo.passe(ASSEMBLER, sortie, { uTex: img, uR: S.t[0], uV: S.t[1], uBl: S.t[2], uCoin: coin, uTaille: taille, uMarge: [MARGE, MARGE], uOrigine: [2 * X, 2 * Y], uB: r.biais }, [2 * X, 2 * Y, 2 * l, 2 * h]);
   }
   mo.mip(sortie.tex); return sortie;
@@ -265,9 +265,9 @@ export function rendreIA(mo, nom, img, r, agrandi, fixe = null, relief = null, o
   if (r.hdr > 0 && mo.flottant) im = pousser(mo, `${nom}-hd`, im, r.hdr, relief && veutRelief(r) ? mo.cibles.get('rl-dose') : null);
   // Agrandissement : d'abord avec les vrais détails de la vidéo s'il en reste, puis avec le réseau de neurones
   if (plein) {
-    const zone = mo.zone; mo.zone = null; const grand = Math.min(Math.max(orig.l, orig.h), Math.ceil(besoin / 64) * 64), cote = () => Math.max(im.l, im.h), plafond = Math.min(3.8e6, (mo.maxTexture / 2) ** 2);
-    if (grand > cote() * 1.12) { const k = grand / Math.max(orig.l, orig.h), g = mo.cible(`${nom}-de`, Math.round(orig.l * k), Math.round(orig.h * k), 'RGBA8', true); mo.passe(DETAILLER, g, { uTex: im, uOrig: orig, uPetit: img, uSombre: 1 - 0.8 * (r.contours ?? 0) }); mo.mip(g.tex); im = g; }
-    for (let i = 0; r.agrandir && i < 2 && besoin > cote() * 1.12 && im.l * im.h <= (i ? 2.1e6 : plafond) && cote() * 2 <= mo.maxTexture; i++) { const x = reconstruire(mo, `${nom}-x${i}`, im); if (!x) break; im = x; }
+    const zone = mo.zone, a = (l, h) => { if (!zone) return null; const [x, y, w, H] = zone.r, kx = l / zone.l, ky = h / zone.h, X = Math.floor(x * kx), Y = Math.floor(y * ky); return [X, Y, Math.min(l, Math.ceil((x + w) * kx)) - X, Math.min(h, Math.ceil((y + H) * ky)) - Y]; }; mo.zone = null; const grand = Math.min(Math.max(orig.l, orig.h), Math.ceil(besoin / 64) * 64), cote = () => Math.max(im.l, im.h), plafond = Math.min(3.8e6, (mo.maxTexture / 2) ** 2);
+    if (grand > cote() * 1.12) { const k = grand / Math.max(orig.l, orig.h), g = mo.cible(`${nom}-de`, Math.round(orig.l * k), Math.round(orig.h * k), 'RGBA8', true); if (zone) mo.zone = { l: g.l, h: g.h, r: a(g.l, g.h) }; mo.passe(DETAILLER, g, { uTex: im, uOrig: orig, uPetit: img, uSombre: 1 - 0.8 * (r.contours ?? 0) }); mo.zone = null; mo.mip(g.tex); im = g; }
+    for (let i = 0; r.agrandir && i < 2 && besoin > cote() * 1.12 && im.l * im.h <= (i ? 2.1e6 : plafond) && cote() * 2 <= mo.maxTexture; i++) { const x = reconstruire(mo, `${nom}-x${i}`, im, a(im.l, im.h)); if (!x) break; im = x; }
     mo.zone = zone;
   }
   if (im === img) return img; const s = { tex: im.tex, l: im.l, h: im.h, version: img.version }; mo.rendus.set(nom, { cle, tex: img.tex, r: s }); return { ...s, masque: img.masque };

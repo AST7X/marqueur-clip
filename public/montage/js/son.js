@@ -228,13 +228,14 @@ export async function trouverRythme(m, de, a) {
 // ---------- Bruitages fabriqués sur place ----------
 export const FAMILLES_BRUITS = {
   Passages: { woosh: 'Woosh', wooshrapide: 'Woosh court', wooshgrave: 'Woosh grave', inverse: 'Aspiration', montee: 'Montée', monteelongue: 'Montée longue', descente: 'Descente', pellicule: 'Page tournée' },
+  Tirs: { spas200: '-200 au SPAS-12', pompe: 'Coup de pompe', recharge: 'Pompe rechargé', tete: 'Tir à la tête', bouclier: 'Bouclier cassé' },
   Impacts: { impact: 'Impact', bass: 'Chute de basse', boum: 'Boum de cinéma', coup: 'Coup sourd', gong: 'Gong', tambour: 'Tambour', caisse: 'Caisse claire', verre: 'Verre' },
   Interface: { pop: 'Pop', clic: 'Clic', ding: 'Ding', notification: 'Notification', succes: 'Succès', erreur: 'Erreur', bip: 'Bip de censure', compte: 'Compte à rebours', declencheur: 'Appareil photo', clavier: 'Clavier' },
   Jeu: { piece: 'Pièce', laser: 'Laser', saut: 'Saut', bonus: 'Bonus', perdu: 'Perdu', explosion: 'Explosion', glitch: 'Glitch' },
   Ambiances: { pluie: 'Pluie', vent: 'Vent', vagues: 'Vagues', vinyle: 'Vinyle', battement: 'Cœur qui bat', horloge: 'Tic-tac', suspense: 'Suspense', foule: 'Applaudissements' },
 };
 export const BRUITAGES = Object.assign({}, ...Object.values(FAMILLES_BRUITS));
-const DUREES = { woosh: 0.7, wooshrapide: 0.35, wooshgrave: 0.9, inverse: 1, montee: 2, monteelongue: 4, descente: 1.5, pellicule: 0.45, impact: 1.4, bass: 1.6, boum: 3, coup: 0.5, gong: 4, tambour: 0.7, caisse: 0.35, verre: 0.9, pop: 0.15, clic: 0.06, ding: 1.4, notification: 0.7, succes: 1.1, erreur: 0.6, bip: 1, compte: 3.4, declencheur: 0.3, clavier: 1.4, piece: 0.5, laser: 0.4, saut: 0.35, bonus: 0.8, perdu: 1.3, explosion: 2.2, glitch: 0.6, pluie: 8, vent: 8, vagues: 9, vinyle: 6, battement: 4, horloge: 4, suspense: 6, foule: 4 };
+const DUREES = { spas200: 1.9, pompe: 1.5, recharge: 0.5, tete: 0.7, bouclier: 0.8, woosh: 0.7, wooshrapide: 0.35, wooshgrave: 0.9, inverse: 1, montee: 2, monteelongue: 4, descente: 1.5, pellicule: 0.45, impact: 1.4, bass: 1.6, boum: 3, coup: 0.5, gong: 4, tambour: 0.7, caisse: 0.35, verre: 0.9, pop: 0.15, clic: 0.06, ding: 1.4, notification: 0.7, succes: 1.1, erreur: 0.6, bip: 1, compte: 3.4, declencheur: 0.3, clavier: 1.4, piece: 0.5, laser: 0.4, saut: 0.35, bonus: 0.8, perdu: 1.3, explosion: 2.2, glitch: 0.6, pluie: 8, vent: 8, vagues: 9, vinyle: 6, battement: 4, horloge: 4, suspense: 6, foule: 4 };
 export async function bruitage(nom) {
   const d = DUREES[nom], r = CADENCE, x = new OfflineAudioContext(1, Math.ceil(d * r), r);
   const g = (v, quand = 0, fin = d, vers = x.destination) => { const n = x.createGain(); n.gain.setValueAtTime(0.0001, 0); n.gain.setValueAtTime(v, quand); n.gain.exponentialRampToValueAtTime(0.001, fin); n.connect(vers); return n; };
@@ -245,7 +246,24 @@ export async function bruitage(nom) {
   const tenue = (v, bord = 0.4, vers = x.destination) => { const n = x.createGain(); n.gain.setValueAtTime(0, 0); n.gain.linearRampToValueAtTime(v, bord); n.gain.setValueAtTime(v, d - bord); n.gain.linearRampToValueAtTime(0, d); n.connect(vers); return n; };
   const vague = (hz, prof, base, vers) => { const n = x.createGain(), o = x.createOscillator(), m = x.createGain(); n.gain.value = base; o.frequency.value = hz; m.gain.value = prof; o.connect(m); m.connect(n.gain); o.start(); n.connect(vers); return n; };
   const note = (hz, quand, dur, v = 0.25, type = 'triangle') => osc(type, hz, hz * 0.999, g(v, quand, quand + dur), quand, quand + dur);
+  // Fusil à pompe : la détonation, la culasse qui recule puis revient, le choc clair de la tête, le bouclier qui éclate
+  const balaye = (type, f0, f1, quand, fin, vers, Q = 0.8) => { const f = x.createBiquadFilter(); f.type = type; f.Q.value = Q; f.frequency.setValueAtTime(f0, quand); f.frequency.exponentialRampToValueAtTime(f1, fin); f.connect(vers); return f; };
+  const sature = (force, vers = x.destination) => { const s = x.createWaveShaper(), n = x.createGain(); s.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * force)); s.oversample = '4x'; n.gain.value = 0.78; s.connect(n); n.connect(vers); return s; };
+  const detonation = (t, v, vers) => {
+    souffle(balaye('highpass', 2600, 1400, t, t + 0.05, g(1.1 * v, t, t + 0.045, vers))); // claquement
+    souffle(balaye('lowpass', 6500, 420, t, t + 0.3, g(1.9 * v, t, t + 0.42, vers))); // corps, assez de médiums pour s'entendre sur un téléphone
+    souffle(balaye('bandpass', 1300, 260, t + 0.02, t + 1, g(1.1 * v, t + 0.02, t + 1.35, vers), 0.5)); // traîne dehors
+    osc('sine', 175, 40, g(1.15 * v, t, t + 0.42, vers), t, t + 0.42); osc('triangle', 380, 85, g(0.6 * v, t, t + 0.11, vers), t, t + 0.11);
+  };
+  const culasse = (t, v, vers) => [[0, 1500, 0.045, 210], [0.028, 2700, 0.03, 0], [0.165, 2100, 0.05, 260], [0.188, 3900, 0.035, 0], [0.2, 1250, 0.06, 150]].forEach(([k, hz, dur, bas]) => { const a = t + k; souffle(balaye('bandpass', hz, hz * 0.8, a, a + dur, g(4.2 * v, a, a + dur, vers), 2.2)); osc('square', hz * 1.31, hz * 1.24, g(0.07 * v, a, a + dur * 0.8, vers), a, a + dur * 0.8); if (bas) osc('sine', bas, bas * 0.6, g(0.3 * v, a, a + 0.06, vers), a, a + 0.06); });
+  const choc = (t, v, vers) => { for (const [hz, k, dur] of [[1865, 0.5, 0.42], [2797, 0.34, 0.34], [4190, 0.24, 0.22], [6270, 0.12, 0.12]]) osc('sine', hz * 1.02, hz, g(k * v, t, t + dur, vers), t, t + dur); souffle(balaye('highpass', 5200, 3600, t, t + 0.03, g(0.6 * v, t, t + 0.025, vers))); };
+  const eclats = (t, v, vers) => { souffle(balaye('highpass', 4200, 6500, t, t + 0.3, g(0.32 * v, t, t + 0.26, vers))); [2480, 3710, 5230, 3130, 6480, 4370, 7350, 2890, 5880].forEach((hz, i) => { const a = t + i * 0.024, f = a + 0.13 + (i % 3) * 0.05; osc('sine', hz, hz * 0.97, g((0.15 - i * 0.011) * v, a, f, vers), a, f); }); };
   switch (nom) {
+    case 'spas200': detonation(0, 0.8, sature(1.7)); choc(0.05, 0.62, x.destination); eclats(0.08, 0.75, x.destination); culasse(0.62, 0.55, x.destination); break;
+    case 'pompe': detonation(0, 0.8, sature(1.7)); culasse(0.62, 0.55, x.destination); break;
+    case 'recharge': culasse(0.01, 0.7, x.destination); break;
+    case 'tete': choc(0, 0.75, x.destination); osc('sine', 140, 60, g(0.5, 0, 0.09), 0, 0.09); break;
+    case 'bouclier': eclats(0, 1.5, x.destination); osc('triangle', 900, 260, g(0.3, 0, 0.14), 0, 0.14); break;
     case 'woosh': souffle(filtre('bandpass', 300, 3500, cloche(1, 0.35))); break;
     case 'wooshrapide': souffle(filtre('bandpass', 900, 6000, cloche(1, 0.14))); break;
     case 'wooshgrave': souffle(filtre('bandpass', 120, 900, cloche(1.6, 0.4))); osc('sine', 60, 130, cloche(0.4, 0.4)); break;
