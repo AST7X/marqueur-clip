@@ -5,6 +5,7 @@ import { h, icone, bouton, curseur, interrupteur, choix, couleur, bloc, bascules
 import { TEXTE_BASE, STYLES_TEXTE, DECOR_NEUTRE, EFFETS_TEXTE, BULLES, MODELES, STYLES_SOUSTITRES, FORMES_LIBRES } from './texte.js';
 import { CATEGORIES, chargerPolice, nomPolice, policesDe, policesPerso, importerPolice } from './polices.js';
 import { grille, parFamille, vignetteTexte, quandVu } from './vignettes.js';
+import { familles, favorisParmi, chercher, tuile, sensEmoji, RIEN, VIDE } from './favoris.js';
 
 /** Un changement sur un sous-titre automatique vaut pour tous. */
 const groupe = (app, c, v) => { if (c.auto) for (const x of app.p.calques) if (x.auto && x !== c) Object.assign(x, structuredClone(v)); };
@@ -23,14 +24,18 @@ export function ajouterModele(app, m) {
   app.change(); app.selectionner(premier.id); app.aller(Math.min(premier.debut + 0.9, P.finClip(premier) - 0.05)); app.panneau('ecrire');
 }
 
-const ID = new Map(MODELES.map((m, i) => [`m${i}`, m]));
+const ID = new Map(MODELES.map((m) => [m.nom, m]));
+export const LISTE_MODELES = MODELES.map((m) => [m.nom, m.nom, m.cat, m.calques.map((c) => c[0]).join(' ')]);
+export const vignetteModele = (v) => vignetteTexte(ID.get(v).calques.map(([t, s, x, y, taille]) => [t, { couleur: s.bulle && !s.couleur ? BULLES[s.bulle.forme].t ?? '#ffffff' : '#ffffff', ...s }, x, y, taille * 1.1]), { l: 240, h: 150 });
+export const poserModele = (app, v) => ajouterModele(app, ID.get(v));
 export const texte = {
   titre: 'Ajouter un texte', corps: (app) => [
     bouton('Texte simple', () => app.ajouterTexte(), { ic: 'texte', classe: 'plein' }),
-    h('h3', {}, 'Modèles animés'), parFamille('modeles', MODELES.map((m, i) => [`m${i}`, m.nom, m.cat]), undefined, (v) => ajouterModele(app, ID.get(v)), (v) => vignetteTexte(ID.get(v).calques.map(([t, s, x, y, taille]) => [t, { couleur: s.bulle && !s.couleur ? BULLES[s.bulle.forme].t ?? '#ffffff' : '#ffffff', ...s }, x, y, taille * 1.1]), { l: 240, h: 150 }), { classe: 'larges' }),
+    h('h3', {}, 'Modèles animés'), parFamille('modeles', LISTE_MODELES, undefined, (v) => poserModele(app, v), vignetteModele, { classe: 'larges' }),
     h('h3', {}, 'Styles'), stylesTexte((s) => app.ajouterTexte(s))],
 };
-const stylesTexte = (fait) => grille(Object.entries(STYLES_TEXTE).map(([k, x]) => [k, x.nom]), undefined, (k) => fait(STYLES_TEXTE[k].s), (k) => vignetteTexte([['Texte', STYLES_TEXTE[k].s]], { l: 200, h: 100, remplir: true }), 'larges');
+export const LISTE_STYLES = Object.entries(STYLES_TEXTE).map(([k, x]) => [k, x.nom]), vignetteStyle = (k) => vignetteTexte([['Texte', STYLES_TEXTE[k].s]], { l: 200, h: 100, remplir: true }), styleDe = (k) => STYLES_TEXTE[k].s;
+const stylesTexte = (fait) => parFamille('styles', LISTE_STYLES, undefined, (k) => fait(styleDe(k)), vignetteStyle, { classe: 'larges' });
 
 /** Change le texte ; pour un sous-titre, garde l'horaire des mots quand leur nombre ne change pas. */
 export function changerTexte(c, v) {
@@ -58,9 +63,9 @@ let cherche = '';
 export const polices = {
   titre: 'Police', corps: (app) => {
     const c = app.clip, liste = h('div.liste-polices'), toutes = Object.entries(CATEGORIES).flatMap(([f, l]) => l.map((n) => [n, f])); let famille = c.police && toutes.find(([n]) => n === c.police)?.[1];
-    const ligne = (n) => { const b = h('button', { type: 'button', 'aria-pressed': String(n === c.police), onclick: () => { for (const x of liste.querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b)); chargerPolice(n).then((ok) => { if (!ok) message('Cette police n’a pas pu se charger. Vérifie ta connexion.', { erreur: true }); app.rendreBientot(); }); appliquerStyle(app, c, { police: n }); } }, h('span', { style: `font-family:"${n}"` }, exempleDe(n, c)), h('small', {}, nomPolice(n))); return quandVu(b, () => chargerPolice(n)); };
-    const montrer = () => { const q = cherche.trim().toLowerCase(), perso = policesPerso(app.p), servies = policesDe(app.p).filter((n) => !perso.includes(n)); liste.replaceChildren(...(q ? toutes.filter(([n]) => n.toLowerCase().includes(q)).map(([n]) => ligne(n)) : famille === 'Mes polices' ? [...perso, ...servies].map(ligne) : toutes.filter(([, f]) => f === famille).map(([n]) => ligne(n)))); if (!liste.children.length) liste.append(h('p.aide', {}, 'Aucune police de ce nom.')); };
-    famille ??= 'Mes polices'; const chips = h('div.familles', { role: 'tablist' }, ['Mes polices', ...Object.keys(CATEGORIES)].map((f) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(f === famille), onclick: (e) => { famille = f; cherche = champ.value = ''; for (const b of chips.children) b.setAttribute('aria-selected', String(b === e.currentTarget)); montrer(); } }, f)));
+    const ligne = (n) => { const b = h('button', { type: 'button', 'aria-pressed': String(n === c.police), onclick: () => { for (const x of liste.querySelectorAll('button:not(.etoile)')) x.setAttribute('aria-pressed', String(x === b)); chargerPolice(n).then((ok) => { if (!ok) message('Cette police n’a pas pu se charger. Vérifie ta connexion.', { erreur: true }); app.rendreBientot(); }); appliquerStyle(app, c, { police: n }); } }, h('span', { style: `font-family:"${n}"` }, exempleDe(n, c)), h('small', {}, nomPolice(n))); return tuile(quandVu(b, () => chargerPolice(n)), 'polices', n, nomPolice(n)); };
+    const montrer = () => { const q = cherche.trim(), perso = policesPerso(app.p), servies = policesDe(app.p).filter((n) => !perso.includes(n)); liste.replaceChildren(...(q ? chercher(q, toutes.map(([n, f]) => [n, n, f])).map(([n]) => ligne(n)) : famille === 'Favoris' ? favorisParmi('polices', [...perso, ...toutes.map(([n]) => n)].map((n) => [n])).map(([n]) => ligne(n)) : famille === 'Mes polices' ? [...perso, ...servies].map(ligne) : toutes.filter(([, f]) => f === famille).map(([n]) => ligne(n)))); if (!liste.children.length) liste.append(h('p.aide', {}, q ? 'Aucune police de ce nom.' : famille === 'Favoris' ? VIDE : 'Les polices de ce montage seront ici.')); };
+    famille ??= 'Mes polices'; const chips = h('div.familles', { role: 'tablist' }, ['Favoris', 'Mes polices', ...Object.keys(CATEGORIES)].map((f) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(f === famille), onclick: (e) => { famille = f; cherche = champ.value = ''; for (const b of chips.children) b.setAttribute('aria-selected', String(b === e.currentTarget)); montrer(); } }, f === 'Favoris' ? [icone('etoile'), h('span', {}, f)] : f)));
     const champ = h('input', { type: 'search', placeholder: `Chercher parmi ${toutes.length} polices`, 'aria-label': 'Chercher une police', oninput: () => { cherche = champ.value; montrer(); } }); champ.value = cherche; montrer(); requestAnimationFrame(() => { const b = chips.querySelector('[aria-selected=true]'); if (b) chips.scrollLeft = b.offsetLeft - 40; });
     return [h('div.rang', {}, champ, bouton('Importer', async () => { const [f] = await choisirFichiers('.ttf,.otf,.woff,.woff2,font/*'); if (!f) return; try { const n = await importerPolice(app.p, f); appliquerStyle(app, c, { police: n }); app.panneau('polices'); message('Police ajoutée à ce montage.'); } catch (e) { message(e.message, { erreur: true }); } }, { ic: 'importer' })), chips, liste];
   },
@@ -94,13 +99,13 @@ export const style = {
 
 // ---------- Effets et bulles ----------
 export const effetstexte = {
-  titre: 'Effets de texte', onglet: 'Effets', corps: (app) => { const c = app.clip, sel = EFFETS_TEXTE.findIndex((e) => e[0] === c.effetTexte);
-    return grille([[null, 'Aucun'], ...EFFETS_TEXTE.map(([nom], i) => [i, nom])], sel < 0 ? undefined : sel, (i) => { const e = i === null ? { effetTexte: null, ombre: 0.4 } : { ...EFFETS_TEXTE[i][1], effetTexte: EFFETS_TEXTE[i][0] }; appliquerStyle(app, c, { ...DECOR_NEUTRE, ...e }); }, (i) => i !== null && vignetteTexte([['Abc', { police: 'Poppins', ...DECOR_NEUTRE, ...EFFETS_TEXTE[i][1] }]], { l: 160, h: 100, remplir: true }), 'larges'); },
+  titre: 'Effets de texte', onglet: 'Effets', corps: (app) => { const c = app.clip, E = new Map(EFFETS_TEXTE);
+    return parFamille('effetstexte', EFFETS_TEXTE.map(([nom]) => [nom, nom]), c.effetTexte ?? undefined, (n) => { const e = n === null ? { effetTexte: null, ombre: 0.4 } : { ...E.get(n), effetTexte: n }; appliquerStyle(app, c, { ...DECOR_NEUTRE, ...e }); }, (n) => n !== null && vignetteTexte([['Abc', { police: 'Poppins', ...DECOR_NEUTRE, ...E.get(n) }]], { l: 160, h: 100, remplir: true }), { aucun: 'Aucun', classe: 'larges' }); },
 };
 export const bulles = {
   titre: 'Bulles', corps: (app) => { const c = app.clip, b = c.bulle, vif = () => app.rendreBientot(), fin = () => { groupe(app, c, { bulle: c.bulle }); app.change(); };
     return [b && [couleur('Couleur de la bulle', b.couleur ?? BULLES[b.forme]?.c, (v) => { b.couleur = v; vif(); }, fin), !['pensee', 'sms', 'cadre', 'coins', 'neon', 'guillemets', 'postit', 'papier', 'pinceau', 'marqueur'].includes(b.forme) && couleur(b.forme === 'barre' ? 'Couleur du trait' : 'Couleur du contour', b.bord ?? BULLES[b.forme]?.o ?? '#000000', (v) => { b.bord = v; vif(); }, fin)],
-      grille([[null, 'Aucune'], ...Object.entries(BULLES).map(([k, x]) => [k, x.nom])], b?.forme ?? null, (k) => { const avant = b && BULLES[b.forme]?.t, t = k && BULLES[k].t; appliquerStyle(app, c, { bulle: k && { forme: k }, ...(k && t ? { couleur: t, degrade: null, ombre: 0 } : {}), ...(!k && avant === c.couleur ? { couleur: '#ffffff' } : {}) }); app.panneau('bulles'); }, (k) => k && vignetteTexte([['Salut', { police: 'Poppins', couleur: BULLES[k].t ?? '#ffffff', ombre: 0, bulle: { forme: k } }]], { l: 200, h: 120, remplir: true }), 'larges')]; },
+      parFamille('bulles', Object.entries(BULLES).map(([k, x]) => [k, x.nom]), b?.forme ?? null, (k) => { const avant = b && BULLES[b.forme]?.t, t = k && BULLES[k].t; appliquerStyle(app, c, { bulle: k && { forme: k }, ...(k && t ? { couleur: t, degrade: null, ombre: 0 } : {}), ...(!k && avant === c.couleur ? { couleur: '#ffffff' } : {}) }); app.panneau('bulles'); }, (k) => k && vignetteTexte([['Salut', { police: 'Poppins', couleur: BULLES[k].t ?? '#ffffff', ombre: 0, bulle: { forme: k } }]], { l: 200, h: 120, remplir: true }), { aucun: 'Aucune', classe: 'larges' })]; },
 };
 
 // ---------- Sous-titres : import et correction ----------
@@ -136,23 +141,27 @@ const EMOJIS = {
   'Symboles': '✅ ❌ ⭕ 🚫 ⛔ ❗ ❓ ‼️ ⁉️ 💯 🔞 ⚠️ ♻️ 🆕 🆓 🆒 🆘 🔝 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🔺 🔻 ➡️ ⬅️ ⬆️ ⬇️ ↗️ 🔄 ➕ ➖ ✖️ ♾️ 🎵 🎶 🔔 🔕 💬 💭 🗯️ 💤 ⏩ ⏪ ⏯️ #️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣',
 };
 let famEmoji = 'Les plus utilisés', famSticker = FAMILLES[0];
-const puces = (noms, actif, choisir) => { const z = h('div.familles', { role: 'tablist' }, noms.map((f) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(f === actif), onclick: (e) => { for (const b of z.children) b.setAttribute('aria-selected', String(b === e.currentTarget)); choisir(f); } }, f))); return z; };
 const CALME = matchMedia('(prefers-reduced-motion: reduce)');
 /** Les stickers d'une famille, qui bougent dans leur vignette. */
-function grilleStickers(app, famille) {
-  const L = [...STICKERS.values()].filter((s) => s.famille === famille), cote = Math.round(84 * Math.min(2, devicePixelRatio || 1)), debut = performance.now();
+export const LISTE_STICKERS = [...STICKERS.values()].map((s) => [s.cle, s.nom, s.famille, `${s.texte ?? ''} ${s.emoji ? sensEmoji(s.emoji) : ''}`]), LISTE_FORMES = Object.entries(FORMES_LIBRES).map(([k, f]) => [k, f.nom, 'Flèches']);
+export function grilleStickers(app, cles) {
+  const L = cles.map((k) => STICKERS.get(k)).filter(Boolean), cote = Math.round(84 * Math.min(2, devicePixelRatio || 1)), debut = performance.now();
   const cartes = L.map((s) => { const toile = h('canvas', { width: 2, height: 2 }), b = h('button', { type: 'button', 'aria-label': s.nom, title: s.nom, onclick: () => { const [l, k] = app.dimensionsApercu(); app.ajouterCalque('autocollant', { ...TEXTE_BASE, ombre: 0, ...calqueSticker(s.cle, l, k) }, s.modele === 'rebours' ? 3 : undefined); if (s.texte) app.panneau('sticker'); } }, toile); if (s.police) chargerPolice(s.police); chargerSticker(s.cle, true); return { s, toile, b, c: { sticker: s.cle, taille: 1, police: s.police } }; });
-  const z = h('div.stickers', {}, cartes.map((x) => x.b)); let vu = 0;
+  const z = h('div.stickers', {}, cartes.map((x) => tuile(x.b, 'stickers', x.s.cle, x.s.nom))); let vu = 0;
   const dessiner = (t) => { const cadre = z.parentElement?.getBoundingClientRect(); for (const x of cartes) { const r = x.b.getBoundingClientRect(); if (cadre && (r.bottom < cadre.top - 40 || r.top > Math.min(cadre.bottom, innerHeight) + 40)) continue; const { s } = x; dessinerSticker(x.c, cote, s.code ? { t: s.boucle ? Math.floor(((t % s.boucle) / s.boucle) * 36) : 0 } : { t: CALME.matches ? 1.6 : t % 4.5, d: 4.5, r: 1 }, x.toile, true); } };
   const tourner = (n) => { if (!z.isConnected) { if (vu) return; } else { vu = 1; if (n - (tourner.n ?? 0) > (app.lecture ? 240 : 66)) { tourner.n = n; dessiner((performance.now() - debut) / 1000 + 0.9); } if (CALME.matches && n - debut > 3000) return; } requestAnimationFrame(tourner); };
   requestAnimationFrame(tourner); return z;
 }
+const TOUS_EMOJIS = [...new Set(Object.values(EMOJIS).flatMap((l) => l.split(' ')))].map((e) => [e, e, '', sensEmoji(e)]);
+export const boutonsEmojis = (app, l) => h('div.emojis', {}, l.map((e) => h('button', { type: 'button', 'aria-label': e, onclick: () => app.ajouterCalque('autocollant', { ...TEXTE_BASE, texte: e, taille: 0.28, ombre: 0, animE: { nom: 'rebond', duree: 0.5 } }) }, e)));
+export const boutonsFormes = (app, l) => grille(l, undefined, (k) => { app.ajouterCalque('autocollant', { ...TEXTE_BASE, texte: FORMES_LIBRES[k].nom, forme: k, taille: 0.45, couleur: '#ff3b30', contour: '#ffffff', ombre: 0.6, ...(FORMES_LIBRES[k].plein ? { animE: { nom: 'rebond', duree: 0.5 } } : { animE: { nom: 'machine', duree: 0.6 } }) }); app.panneau('forme'); }, (k) => vignetteForme(k), 'formes-libres', 'formes');
+export const emojisTrouves = (q) => chercher(q, TOUS_EMOJIS).map(([e]) => e);
 export const autocollants = {
   titre: 'Stickers', corps: (app) => {
-    const z = h('div.zone-stickers'), emojis = () => { const g = h('div.emojis'), montrer = () => g.replaceChildren(...EMOJIS[famEmoji].split(' ').map((e) => h('button', { type: 'button', 'aria-label': e, onclick: () => app.ajouterCalque('autocollant', { ...TEXTE_BASE, texte: e, taille: 0.28, ombre: 0, animE: { nom: 'rebond', duree: 0.5 } }) }, e))); montrer(); return [puces(Object.keys(EMOJIS), famEmoji, (f) => { famEmoji = f; montrer(); }), g]; };
-    const fleches = () => [grille(Object.entries(FORMES_LIBRES).map(([k, f]) => [k, f.nom]), undefined, (k) => { app.ajouterCalque('autocollant', { ...TEXTE_BASE, texte: FORMES_LIBRES[k].nom, forme: k, taille: 0.45, couleur: '#ff3b30', contour: '#ffffff', ombre: 0.6, ...(FORMES_LIBRES[k].plein ? { animE: { nom: 'rebond', duree: 0.5 } } : { animE: { nom: 'machine', duree: 0.6 } }) }); app.panneau('forme'); }, (k) => vignetteForme(k), 'formes-libres')];
-    const montrer = () => z.replaceChildren(...(famSticker === 'Émojis' ? emojis() : famSticker === 'Flèches' ? fleches() : [grilleStickers(app, famSticker)])); montrer();
-    return [puces([...FAMILLES, 'Flèches', 'Émojis'], famSticker, (f) => { famSticker = f; montrer(); }), z, h('p.aide', {}, 'Touche un sticker pour le poser, puis déplace-le sur l’image. Son texte et ses couleurs se changent. Pour une image à toi, utilise « Par-dessus ».')]; },
+    const z = h('div.zone-stickers'), emojis = () => { const g = h('div'), montrer = (f) => { famEmoji = f; g.replaceChildren(boutonsEmojis(app, EMOJIS[f].split(' '))); }; montrer(famEmoji); return [familles(Object.keys(EMOJIS), famEmoji, montrer), g]; };
+    const poser = (s, f, e, vide) => z.replaceChildren(...(s.length || f.length || e.length ? [s.length && grilleStickers(app, s.map(([k]) => k)), f.length && boutonsFormes(app, f), e.length && boutonsEmojis(app, e)].filter(Boolean) : [h('p.aide', {}, vide)]));
+    const montrer = (f) => { famSticker = f; if (f === 'Émojis') z.replaceChildren(...emojis()); else if (f === 'Flèches') poser([], LISTE_FORMES, []); else if (f === 'Favoris') poser(favorisParmi('stickers', LISTE_STICKERS), favorisParmi('formes', LISTE_FORMES), [], VIDE); else poser(LISTE_STICKERS.filter((x) => x[2] === f), [], []); }; montrer(famSticker);
+    return [familles([...FAMILLES, 'Flèches', 'Émojis'], famSticker, montrer, (q) => poser(chercher(q, LISTE_STICKERS), chercher(q, LISTE_FORMES), emojisTrouves(q), RIEN)), z, h('p.aide', {}, 'Touche un sticker pour le poser, puis déplace-le sur l’image. Son texte et ses couleurs se changent. Pour une image à toi, utilise « Par-dessus ».')]; },
 };
 /** Réglages du sticker choisi. */
 export const sticker = {
@@ -170,5 +179,5 @@ export const forme = {
   titre: 'Forme', corps: (app) => { const c = app.clip, vif = () => app.rendreBientot(), fin = () => app.change(), s = (nom, k, min, max, defaut) => curseur(nom, { min, max, valeur: c[k] ?? defaut, defaut, change: (v) => { c[k] = v; vif(); }, fin });
     return [couleur('Couleur', c.couleur, (v) => { c.couleur = v; vif(); }, fin), !FORMES_LIBRES[c.forme]?.plein && s('Épaisseur du trait', 'trait', 0.3, 2.5, 1), s('Contour', 'epaisseur', 0, 0.3, 0), c.epaisseur > 0 && couleur('Couleur du contour', c.contour, (v) => { c.contour = v; vif(); }, fin), s('Ombre', 'ombre', 0, 2, 0.6), s('Lueur', 'lueur', 0, 1, 0),
       !FORMES_LIBRES[c.forme]?.plein && interrupteur('Se dessine toute seule', c.animE?.nom === 'machine', (v) => { c.animE = v ? { nom: 'machine', duree: 0.6 } : null; fin(); app.panneau('forme'); }),
-      grille(Object.entries(FORMES_LIBRES).map(([k, f]) => [k, f.nom]), c.forme, (k) => { c.forme = k; c.texte = FORMES_LIBRES[k].nom; fin(); app.panneau('forme'); }, (k) => vignetteForme(k), 'formes-libres')]; },
+      grille(LISTE_FORMES, c.forme, (k) => { c.forme = k; c.texte = FORMES_LIBRES[k].nom; fin(); app.panneau('forme'); }, (k) => vignetteForme(k), 'formes-libres')]; },
 };

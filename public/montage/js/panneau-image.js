@@ -3,7 +3,7 @@ import * as P from './projet.js';
 import { h, bouton, curseur, interrupteur, choix, couleur, message, progression } from './ui.js';
 import { medias } from './medias.js';
 import { mesurerCamera, suivreObjet, suivrePersonne, Arret } from './analyse.js';
-import { grille, vignetteAnimation } from './vignettes.js';
+import { grille, parFamille, vignetteAnimation } from './vignettes.js';
 
 const outilsDe = (app, id) => ({ vif: () => app.rendreBientot(), fin: () => app.change(), refaire: () => { app.change(); app.panneau(id); } });
 export const secondes = (v) => `${v.toFixed(1).replace('.', ',')} s`;
@@ -68,10 +68,10 @@ export const animations = {
   titre: 'Animation', corps: (app) => {
     const c = app.clip, texte = c.genre === 'texte', d = P.dureeClip(c), k = moment, liste = k === 'animB' ? P.BOUCLES : P.ANIMATIONS, lettres = texte && (k === 'animB' ? P.BOUCLES_LETTRES : P.ANIMATIONS_LETTRES), fin = () => { app.change(); app.panneau('animations'); };
     const choisir = (v) => { c[k] = v && { nom: v, duree: c[k]?.duree ?? (k === 'animB' ? 1.2 : Math.min(lettres && v in lettres ? 0.8 : 0.5, d / 2)) }; if (c.auto) for (const x of app.p.calques) if (x.auto) x[k] = c[k] && { ...c[k], duree: Math.min(c[k].duree, P.dureeClip(x) / 2) }; app.change(); app.panneau('animations'); if (v) app.montrer(c, k); };
-    const tuiles = (l) => grille(Object.entries(l), c[k]?.nom ?? null, choisir, (v) => vignetteAnimation(k, v, c), 'anims');
+    const tuiles = (...l) => parFamille(k, l.flatMap(([x, f]) => Object.entries(x).filter(([v]) => v && v !== 'null').map(([v, nom]) => [v, nom, f])), c[k]?.nom ?? null, choisir, (v) => vignetteAnimation(k, v, c), { classe: 'anims', groupe: k });
     return [choix(MOMENTS.map(([m, n]) => [m, n, c[m] ? NOMS[c[m].nom] : 'aucune']), k, (v) => { moment = v; app.panneau('animations'); }),
       c[k] && [curseur('Durée', { min: 0.1, max: Math.max(0.2, k === 'animB' ? 4 : Math.min(3, d)), pas: 0.05, valeur: c[k].duree, lire: secondes, change: (v) => { c[k].duree = v; app.rendreBientot(); }, fin: () => app.change() }), h('div.actions', {}, bouton('Revoir', () => app.montrer(c, k), { ic: 'jouer' }), bouton('Retirer', () => { c[k] = null; fin(); }, { classe: 'discret' }))],
-      lettres && [h('h3', {}, 'Lettre par lettre'), tuiles(lettres), h('h3', {}, 'Tout le texte')], tuiles(liste)];
+      lettres ? tuiles([lettres, 'Lettre par lettre'], [liste, 'Tout le texte']) : tuiles([liste])];
   },
 };
 

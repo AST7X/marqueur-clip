@@ -1,6 +1,7 @@
 // Vignettes des grilles de choix : filtres, effets, transitions, textes et animations montrés pour de vrai.
 import * as P from './projet.js';
 import { h, icone } from './ui.js';
+import { tuile, familles, favorisParmi, chercher, RIEN, VIDE } from './favoris.js';
 import { enMain } from './allure.js';
 import { Moteur } from './moteur.js';
 import { TEXTE_BASE, dessinerTexte, etatTexte } from './texte.js';
@@ -95,19 +96,18 @@ export function vignetteAnimation(k, nom, modele) {
 }
 
 // ---------- Grilles ----------
-export function grille(options, choisi, change, dessin, classe = '') {
+/** Grille de choix. groupe : nom sous lequel les favoris sont gardés ; sans lui, pas d'étoile. */
+export function grille(options, choisi, change, dessin, classe = '', groupe = null) {
   const d = h(`div.grille${classe ? `.${classe}` : ''}`);
-  for (const [v, nom] of options) d.append(h('button', { type: 'button', 'aria-pressed': String(v === choisi), onclick: (e) => { for (const b of d.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); change(v); } }, dessin?.(v) || h('span.rien', {}, icone('fermer')), h('span', {}, nom)));
+  for (const [v, nom] of options) d.append(tuile(h('button.choisir', { type: 'button', 'aria-pressed': String(v === choisi), onclick: (e) => { for (const b of d.querySelectorAll('.choisir')) b.setAttribute('aria-pressed', String(b === e.currentTarget)); change(v); } }, dessin?.(v) || h('span.rien', {}, icone('fermer')), h('span', {}, nom)), groupe, v, nom));
   return d;
 }
 const derniere = new Map();
-/** Grille rangée par familles : une rangée de familles, puis les choix. liste : [id, nom, famille]. */
-export function parFamille(cle, liste, choisi, change, dessin, { aucun, classe } = {}) {
-  const noms = [...new Set(liste.map((x) => x[2]))], z = h('div'), montrer = (f) => { derniere.set(cle, f); z.replaceChildren(grille([...(aucun ? [[null, aucun]] : []), ...(f === 'Tout' ? liste : liste.filter((x) => x[2] === f))], choisi, (v) => { choisi = v; change(v); }, dessin, classe)); };
-  const f0 = derniere.get(cle) ?? 'Tout'; montrer(noms.includes(f0) ? f0 : 'Tout'); return h('div.par-famille', {}, familles(['Tout', ...noms], derniere.get(cle), montrer), z);
-}
-/** Rangée de familles qui défile. */
-export function familles(noms, choisie, change) {
-  const d = h('div.familles', { role: 'tablist' }); for (const n of noms) d.append(h('button', { type: 'button', role: 'tab', 'aria-selected': String(n === choisie), onclick: (e) => { for (const b of d.children) b.setAttribute('aria-selected', String(b === e.currentTarget)); change(n); } }, n));
-  requestAnimationFrame(() => { const b = d.querySelector('[aria-selected=true]'); if (b) d.scrollLeft = b.offsetLeft - 40; }); return d;
+/** Grille rangée par familles, avec recherche et favoris. liste : [id, nom, famille]. */
+export function parFamille(cle, liste, choisi, change, dessin, { aucun, classe, groupe = cle } = {}) {
+  const noms = [...new Set(liste.map((x) => x[2]).filter(Boolean))], z = h('div'), rien = aucun ? [[null, aucun]] : [];
+  const poser = (l, vide) => z.replaceChildren(l.length ? grille(l, choisi, (v) => { choisi = v; change(v); }, dessin, classe, groupe) : h('p.aide', {}, vide));
+  const montrer = (f) => { derniere.set(cle, f); poser(f === 'Tout' ? [...rien, ...liste] : f === 'Favoris' ? favorisParmi(groupe, liste) : [...rien, ...liste.filter((x) => x[2] === f)], VIDE); };
+  const f0 = derniere.get(cle), f = f0 === 'Favoris' || noms.includes(f0) ? f0 : 'Tout'; montrer(f);
+  return h('div.par-famille', {}, familles(['Tout', ...noms], f, montrer, (q) => poser(chercher(q, liste), RIEN)), z);
 }

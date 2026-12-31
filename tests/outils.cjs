@@ -38,7 +38,7 @@ require('./commun.cjs')({
 
   async texte({ page, app, outil, importer, ouvrir, essai, dossier }) {
     await importer('#nouveau', [essai, essai, essai]);
-    await outil('Texte'); await page.click('.familles button:text-is("Bas d’écran")'); await page.click('.par-famille .grille button >> nth=0'); const n = await app(() => app.p.calques.length); assert.ok(n >= 1); assert.equal(await app(() => app.ouvert), 'ecrire'); ok('modèle animé ajouté');
+    await outil('Texte'); await page.click('.familles button:text-is("Bas d’écran")'); await page.click('.par-famille .grille .choisir >> nth=0'); const n = await app(() => app.p.calques.length); assert.ok(n >= 1); assert.equal(await app(() => app.ouvert), 'ecrire'); ok('modèle animé ajouté');
     await app(() => { app.p.calques = []; app.selectionner(null); app.change(); app.aller(0.5); }); await outil('Texte'); await page.click('#panneau button:has-text("Texte simple")'); assert.equal(await app(() => document.activeElement.tagName), 'TEXTAREA'); await page.fill('#panneau textarea', 'Été à Paris');
     const onglet = (t) => page.click(`.onglets button:text-is("${t}")`); await page.locator('#panneau textarea').blur();
     await onglet('Police'); await page.fill('#panneau input[type=search]', 'orbitron'); await page.click('.liste-polices button >> nth=0'); await page.waitForFunction(() => document.fonts.check('40px "Orbitron"') && [...document.fonts].some((f) => /Orbitron/.test(f.family) && f.status === 'loaded')); assert.equal(await app(() => app.clip.police), 'Orbitron');
@@ -72,7 +72,7 @@ require('./commun.cjs')({
     // Chaque famille s'affiche, et chaque vignette contient un vrai dessin
     const familles = await app(async () => (await import('./js/stickers.js')).FAMILLES); assert.ok(familles.length >= 9); let total = 0;
     for (const f of familles) {
-      await page.click(`#panneau .familles button:text-is("${f}")`); const n = await page.locator('#panneau .stickers button').count(); total += n; assert.ok(n >= 8, `${f} : ${n}`);
+      await page.click(`#panneau .familles button:text-is("${f}")`); const n = await page.locator('#panneau .stickers .tuile').count(); total += n; assert.ok(n >= 8, `${f} : ${n}`);
       await page.waitForFunction(() => { const c = [...document.querySelectorAll('#panneau .stickers canvas')].slice(0, 6); return c.every((x) => x.width > 40 && x.getContext('2d').getImageData(0, 0, x.width, x.height).data.some((v, i) => i % 4 === 3 && v > 60)); }, null, { timeout: 20000 });
     }
     assert.ok(total > 220, `${total} stickers`); ok(`${total} stickers en ${familles.length} familles, tous dessinés`);
@@ -173,7 +173,7 @@ require('./commun.cjs')({
     await page.click('#liste .projet >> nth=0'); await page.waitForSelector('#atelier:not([hidden])'); await app(() => { const c = app.p.principale[0]; app.outilsTests.medias.get(c.media).reliefs = []; app.selectionner(c.id); });
     await outil('Style DLSS 5'); await page.click('#panneau button:has-text("Analyser le clip")'); await page.waitForSelector('.fond-tache'); await page.waitForTimeout(1500); await page.click('.fond-tache button'); await page.waitForSelector('.fond-tache', { state: 'detached' }); await page.waitForTimeout(300); assert.deepEqual(await morceaux(), []); assert.deepEqual(await fait(), []); ok('arrêtée à la demande');
     await page.click('#panneau button:has-text("Analyser le clip")'); await page.waitForSelector('.fond-tache'); const e = await app(async () => { const { exporter, P } = app.outilsTests, p = structuredClone(app.p), etapes = new Set(); p.principale[0].a = 0.1; P.enchainer(p); const x = await exporter(p, { l: 160, h: 90, ips: 30, fluide: false }, (s) => etapes.add(s.etape.replace(/\d+/, 'N'))); return { taille: x.fichier.size, etapes: [...etapes], pastille: !!document.querySelector('.fond-tache') }; });
-    assert.ok(e.taille > 500 && !e.pastille && e.etapes.some((x) => /relief/.test(x)), JSON.stringify(e)); ok('l’export prend la suite de l’analyse');
+    assert.ok(e.taille > 500 && e.pastille && e.etapes.some((x) => /relief/.test(x)), JSON.stringify(e)); await page.waitForSelector('.fond-tache', { state: 'detached', timeout: 120000 }); assert.deepEqual(await morceaux(), []); assert.ok((await fait()).length > 0); ok('l’export passe devant l’analyse, qui finit ensuite');
   },
 
   async fond(o) {
@@ -218,5 +218,22 @@ require('./commun.cjs')({
     await page.click('.onglets button:text-is("Égaliseur")'); await clicChoix(page, 'Podcast'); assert.equal(await app(() => app.clip.eq.length), 5); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     await app(() => app.aller(0.4)); await page.keyboard.press('m'); assert.equal(await app(() => app.p.reperes.length), 1); await page.click('.r-principale .clip >> nth=0'); await app(() => app.aller(0.4)); await page.keyboard.press('q'); proche(await app(() => app.outilsTests.P.dureeProjet(app.p)), 1.6, 0.06, 'début enlevé'); await app(() => app.aller(0.3)); await page.keyboard.press('w'); proche(await app(() => app.outilsTests.P.dureeProjet(app.p)), 1.3, 0.06, 'fin enlevée'); ok('repères, enlever avant et après');
     await app(() => app.selectionner(app.p.principale[1].id)); await outil('Couper aux plans'); await page.waitForFunction(() => app.p.principale.length === 3, null, { timeout: 20000 }); proche(await app(() => app.outilsTests.P.dureeClip(app.p.principale[1])), 0.5, 0.05, 'coupe au changement d’image'); ok('coupe automatique aux changements de plan');
+  },
+
+  async favoris({ page, app, outil, importer, ouvrir, essai }) {
+    await importer('#nouveau', [essai]); await page.waitForSelector('.r-principale .clip'); const poses = () => app(() => app.p.calques.length);
+    const rien = async () => { await app(() => { app.selectionner(null); app.fermerPanneau(); }); };
+    // Une étoile ne pose pas le filtre, elle le garde
+    await outil('Filtres'); await page.click('.grille .tuile:has(span:text-is("Miel")) .etoile'); await page.click('.grille .tuile:has(span:text-is("Glace")) .etoile'); assert.equal(await poses(), 0); await page.click('.familles button:has-text("Favoris")'); assert.deepEqual(await page.locator('.grille .choisir').allInnerTexts(), ['Glace', 'Miel']);
+    // Recherche dans le panneau, sans accents ni majuscules, puis retour à la famille d'avant
+    await page.click('.chercheur'); await page.fill('.rangee-familles input', 'CINEMA'); assert.ok((await page.locator('.grille .choisir').allInnerTexts()).includes('Cinéma')); await page.fill('.rangee-familles input', 'zzzz'); assert.match(await page.innerText('.par-famille'), /Rien trouvé/); await page.click('.rangee-familles [aria-label="Fermer la recherche"]'); assert.equal(await page.locator('.grille .choisir').count(), 2); ok('filtres en favoris et recherche dans un panneau');
+    await rien(); await outil('Son'); await page.click('.familles button:text-is("Tirs")'); await page.click('.bruitages .tuile:has-text("-200") .etoile'); await rien(); await outil('Stickers'); await page.click('.stickers .etoile >> nth=0');
+    await app(() => app.ajouterTexte()); await app(() => app.panneau('polices')); await page.click('.familles button:text-is("Moderne")'); await page.click('.liste-polices .etoile >> nth=1'); const police = await page.locator('.liste-polices small >> nth=1').innerText(); await page.click('.familles button:has-text("Favoris")'); assert.deepEqual(await page.locator('.liste-polices small').allInnerTexts(), [police]); ok('sons, stickers et polices en favoris');
+    // Tout se retrouve dans « Rechercher », même après avoir fermé l'appli
+    await app(() => { app.p.calques = []; app.change(); app.sauver?.(); }); await page.waitForTimeout(700); await ouvrir(); await page.click('.projet'); await page.waitForSelector('#atelier:not([hidden])'); await page.waitForSelector('.preparation', { state: 'detached' }); await outil('Rechercher'); assert.deepEqual(await page.locator('.resultats h3').allInnerTexts(), ['Filtres', 'Sons', 'Stickers', 'Polices']);
+    const trouve = async (q, titre) => { await page.fill('#panneau input[type=search]', q); await page.waitForFunction((t) => document.querySelector('.resultats h3')?.textContent === t, titre, { timeout: 4000 }); };
+    await trouve('neige', 'Effets'); await page.click('.resultats .choisir >> nth=0'); assert.equal(await app(() => app.clip.effets[0].nom), 'neige'); await rien();
+    await outil('Rechercher'); await trouve('ralenti', 'Outils'); await page.click('.outils-trouves button:has-text("Vitesse")'); assert.equal(await app(() => app.ouvert), 'vitesse'); assert.equal(await app(() => app.clip.genre), 'video'); await rien();
+    await outil('Rechercher'); await page.fill('#panneau input[type=search]', 'pompe'); await page.click('.resultats .bruitages button:has-text("Coup de pompe")'); await page.waitForFunction(() => app.p.sons.length === 1); await page.fill('#panneau input[type=search]', 'coeur'); await page.waitForSelector('.resultats .emojis button'); ok('recherche générale : effet, outil, son, émoji');
   },
 });

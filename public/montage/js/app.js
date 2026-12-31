@@ -19,6 +19,7 @@ import { outils, ongletsDe, PANNEAUX } from './panneaux.js';
 import { melanger, wav } from './son.js';
 import { plaque } from './plaque.js';
 import { ETALON_NEUTRE } from './etalonnage.js';
+import { EFFETS } from './shaders.js';
 
 const $ = (s) => document.querySelector(s);
 const MEDIA = 'video/*,image/*,.mov,.mp4,.mkv,.webm';
@@ -102,6 +103,7 @@ const app = {
     const { debut, fin } = this.placeAjout(duree), c = P.nouveauClip(genre, { a: fin - debut, debut, ...plus }); if (plus.debut !== undefined) c.a = duree;
     this.p.calques.push(c); this.change(); this.selectionner(c.id); return c;
   },
+  poserEffet(v) { this.ajouterCalque('effet', { nom: EFFETS.find((e) => e[0] === v)?.[1], effets: [{ nom: v, force: 0.7 }] }); this.panneau('effetsclip'); },
   ajouterTexte(plus = {}) { const c = this.ajouterCalque('texte', { ...TEXTE_BASE, ...plus }); this.neuf = c.id; this.panneau('ecrire'); return c; },
   /** Petite image de l'aperçu, pour illustrer les filtres et effets. */
   capture(l = 160) {
@@ -156,9 +158,9 @@ const app = {
     const c = this.clip; if (!c) return; const piste = P.pisteDe(this.p, c.id); if (piste === 'principale' && this.p.principale.length < 2) return message('Coupe d’abord ta vidéo : là, tout serait supprimé.');
     this.p[piste] = this.p[piste].filter((x) => x !== c); this.sel = null; this.change(); this.suivreCoupe(); message('Morceau supprimé.', { action: ['Annuler', () => this.voyager(-1)] });
   },
-  transitionIci() {
+  transitionIci(nom = null) {
     const l = this.p.principale.slice(0, -1); if (!l.length) return message('Coupe d’abord ta vidéo en deux : la transition se met entre deux morceaux.');
-    const c = l.reduce((a, b) => (Math.abs(P.finClip(b) - this.t) < Math.abs(P.finClip(a) - this.t) ? b : a)); this.selectionner(c.id); this.panneau('transition'); this.aller(P.finClip(c) - 0.02);
+    const c = l.reduce((a, b) => (Math.abs(P.finClip(b) - this.t) < Math.abs(P.finClip(a) - this.t) ? b : a)); if (nom) { c.transition = { nom, duree: c.transition?.duree ?? 0.6 }; this.change(); } this.selectionner(c.id); this.panneau('transition'); this.aller(P.finClip(c) - 0.02);
   },
   rognerIci(cote) {
     const c = this.clip; if (!c) return; const d = P.diviser(this.p, c.id, this.t); if (!d) return message('Place la tête de lecture au milieu du clip.'); const piste = P.pisteDe(this.p, c.id), t = c.debut;
@@ -169,7 +171,7 @@ const app = {
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null, get lecture() { return lecteur.joue; },
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
-const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
+const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['recherche', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
 const COULEUR = new Set(['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut']), NEUTRE = JSON.stringify(ETALON_NEUTRE()), NEUTRE2 = JSON.stringify({ ...ETALON_NEUTRE(), accord: null });
 let passage = null;
 const large = () => innerWidth >= 900; // sur ordinateur, le panneau est une colonne toujours là
@@ -443,7 +445,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 13; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 14; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 let vueLe = 0; async function nouveaute() {
   if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
   if (!app.p && !enCours() && !exportEnCours() && !document.querySelector('dialog[open]')) return location.reload(); if (exportEnCours()) return; message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });

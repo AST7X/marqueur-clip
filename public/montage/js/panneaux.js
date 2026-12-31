@@ -18,6 +18,7 @@ import * as I from './panneau-image.js';
 import { detourer, decouperfond, fondvert } from './panneau-fond.js';
 import * as S from './panneau-son.js';
 import { renduia, styletiktok } from './panneau-rendu.js';
+import { recherche } from './panneau-recherche.js';
 
 // ---------- Barre d'outils ----------
 export function outils(app) {
@@ -34,6 +35,7 @@ export function outils(app) {
     o('ajouter', 'Ajouter', 'plus', () => app.importer('principale')),
     o('couper', 'Couper', 'diviser', () => app.couper(true), { titre: 'Coupe la vidéo, enlève des parties, ajoute des transitions' }),
     o('renduia', 'Style DLSS 5', 'renduia', () => { const x = P.principaleA(app.p, app.t)?.a ?? app.p.principale[0]; if (!x) return message('Ajoute d’abord une vidéo.'); app.selectionner(x.id); app.panneau('renduia'); }, { titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
+    o('recherche', 'Rechercher', 'chercher', null, { titre: 'Trouve un filtre, un effet, un son, un sticker… et retrouve tes favoris' }),
     o('pardessus', 'Par-dessus', 'calque', () => app.importer('calque'), { titre: 'Ajoute une vidéo ou une image par-dessus la vidéo principale' }),
     o('texte', 'Texte', 'texte'),
     o('soustitres', 'Sous-titres', 'soustitres'),
@@ -165,7 +167,7 @@ export const ongletsDe = (app, id) => { const c = app.clip, g = GROUPES.find((l)
 const reglagesOutil = { langue: 'french', precis: false, style: 'contour', mots: 4 };
 
 // ---------- Panneaux ----------
-export const PANNEAUX = { renduia, styletiktok,
+export const PANNEAUX = { renduia, styletiktok, recherche: recherche(outils),
   texte: T.texte, ecrire: T.ecrire, polices: T.polices, style: T.style, effetstexte: T.effetstexte, bulles: T.bulles, autocollants: T.autocollants, sticker: T.sticker, forme: T.forme,
   reglagesclip: C.reglagesclip, roues: C.roues, courbes: C.courbes, hsl: C.hsl, isoler: C.isoler, lut: C.lut, filtres: C.filtres, filtreclip: C.filtreclip,
   position: I.position, recadrer: I.recadrer, masque: I.masque, disposition: I.disposition, bords: I.bords, animations: I.animations, floumouv: I.floumouv, zooms: I.zooms, stabiliser: I.stabiliser, suivre: I.suivre, cacher: I.cacher, suivrepersonne: I.suivrepersonne, detourer, decouperfond, fondvert,
@@ -181,7 +183,7 @@ export const PANNEAUX = { renduia, styletiktok,
         bouton('Créer les sous-titres', () => sousTitrer(app, o), { ic: 'soustitres', classe: 'plein' }), bouton('Importer un fichier SRT', () => T.importerSrt(app), { ic: 'importer', classe: 'plein' })];
     },
   },
-  effets: { titre: 'Effets', aide: 'L’effet s’ajoute sur la frise et couvre toute l’image pendant sa durée.', corps: (app) => parFamille('effets', EFFETS, undefined, (v) => { app.ajouterCalque('effet', { nom: NOM_EFFET.get(v), effets: [{ nom: v, force: 0.7 }] }); app.panneau('effetsclip'); }, vignetteEffet) },
+  effets: { titre: 'Effets', aide: 'L’effet s’ajoute sur la frise et couvre toute l’image pendant sa durée.', corps: (app) => parFamille('effets', EFFETS, undefined, (v) => app.poserEffet(v), vignetteEffet) },
   effetsclip: {
     titre: 'Effets', corps: (app) => {
       const c = app.clip, { vif, fin } = regleur(app), z = h('div.pile'), montrer = () => z.replaceChildren(...c.effets.map((e) => h('div.ligne', {}, curseur(NOM_EFFET.get(e.nom) ?? e.nom, { min: 0.05, max: 1, valeur: e.force, defaut: 0.7, change: (v) => { e.force = v; vif(); }, fin }), h('button.rond', { type: 'button', 'aria-label': 'Retirer cet effet', onclick: () => { c.effets = c.effets.filter((x) => x !== e); fin(); montrer(); } }, icone('supprimer'))))); montrer();

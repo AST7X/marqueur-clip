@@ -21,7 +21,7 @@ export function creerVideo({ p, options, nom, secours = [], regler }) {
 }
 async function suivante() {
   if (cours) return; const t = cours = file.find((x) => x.etat === 'attente'); if (!t) return;
-  t.etat = 'cours'; addEventListener('beforeunload', garde); montrer();
+  t.etat = 'cours'; surveiller(); montrer();
   try {
     const x = await exporter(t.p, t.options, (s) => { t.s = s; if (s.toile) copier(t.mini, s.toile); montrer(); }, t.ctl.signal);
     t.fichier = new File([x.fichier], t.nom, { type: 'video/mp4' }); t.x = { stock: x.stock, codec: x.codec, l: x.l, h: x.h, ips: x.ips }; t.etat = 'finie'; quandFini(x, t.nom);
@@ -31,10 +31,12 @@ async function suivante() {
     if (e instanceof Annule) { retirer(t); if (fenetre?.t === t) fenetre.d.close(); message('Export annulé.'); }
     else { console.error(e); t.etat = 'erreur'; t.erreur = e; if (fenetre?.t !== t) message('La vidéo n’a pas pu être créée.', { erreur: true, action: ['Voir', () => ouvrir(t)] }); }
   }
-  cours = null; if (!exportEnCours()) removeEventListener('beforeunload', garde); montrer(); suivante();
+  cours = null; surveiller(); montrer(); suivante();
 }
+/** Prévient avant de fermer la page tant qu'une vidéo se crée, ou qu'une vidéo finie n'existe qu'en mémoire. */
+const surveiller = () => (exportEnCours() || file.some((t) => t.etat === 'finie' && !t.x.stock && !t.vue) ? addEventListener : removeEventListener)('beforeunload', garde);
 const copier = (mini, toile) => { const k = 220 / Math.max(toile.width, toile.height), l = Math.round(toile.width * k), H = Math.round(toile.height * k); if (mini.width !== l || mini.height !== H) { mini.width = l; mini.height = H; } mini.getContext('2d').drawImage(toile, 0, 0, l, H); };
-function retirer(t) { const i = file.indexOf(t); if (i >= 0) file.splice(i, 1); if (t.x?.stock) { gardes.delete(t.x.stock); noter(pretes().filter((x) => x.stock !== t.x.stock)); } montrer(); }
+function retirer(t) { const i = file.indexOf(t); if (i >= 0) file.splice(i, 1); if (t.x?.stock) { gardes.delete(t.x.stock); noter(pretes().filter((x) => x.stock !== t.x.stock)); } surveiller(); montrer(); }
 
 // ---------- Pastille ----------
 const texteDe = (t) => t.etat === 'finie' ? ['Ta vidéo est prête', 'voir'] : t.etat === 'erreur' ? ['Vidéo non créée', 'voir'] : t.etat === 'attente' ? ['Vidéo suivante', 'attend son tour'] : [t.s.images || t.s.attente ? `Vidéo ${Math.floor((t.s.avance ?? 0) * 100)} %` : t.s.etape, t.s.attente ? 'en pause' : t.s.reste ? reste(t.s.reste) : ''];

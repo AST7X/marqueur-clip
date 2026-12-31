@@ -42,7 +42,8 @@ export const reglagesclip = {
 
 // ---------- Filtres ----------
 export const LISTE_FILTRES = Object.entries(FILTRES).map(([k, f]) => [k, f.nom, f.cat]);
-export const filtres = { titre: 'Filtres', aide: 'Le filtre s’ajoute sur la frise, sur toute la durée.', corps: (app) => parFamille('filtres', LISTE_FILTRES, undefined, (v) => { app.ajouterCalque('effet', { nom: FILTRES[v].nom, debut: 0, filtre: { nom: v, force: 0.8 } }, Math.max(1, P.dureeProjet(app.p))); app.panneau('filtreclip'); }, vignetteFiltre) };
+export const poserFiltre = (app, v) => { app.ajouterCalque('effet', { nom: FILTRES[v].nom, debut: 0, filtre: { nom: v, force: 0.8 } }, Math.max(1, P.dureeProjet(app.p))); app.panneau('filtreclip'); };
+export const filtres = { titre: 'Filtres', aide: 'Le filtre s’ajoute sur la frise, sur toute la durée.', corps: (app) => parFamille('filtres', LISTE_FILTRES, undefined, (v) => poserFiltre(app, v), vignetteFiltre) };
 export const filtreclip = {
   titre: 'Filtre', corps: (app) => {
     const c = app.clip, { vif, fin } = outilsDe(app, 'filtreclip'), z = h('div'), montrer = () => z.replaceChildren(...(c.filtre ? [curseur('Force', { min: 0, max: 1, valeur: c.filtre.force, defaut: 0.8, change: (v) => { c.filtre.force = v; vif(); }, fin })] : [])); montrer();

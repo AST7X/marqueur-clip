@@ -3,16 +3,19 @@ import * as P from './projet.js';
 import { h, bouton, curseur, interrupteur, choix, message, progression } from './ui.js';
 import { importer } from './medias.js';
 import { VOIX, BANDES, EGALISEURS, FAMILLES_BRUITS, bruitage, volumeIdeal, baisserSousLaVoix, wav } from './son.js';
-import { familles } from './vignettes.js';
+import { familles, favorisParmi, chercher, tuile, RIEN, VIDE } from './favoris.js';
 import { secondes } from './panneau-image.js';
 
 let famille = 'Passages', ecoute;
+export const LISTE_BRUITS = Object.entries(FAMILLES_BRUITS).flatMap(([f, l]) => Object.entries(l).map(([k, nom]) => [k, nom, f]));
 /** Joue un bruitage tout de suite, pour l'entendre avant de l'ajouter. */
 async function ecouter(fichier) { const son = new Audio(URL.createObjectURL(fichier)); setTimeout(() => URL.revokeObjectURL(son.src), 30000); ecoute?.pause(); ecoute = son; try { await son.play(); } catch { /* lecture refusée : le son est quand même ajouté */ } }
+/** Boutons des bruitages : un toucher les joue et les pose à la tête de lecture. */
+export const boutonsBruits = (app, l) => h('div.bruitages', {}, l.map(([k, nom]) => tuile(h('button', { type: 'button', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { const f = await bruitage(k); ecouter(f); app.ajouter([await importer(f, { nom })], 'son', { garder: true }); message(`« ${nom} » ajouté à la tête de lecture.`); } finally { b.disabled = false; } } }, h('span', {}, nom)), 'bruits', k, nom)));
 export const audio = {
   titre: 'Ajouter un son', corps: (app) => {
-    const z = h('div.bruitages'), montrer = (f) => { famille = f; z.replaceChildren(...Object.entries(FAMILLES_BRUITS[f]).map(([k, nom]) => h('button', { type: 'button', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { const f = await bruitage(k); ecouter(f); app.ajouter([await importer(f, { nom })], 'son', { garder: true }); message(`« ${nom} » ajouté à la tête de lecture.`); } finally { b.disabled = false; } } }, h('span', {}, nom)))); }; montrer(famille);
-    return [bouton('Importer une musique', () => app.importer('son'), { ic: 'musique', classe: 'plein' }), boutonMicro(app), h('h3', {}, 'Bruitages'), familles(Object.keys(FAMILLES_BRUITS), famille, montrer), z, h('p.aide', {}, 'Ces bruitages sont fabriqués par l’appli : utilise-les librement, même dans une vidéo monétisée.')];
+    const z = h('div'), poser = (l, vide) => z.replaceChildren(l.length ? boutonsBruits(app, l) : h('p.aide', {}, vide)), montrer = (f) => { famille = f; poser(f === 'Favoris' ? favorisParmi('bruits', LISTE_BRUITS) : LISTE_BRUITS.filter((x) => x[2] === f), VIDE); }; montrer(famille);
+    return [bouton('Importer une musique', () => app.importer('son'), { ic: 'musique', classe: 'plein' }), boutonMicro(app), h('h3', {}, 'Bruitages'), familles(Object.keys(FAMILLES_BRUITS), famille, montrer, (q) => poser(chercher(q, LISTE_BRUITS), RIEN)), z, h('p.aide', {}, 'Ces bruitages sont fabriqués par l’appli : utilise-les librement, même dans une vidéo monétisée.')];
   },
 };
 const attendre = async (titre, fn) => { const pr = progression(titre, { annulable: false }); pr.avance(null); try { return await fn(); } catch (e) { console.error(e); message('Ce son n’a pas pu être analysé.', { erreur: true }); return undefined; } finally { pr.fermer(); } };

@@ -27,7 +27,7 @@ require('./commun.cjs')({
 
     await page.keyboard.press('Escape'); await page.click('.jonction'); await page.click('.grille button:has-text("Volet")'); assert.equal(await app(() => app.p.principale[0].transition.nom), 'volet');
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
-    await outil('Texte'); await page.click('#panneau > .grille button:has(span:text-is("Contour"))'); await page.fill('#panneau textarea', 'Salut'); await page.locator('#panneau textarea').blur();
+    await outil('Texte'); await page.click('#panneau .grille button:has(span:text-is("Contour"))'); await page.fill('#panneau textarea', 'Salut'); await page.locator('#panneau textarea').blur();
     assert.equal(await app(() => app.p.calques[0].texte), 'Salut');
     const e = await page.locator('#cadre').boundingBox(), av = await app(() => app.clip.x);
     await page.mouse.move(e.x + e.width / 2, e.y + e.height / 2); await page.mouse.down(); await page.mouse.move(e.x + e.width / 2 + 80, e.y + e.height / 2, { steps: 4 }); await page.mouse.up();
