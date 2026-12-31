@@ -64,22 +64,23 @@ export async function poserMarque(p, quoi, nom, m, taille) {
 
 /** Petite image d'une intro ou d'une fin, avec le vrai pseudo. */
 function vignette(M, m) {
-  const l = 150, H = 200, c = h('canvas', { width: l, height: H }), x = c.getContext('2d'), t = M.t(m), textes = t.length ? t : [[arobase(m), gros('Poppins', 0.1, { couleur: '#ffffff' }), M.fond ? 0 : 0.3], ['Suivre', gros('Poppins', 0.08, { couleur: '#ffffff', boite: '#fe2c55' }), M.fond ? 0.1 : 0.4]];
-  const dessiner = () => { if (M.fond) FONDS[M.fond](x, l, H, m.couleur); else { const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#5f7f96'); g.addColorStop(0.55, '#8fa27a'); g.addColorStop(1, '#3d5136'); x.fillStyle = g; x.fillRect(0, 0, l, H); } x.textAlign = 'center'; x.textBaseline = 'middle'; for (const [texte, s, y] of textes) for (const [i, ligne] of texte.split('\n').entries()) { const k = tailleDe(texte, s.taille, [l, H]) * l * 1.05, mots = s.majuscules ? ligne.toLocaleUpperCase('fr') : ligne; x.font = `${s.italique ? 'italic ' : ''}${k}px "${s.police}"`; const Y = H / 2 + y * H + i * k * 1.15; if (s.boite) { const w = x.measureText(mots).width; x.fillStyle = s.boite; x.beginPath(); x.roundRect(l / 2 - w / 2 - 6, Y - k * 0.75, w + 12, k * 1.5, 4); x.fill(); } x.shadowColor = s.lueur ? s.lueurCouleur : '#0000'; x.shadowBlur = s.lueur ? 10 : 0; if (s.epaisseur > 0.05) { x.strokeStyle = s.contour; x.lineWidth = k * 0.2; x.lineJoin = 'round'; x.strokeText(mots, l / 2, Y); } x.fillStyle = s.couleur ?? '#fff'; x.fillText(mots, l / 2, Y); x.shadowBlur = 0; } };
-  dessiner(); Promise.all(textes.map(([, s]) => chargerPolice(s.police))).then(dessiner); return c;
+  const l = 150, H = 200, c = h('canvas', { width: l, height: H }), x = c.getContext('2d'), lignes = () => { const t = M.t(m); return t.length ? t : [[arobase(m), gros('Poppins', 0.1, { couleur: '#ffffff' }), M.fond ? 0 : 0.3], ['Suivre', gros('Poppins', 0.08, { couleur: '#ffffff', boite: '#fe2c55' }), M.fond ? 0.1 : 0.4]]; };
+  const dessiner = () => { const textes = lignes(); if (M.fond) FONDS[M.fond](x, l, H, m.couleur); else { const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#5f7f96'); g.addColorStop(0.55, '#8fa27a'); g.addColorStop(1, '#3d5136'); x.fillStyle = g; x.fillRect(0, 0, l, H); } x.textAlign = 'center'; x.textBaseline = 'middle'; for (const [texte, s, y] of textes) for (const [i, ligne] of texte.split('\n').entries()) { const k = tailleDe(texte, s.taille, [l, H]) * l * 1.05, mots = s.majuscules ? ligne.toLocaleUpperCase('fr') : ligne; x.font = `${s.italique ? 'italic ' : ''}${k}px "${s.police}"`; const Y = H / 2 + y * H + i * k * 1.15; if (s.boite) { const w = x.measureText(mots).width; x.fillStyle = s.boite; x.beginPath(); x.roundRect(l / 2 - w / 2 - 6, Y - k * 0.75, w + 12, k * 1.5, 4); x.fill(); } x.shadowColor = s.lueur ? s.lueurCouleur : '#0000'; x.shadowBlur = s.lueur ? 10 : 0; if (s.epaisseur > 0.05) { x.strokeStyle = s.contour; x.lineWidth = k * 0.2; x.lineJoin = 'round'; x.strokeText(mots, l / 2, Y); } x.fillStyle = s.couleur ?? '#fff'; x.fillText(mots, l / 2, Y); x.shadowBlur = 0; } };
+  dessiner(); Promise.all(lignes().map(([, s]) => chargerPolice(s.police))).then(dessiner); c.redessiner = dessiner; return c;
 }
-let occupe = false;
-const poser = async (app, quoi, nom) => {
-  if (occupe) return; if (!app.p.principale.length) return message('Ajoute d’abord une vidéo.'); occupe = true; const m = marque(), p = app.p;
-  try { const meme = p.marque?.[quoi] === nom; if (meme) { enleverMarque(p, quoi); delete p.marque[quoi]; app.change(); app.panneau('marque'); return; } const r = await poserMarque(p, quoi, nom, m, app.dimensionsApercu()); if (app.p !== p) return; p.marque = { ...p.marque, [quoi]: nom }; garder({ ...m, [quoi]: nom }); app.change(); app.panneau('marque'); app.jouerDe(Math.max(0, r.debut - (quoi === 'fin' ? 0.5 : 0)), r.duree + 0.6); }
-  finally { occupe = false; }
-};
+let fil = Promise.resolve();
+/** Un changement à la fois, dans l'ordre : toucher une intro juste après avoir écrit son pseudo doit marcher du premier coup. */
+const tour = (f) => (fil = fil.catch(() => {}).then(f));
+const poser = (app, quoi, nom) => tour(async () => {
+  if (!app.p.principale.length) return void message('Ajoute d’abord une vidéo.'); const m = marque(), p = app.p;
+  const meme = p.marque?.[quoi] === nom; if (meme) { enleverMarque(p, quoi); delete p.marque[quoi]; app.change(); app.panneau('marque'); return; } const r = await poserMarque(p, quoi, nom, m, app.dimensionsApercu()); if (app.p !== p) return; p.marque = { ...p.marque, [quoi]: nom }; garder({ ...m, [quoi]: nom }); app.change(); app.panneau('marque'); app.jouerDe(Math.max(0, r.debut - (quoi === 'fin' ? 0.5 : 0)), r.duree + 0.6);
+});
 /** Refait ce qui est posé quand le pseudo, la phrase ou la couleur change. */
-async function refaire(app) { const p = app.p, l = Object.entries(p.marque ?? {}); if (!l.length || occupe) return; occupe = true; try { for (const [quoi, nom] of l) await poserMarque(p, quoi, nom, marque(), app.dimensionsApercu()); if (app.p === p) app.change(); } finally { occupe = false; } }
+const refaire = (app) => tour(async () => { const p = app.p, l = Object.entries(p.marque ?? {}); if (!l.length) return; for (const [quoi, nom] of l) await poserMarque(p, quoi, nom, marque(), app.dimensionsApercu()); if (app.p === p) app.change(); });
 export const panneauMarque = {
   titre: 'Intro et fin', aide: 'Ton pseudo est gardé : la prochaine fois, un seul geste suffit.', corps: (app) => {
-    const m = marque(), regler = (k) => (v) => { m[k] = v; garder(m); }, fini = async () => { await refaire(app); if (app.ouvert === 'marque') app.panneau('marque'); }, champ = (k, nom, max) => h('input', { type: 'text', value: m[k], maxlength: String(max), placeholder: nom, 'aria-label': nom, oninput: (e) => regler(k)(e.target.value), onchange: fini });
-    const grille = (quoi, l) => h('div.marques-choix', { role: 'group' }, Object.entries(l).map(([k, M]) => h('button', { type: 'button', 'aria-pressed': String(app.p.marque?.[quoi] === k), onclick: () => poser(app, quoi, k) }, vignette(M, m), h('span', {}, M.nom))));
+    const m = marque(), vues = [], regler = (k) => (v) => { m[k] = v; garder({ ...marque(), [k]: v }); for (const v of vues) v.redessiner(); }, fini = () => refaire(app), champ = (k, nom, max) => h('input', { type: 'text', value: m[k], maxlength: String(max), placeholder: nom, 'aria-label': nom, oninput: (e) => regler(k)(e.target.value), onchange: fini });
+    const grille = (quoi, l) => h('div.marques-choix', { role: 'group' }, Object.entries(l).map(([k, M]) => h('button', { type: 'button', 'aria-pressed': String(app.p.marque?.[quoi] === k), onclick: () => poser(app, quoi, k) }, vues[vues.push(vignette(M, m)) - 1], h('span', {}, M.nom))));
     return [champ('pseudo', 'Ton pseudo', 24), champ('phrase', 'Ta phrase de fin', 48), couleur('Couleur', m.couleur, regler('couleur'), fini), h('h3', {}, 'Intro'), grille('intro', INTROS), h('h3', {}, 'Fin'), grille('fin', FINS), h('p.aide', {}, 'Touche encore une fois pour l’enlever.')];
   },
 };
