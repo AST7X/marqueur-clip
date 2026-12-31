@@ -64,7 +64,7 @@ export class Lecteur {
   }
   /** Image voisine de celle affichée, pour le flou de mouvement : la précédente en lecture, la suivante (décodée à part) en pause. */
   voisin(clip, m, x, s) {
-    if (this.joue || (x.tenue !== undefined && x.texAvant)) { const dt = x.avant - x.exact; return x.texAvant && Math.abs(dt) < 0.2 ? { tex: x.texAvant, l: x.l, h: x.h, dt, cle: `${m.id}|${x.exact}|${x.avant}` } : null; }
+    if (this.joue || (x.tenue !== undefined && x.texAvant && !x.copie)) { const dt = x.avant - x.exact; return x.texAvant && Math.abs(dt) < 0.2 ? { tex: x.texAvant, l: x.l, h: x.h, dt, cle: `${m.id}|${x.exact}|${x.avant}` } : null; }
     const p = x.paire; if (p && Math.abs(p.s - s) < 0.002) return p.dt ? { tex: p.tex, l: p.l, h: p.h, dt: p.dt, cle: `${m.id}|p${p.n}` } : null;
     if (!x.cherche) { x.cherche = true; this.decoderPaire(m, x, s).catch((e) => { console.warn('Flou de mouvement', e); x.paire = { s, tex: x.paire?.tex, dt: 0 }; }).finally(() => { x.cherche = false; this.auChangement(); }); }
     return null;
