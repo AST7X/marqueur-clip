@@ -22,7 +22,11 @@ const preparations = async (mode, fn) => {
   const tr = b.transaction('m', mode), r = fn(tr.objectStore('m')); return new Promise((ok, non) => { tr.oncomplete = () => ok(r?.result); tr.onerror = tr.onabort = () => non(tr.error ?? r?.error); });
 };
 /** Garde ce qui a été préparé : version légère, vignettes, forme d'onde, mesure des tremblements. */
-export const garder = (m) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ id: m.id, legere: m.legere, versionLegere: m.versionLegere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab, reliefs: m.reliefs, bandes: m.bandes, decoupes: m.decoupes, kills: m.kills, stylees: m.stylees })).catch((e) => console.warn('Préparation non gardée', e)));
+const fiche = (m) => ({ id: m.id, legere: m.legere, versionLegere: m.versionLegere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab, reliefs: m.reliefs, bandes: m.bandes, decoupes: m.decoupes, kills: m.kills, stylees: m.stylees });
+export const garder = async (m) => {
+  if (m.nonEnregistre || m.temporaire) return; const ecrire = (x) => preparations('readwrite', (s) => s.put(x));
+  try { await ecrire(fiche(m)); } catch (e) { console.warn('Préparation non gardée', e); if (m.stylees?.length) await ecrire({ ...fiche(m), stylees: null }).catch(() => {}); } // plus de place ? la copie du style se refait, l'analyse est plus longue à refaire
+};
 // Analyses commencées, rangées par morceaux sous « fichier~passage~morceau » : si la page est fermée, elles reprennent où elles en étaient
 const suite = (debut) => IDBKeyRange.bound(`${debut}~`, `${debut}~\uffff`);
 export const garderPartiel = (m, cle, o) => (m.nonEnregistre || m.temporaire ? Promise.resolve() : preparations('readwrite', (s) => s.put({ ...o, id: `${m.id}~${cle}` })).catch((e) => console.warn('Analyse non gardée', e)));
