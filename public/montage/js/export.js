@@ -198,6 +198,7 @@ async function creer(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true,
   const visuels = [...p.principale, ...p.calques].filter((c) => medias.has(c.media));
   await chargerPolicesDe(p);
   if (visuels.some((c) => c.detourage)) { suivi({ etape: 'Chargement du détourage', avance: 0 }); await chargerDetourage(); }
+  if (visuels.some((c) => c.camera)) await chargerReseau().catch((e) => console.warn(e)); // la facecam est agrandie avec, mais s'en passe très bien
   if (visuels.some((c) => (c.rendu ?? rendu)?.agrandir)) { suivi({ etape: 'Chargement du rendu IA', avance: 0 }); try { await chargerReseau(); } catch (e) { console.warn(e); throw new Error('Le rendu IA n’a pas pu se charger. Vérifie ta connexion et réessaie.'); } }
   if (visuels.some((c) => veutRelief(c.rendu ?? rendu))) { suivi({ etape: 'Chargement des matières', avance: 0 }); try { await chargerMatieres(); } catch (e) { console.warn(e); throw new Error('Les matières du Style DLSS 5 n’ont pas pu se charger. Vérifie ta connexion et réessaie.'); } }
   await retenir(true); // une analyse en arrière-plan ? l'export reprend là où elle en est, et les autres attendent leur tour

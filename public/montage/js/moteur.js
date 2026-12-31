@@ -1,12 +1,12 @@
 // Moteur de rendu WebGL2, partagé par l'aperçu et l'export.
 import * as S from './shaders.js';
-import { apparence, principaleA, masqueA, dureeClip, finClip, vitesseA, tempsSource, REGLAGES_NEUTRES } from './projet.js';
+import { apparence, principaleA, masqueA, placesCamera, morceauCamera, dureeClip, finClip, vitesseA, tempsSource, REGLAGES_NEUTRES } from './projet.js';
 import { dessinerTexte, cleTexte, etatTexte } from './texte.js';
 import { prete } from './polices.js';
 import { valeursRoues, rouesUtiles, courbesUtiles, tableCourbes } from './etalonnage.js';
 import { correction } from './stabilisation.js';
 import { medias } from './medias.js';
-import { rendreIA, veutRelief } from './rendu.js';
+import { rendreIA, veutRelief, reconstruire } from './rendu.js';
 import { reliefA } from './relief.js';
 import { styleVif } from './apercu-vif.js';
 import { estimer, tailleEstimee } from './relief-vite.js';
@@ -119,7 +119,7 @@ export class Moteur {
     const gl = this.gl; let c = this.cibles.get(nom);
     if (c && c.l === l && c.h === h) return c;
     if (c) { gl.deleteTexture(c.tex); gl.deleteFramebuffer(c.fbo); }
-    c = { l, h, tex: this.creerTexture(l, h, null, format, mip), fbo: gl.createFramebuffer() };
+    c = { l, h, mip, tex: this.creerTexture(l, h, null, format, mip), fbo: gl.createFramebuffer() };
     gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0);
     this.cibles.set(nom, c);
@@ -267,11 +267,22 @@ export class Moteur {
     return a;
   }
 
+  /** Places de la caméra et du jeu dans la scène quand le clip est en mode facecam, ou null. entier : la vidéo est montrée telle quelle, pour y désigner la caméra. */
+  places(clip) { return clip.camera && !this.entier ? placesCamera(clip.camera, this.l, this.h) : null; }
+  /** Remet l'image d'origine dans le cadre de la caméra : le style ne touche que le jeu, le visage du joueur reste naturel. */
+  laisser(r, orig, k) {
+    if (r.tex === orig.tex) return; for (const c of this.cibles.values()) if (c.tex === r.tex) { const x = Math.floor(k.x * c.l), y = Math.floor(k.y * c.h); this.zone = { l: c.l, h: c.h, r: [x, y, Math.ceil((k.x + k.l) * c.l) - x, Math.ceil((k.y + k.h) * c.h) - y] }; this.passe(S.COPIE, c, { uTex: orig, uRot: 0, uRect: [0, 0, 1, 1] }); this.zone = null; if (c.mip) this.mip(c.tex); return; }
+  }
   /** Rectangle occupé par un clip dans la scène, en pixels (sert aussi à la sélection dans l'aperçu). */
   boite(clip, t, l, h) {
-    const e = apparence(clip, t), W = this.l, H = this.h, r = clip.recadrage;
+    const W = this.l, H = this.h, film = clip.genre === 'video' || clip.genre === 'image'; if (this.entier && film) { const k = Math.min(W / l, H / h); return { cx: W / 2, cy: H / 2, l: l * k, h: h * k, rot: 0, opacite: 1, flou: 0, volet: [1, 1], retourne: [false, false] }; }
+    const e = apparence(clip, t), r = clip.recadrage, Z = film && this.places(clip)?.jeu;
     const cl = l * (1 - r.g - r.d), ch = h * (1 - r.h - r.b);
     let k;
+    if (Z) { // facecam : le jeu remplit toujours toute sa place, sans jamais découvrir le fond
+      k = Math.max(Z.l / cl, Z.h / ch); const L = cl * k * e.echelle, T = ch * k * e.echelle, tenir = (v, de, long, taille) => (e.rot || taille < long ? v : Math.min(de + taille / 2, Math.max(de + long - taille / 2, v)));
+      return { cx: tenir(Z.x + Z.l / 2 + W * (e.x + clip.camera.decal), Z.x, Z.l, L), cy: tenir(Z.y + Z.h / 2 + H * e.y, Z.y, Z.h, T), l: L * Math.abs(e.ex), h: T * Math.abs(e.ey), rot: e.rot * Math.PI / 180, opacite: e.opacite, flou: e.flou, volet: e.volet, retourne: [e.ex < 0, e.ey < 0] };
+    }
     if (clip.genre === 'texte' || clip.genre === 'autocollant') k = 1;
     else k = this.plein?.has(clip.id) ? Math.max(W / cl, H / ch) : Math.min(W / cl, H / ch);
     return { cx: W * (0.5 + e.x), cy: H * (0.5 + e.y), l: cl * k * e.echelle * Math.abs(e.ex), h: ch * k * e.echelle * Math.abs(e.ey), rot: e.rot * Math.PI / 180, opacite: e.opacite, flou: e.flou, volet: e.volet, retourne: [e.ex < 0, e.ey < 0] };
@@ -294,21 +305,27 @@ export class Moteur {
       const vrai = Math.max(b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), b.h / Math.max(1, img.h * (1 - clip.recadrage.h - clip.recadrage.b))), agrandi = img.paire && clip.cles.length ? 2 ** (Math.ceil(Math.log2(vrai) * 4) / 4) : vrai; this.lourd = true;
       // Le style d'abord, le flou ensuite : les brins d'herbe et les feuilles filent avec le mouvement
       const styler = (x, s = null) => {
-        if ((this.direct || x.basse) && rendu && clip.rendu && clip.genre === 'video') { const v = styleVif(this, `vf-${nom}`, x, clip, medias.get(clip.media), agrandi, s ?? x.s ?? tempsSource(clip, t)); if (v) return v; if (x.basse) return x; }
+        if ((this.direct || x.basse) && rendu && clip.rendu && clip.genre === 'video') { const v = styleVif(this, `vf-${nom}`, x, clip, medias.get(clip.media), agrandi, s ?? x.s ?? tempsSource(clip, t)); if (v) { if (clip.camera) this.laisser(v, x, clip.camera); return v; } if (x.basse) return x; }
         const base = this.reduire(`pt-${nom}`, x, agrandi); if (!rendu) return base; const la = clip.genre === 'image' ? 0 : s ?? x.s ?? tempsSource(clip, t), relief = veutRelief(rendu) ? x.relief ?? reliefA(clip.media, la) : null; if (!relief && x.s !== undefined && clip.genre === 'video' && veutRelief(rendu)) this.manques?.push({ media: clip.media, s: la, img: x }); const plan = relief ?? (this.vite && this.finesse >= 1 && veutRelief(rendu) ? this.estimation(x, medias.get(clip.media), la) : null); this.zone = !G && !stab && !b.rot && !clip.effets?.length && !(img.paire && clip.cles.length) ? this.visible(clip, b, base) : null;
-        const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}` : null, plan, x); this.zone = null; return r;
+        const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}${clip.camera ? `|${clip.camera.x}|${clip.camera.y}|${clip.camera.l}|${clip.camera.h}` : ''}` : null, plan, x); this.zone = null; if (clip.camera) this.laisser(r, x, clip.camera); return r;
       };
       im = img.paire && rendu ? this.creerStylee(clip, img, nom, agrandi, styler) : styler(img); if (!this.direct && !img.basse) im = this.flouMouvement(`fx-${nom}`, { tex: im.tex, l: im.l, h: im.h, masque: im.masque, version: im.version, voisin: img.voisin, origine: img, stylee: !!rendu }, clip, t, img.version); // plus léger sur un clip stylé : l'herbe et les feuilles restent lisibles
     }
     im = this.traiter(`fx-${nom}`, im, clip, t);
     if (!texte) im = this.trainee(im, clip, t);
     if (b.flou > 0.01) im = this.flouter(`anim-${nom}`, im, b.flou * (texte ? 0.22 : 0.05));
-    this.coller(cible, clip, im, G ?? [b], texte, stab, b, t);
+    const Z = texte ? null : this.places(clip); if (!Z) return this.coller(cible, clip, im, G ?? [b], texte, stab, b, t);
+    const dans = (z) => { this.zone = { l: cible.l, h: cible.h, r: [z.x, z.y, z.l, z.h] }; }; dans(Z.jeu); this.coller(cible, clip, im, G ?? [b], texte, stab, b, t); this.zone = null;
+    // La caméra vient de la même image que le jeu : rien n'est décodé en plus, et elle reste toujours en rythme
+    const q = morceauCamera(clip.camera, Z.camera.l / Z.camera.h, im.l, im.h), l = q.l * im.l; let vue = im, r = { g: q.x, h: q.y, d: 1 - q.x - q.l, b: 1 - q.y - q.h };
+    if (!this.direct && this.finesse >= 1 && Z.camera.l > l * 1.3) { const m = 6, w = Math.ceil(l), e = Math.ceil(q.h * im.h), c = this.cible(`cam-${nom}`, w + 2 * m, e + 2 * m); this.passe(S.COPIE, c, { uTex: im, uRot: 0, uRect: [q.x - m / im.l, q.y - m / im.h, c.l / im.l, c.h / im.h] }); const x = reconstruire(this, `camx-${nom}`, c); if (x) { vue = x; r = { g: m / c.l, h: m / c.h, d: 1 - (m + l) / c.l, b: 1 - (m + q.h * im.h) / c.h }; } }
+    const pose = { cx: Z.camera.x + Z.camera.l / 2, cy: Z.camera.y + Z.camera.h / 2, l: Z.camera.l, h: Z.camera.h, rot: 0, opacite: b.opacite, volet: [1, 1], retourne: [false, false] };
+    dans(Z.camera); this.coller(cible, { recadrage: r, coins: clip.camera.place === 'dessus' ? 0.07 : 0 }, vue, [pose], false, null, pose, t); this.zone = null;
   }
   /** Image créée entre deux images de la vidéo (img.paire) : chaque vraie image n'est stylée qu'une fois, puis les deux sont fondues le long du mouvement. */
   creerStylee(clip, img, nom, agrandi, styler) {
     const { a, b, u, cle, prudent } = img.paire, garder = (x) => {
-      const n = `st-${nom}-${x.numero % 2}`, k = `${clip.id}|${x.numero}|${agrandi.toFixed(3)}|${JSON.stringify(clip.rendu)}`, c = this.cibles.get(n); if (c?.cle === k) return c;
+      const n = `st-${nom}-${x.numero % 2}`, k = `${clip.id}|${x.numero}|${agrandi.toFixed(3)}|${JSON.stringify([clip.rendu, clip.camera])}`, c = this.cibles.get(n); if (c?.cle === k) return c;
       const s = styler(x, x.t), fin = Math.max(s.l, s.h) < 2100, r = this.cible(n, s.l, s.h, 'RGBA8', fin); this.passe(S.COPIE, r, { uTex: s, uRot: 0, uRect: [0, 0, 1, 1] }); if (fin) this.mip(r.tex); r.cle = k; return r;
     };
     if (u <= 0) return { ...garder(a), masque: a.masque }; if (u >= 1) return { ...garder(b), masque: b.masque };
@@ -330,7 +347,7 @@ export class Moteur {
   /** Partie de l'image vraiment montrée, avec une marge : en 9:16, les deux tiers d'une vidéo large sont hors de l'écran. */
   visible(clip, b, im) {
     const r = clip.recadrage, bout = (centre, taille, ecran, miroir, de, large) => { let u = Math.max(0, Math.min(1, 0.5 - centre / taille)), v = Math.max(0, Math.min(1, (ecran - centre) / taille + 0.5)); if (miroir) [u, v] = [1 - v, 1 - u]; return [de + u * large, de + v * large]; };
-    const [x0, x1] = bout(b.cx, b.l, this.l, !clip.miroirH !== !b.retourne[0], r.g, 1 - r.g - r.d), [y0, y1] = bout(b.cy, b.h, this.h, !clip.miroirV !== !b.retourne[1], r.h, 1 - r.h - r.b), m = 0.08, X0 = Math.max(0, x0 - m), X1 = Math.min(1, x1 + m), Y0 = Math.max(0, y0 - m), Y1 = Math.min(1, y1 + m);
+    const Z = this.places(clip)?.jeu ?? { x: 0, y: 0, l: this.l, h: this.h }, [x0, x1] = bout(b.cx - Z.x, b.l, Z.l, !clip.miroirH !== !b.retourne[0], r.g, 1 - r.g - r.d), [y0, y1] = bout(b.cy - Z.y, b.h, Z.h, !clip.miroirV !== !b.retourne[1], r.h, 1 - r.h - r.b), m = 0.08, X0 = Math.max(0, x0 - m), X1 = Math.min(1, x1 + m), Y0 = Math.max(0, y0 - m), Y1 = Math.min(1, y1 + m);
     if (X1 <= X0 || Y1 <= Y0 || (X1 - X0) * (Y1 - Y0) > 0.85) return null; const x = Math.floor(X0 * im.l), y = Math.floor(Y0 * im.h); return { l: im.l, h: im.h, r: [x, y, Math.ceil(X1 * im.l) - x, Math.ceil(Y1 * im.h) - y] };
   }
   /** Colle une image traitée sur la scène, avec masque, coins, bordure et fusion. */
@@ -387,7 +404,7 @@ export class Moteur {
       principal(A, m.a, 'a'); principal(B, m.b, 'b');
       this.passe(S.shaderTransition(m.nom), scene, { uA: A, uB: B, uU: m.avance, uAsp: W / H });
     }
-    const visibles = p.calques.filter((c) => t >= c.debut && t < finClip(c));
+    const visibles = this.entier ? [] : p.calques.filter((c) => t >= c.debut && t < finClip(c));
     const ordre = (c) => (c.genre === 'effet' ? 1 : c.genre === 'texte' ? 2 : 0);
     for (const c of visibles.sort((a, b) => ordre(a) - ordre(b))) {
       const local = t - c.debut;

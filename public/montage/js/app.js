@@ -59,7 +59,7 @@ const app = {
   rendreBientot() { sale = true; reveiller(); },
   panneau(id) {
     if (SEL.has(id) && !this.clip) return this.fermerPanneau();
-    this.viseur?.remove(); this.viseur = null; this.ouvert = id; this.pause(); const def = PANNEAUX[id], z = $('#panneau'), haut = z.scrollTop, meme = z.dataset.id === id, onglets = ongletsDe(this, id), avant = z.querySelector('.onglets')?.scrollLeft ?? 0;
+    this.viseur?.remove(); this.viseur = null; if (moteur.entier) { moteur.entier = false; this.rendreBientot(); } this.ouvert = id; this.pause(); const def = PANNEAUX[id], z = $('#panneau'), haut = z.scrollTop, meme = z.dataset.id === id, onglets = ongletsDe(this, id), avant = z.querySelector('.onglets')?.scrollLeft ?? 0;
     const tete = onglets?.length > 1 ? h('div.onglets', { role: 'tablist' }, onglets.map((o) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(o === id), onclick: () => this.panneau(o) }, PANNEAUX[o].onglet ?? PANNEAUX[o].titre))) : h('h2', {}, def.titre);
     z.replaceChildren(h('div.tete-panneau', {}, tete, h('button.rond', { type: 'button', 'aria-label': 'Fermer', onclick: () => this.fermerPanneau() }, icone('ok'))), def.aide && h('p.aide', {}, def.aide) || '', ...[def.corps(this)].flat(Infinity).filter(Boolean));
     const ferme = !z.classList.contains('ouvert'); z.dataset.id = id; const ouvrir = () => { z.classList.add('ouvert'); $('#atelier').classList.add('avec-panneau'); if (ferme) majForme(); }; if (ferme) glisserVers($('#scene'), ouvrir); else ouvrir();
@@ -79,7 +79,7 @@ const app = {
     this.p.calques = this.p.calques.filter((c) => !vide(c));
     const annule = JSON.stringify(this.p) === this.histoire[this.rang - 1]; if (annule) { this.histoire.splice(this.rang); this.rang--; } this.change({ histoire: !annule });
   },
-  fermerPanneau() { const reglait = COULEUR.has(this.ouvert), ouvert = $('#panneau').classList.contains('ouvert') && !$('#atelier').hidden; this.viseur?.remove(); this.viseur = null; this.ouvert = null; if (reglait) queueMicrotask(() => { if (!this.ouvert) this.enleverVides(); }); const fermer = () => { $('#atelier').classList.remove('avec-panneau'); $('#panneau').classList.remove('ouvert'); if (ouvert) majForme(); }; if (ouvert) glisserVers($('#scene'), fermer); else fermer(); accueilPanneau(); majOutils();
+  fermerPanneau() { const reglait = COULEUR.has(this.ouvert), ouvert = $('#panneau').classList.contains('ouvert') && !$('#atelier').hidden; this.viseur?.remove(); this.viseur = null; if (moteur.entier) { moteur.entier = false; this.rendreBientot(); } this.ouvert = null; if (reglait) queueMicrotask(() => { if (!this.ouvert) this.enleverVides(); }); const fermer = () => { $('#atelier').classList.remove('avec-panneau'); $('#panneau').classList.remove('ouvert'); if (ouvert) majForme(); }; if (ouvert) glisserVers($('#scene'), fermer); else fermer(); accueilPanneau(); majOutils();
     if (ouvert && !large()) for (const e of [$('#zone-frise'), $('#outils')]) bouger(e, [{ transform: 'translateY(22px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220); },
   /** Durée d'un ajout, limitée à la fin de la vidéo principale pour ne pas la prolonger avec du noir. */
   /** Où poser un ajout de d secondes : sous la tête de lecture, ou sur les dernières secondes si elle est à la fin. */
@@ -183,7 +183,7 @@ const app = {
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null, get lecture() { return lecteur.joue; },
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
-const SANS_CLIP = new Set(['recherche', 'kills', 'marque', 'voixoff', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher']), SEL = { has: (k) => !SANS_CLIP.has(k) };
+const SANS_CLIP = new Set(['recherche', 'facecam', 'kills', 'marque', 'voixoff', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher']), SEL = { has: (k) => !SANS_CLIP.has(k) };
 // Les panneaux arrivent juste après l'accueil : ils ne servent que dans un montage
 let outils, ongletsDe, PANNEAUX, panneauxPrets;
 const chargerPanneaux = () => (panneauxPrets ??= import('./panneaux.js').then((m) => { ({ outils, ongletsDe, PANNEAUX } = m); }).catch((e) => { panneauxPrets = null; throw e; }));
@@ -302,7 +302,7 @@ function gestesApercu() {
   };
   const depart = () => { const c = app.clip; g = c && { c, e: P.etatA(c, app.local), pts: [...doigts.values()], bouge: g?.bouge ?? false }; };
   z.addEventListener('pointerdown', (e) => {
-    app.pause(); z.setPointerCapture(e.pointerId); doigts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (moteur.entier) return; app.pause(); z.setPointerCapture(e.pointerId); doigts.set(e.pointerId, [e.clientX, e.clientY]);
     const coin = e.target.dataset?.coin !== undefined;
     if (doigts.size === 1 && !coin) { const c = sous(e), sel = app.clip; const dansSel = sel && c && (c === sel); if (!dansSel) { z.aSel = c?.id ?? null; if (c && c.genre !== 'video' && c.genre !== 'image' || !sel) { app.selectionner(c?.id ?? null); z.aSel = undefined; } } else z.aSel = undefined; }
     depart(); if (g && coin) { const r = $('#scene').getBoundingClientRect(), b = boiteDe(g.c); g.coin = [r.left + (b.cx / moteur.l) * r.width, r.top + (b.cy / moteur.h) * r.height]; }
@@ -318,7 +318,9 @@ function gestesApercu() {
       const mi = (l) => [l.reduce((s, q) => s + q[0], 0) / l.length, l.reduce((s, q) => s + q[1], 0) / l.length], a = mi(g.pts), b = mi(pts);
       v.x = g.e.x + (b[0] - a[0]) / r.width; v.y = g.e.y + (b[1] - a[1]) / r.height;
       if (Math.abs(v.x) < 0.012) v.x = 0; if (Math.abs(v.y) < 0.008) v.y = 0; $('#axe-v').hidden = v.x !== 0; $('#axe-h').hidden = v.y !== 0;
-      if (moteur.plein?.has(g.c.id) && Math.abs(g.e.rot % 180) < 1) { const q = boiteDe(g.c), m = [(q.l / moteur.l - 1) / 2, (q.h / moteur.h - 1) / 2]; if (m[0] >= 0) v.x = P.borner(v.x, -m[0], m[0]); if (m[1] >= 0) v.y = P.borner(v.y, -m[1], m[1]); } // cadre rempli : pas de bord vide
+      const Z = Math.abs(g.e.rot % 180) < 1 && moteur.places(g.c)?.jeu;
+      if (Z) { const q = boiteDe(g.c), L = Math.max(0, (q.l - Z.l) / 2 / moteur.l), T = Math.max(0, (q.h - Z.h) / 2 / moteur.h), d = g.c.camera.decal; v.x = P.borner(v.x, -L - d, L - d); v.y = P.borner(v.y, -T, T); } // facecam : le jeu reste dans sa place
+      else if (moteur.plein?.has(g.c.id) && Math.abs(g.e.rot % 180) < 1) { const q = boiteDe(g.c), m = [(q.l / moteur.l - 1) / 2, (q.h / moteur.h - 1) / 2]; if (m[0] >= 0) v.x = P.borner(v.x, -m[0], m[0]); if (m[1] >= 0) v.y = P.borner(v.y, -m[1], m[1]); } // cadre rempli : pas de bord vide
       if (pts.length > 1 && g.pts.length > 1) { v.echelle = P.borner(g.e.echelle * dist(pts[0], pts[1]) / dist(g.pts[0], g.pts[1]), 0.03, 20); v.rot = net(g.e.rot + ang(pts[0], pts[1]) - ang(g.pts[0], g.pts[1])); }
     }
     P.regler(g.c, v, app.local); app.rendreBientot();

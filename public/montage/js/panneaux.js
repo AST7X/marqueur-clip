@@ -20,6 +20,7 @@ import * as S from './panneau-son.js';
 import { renduia, styletiktok } from './panneau-rendu.js';
 import { recherche } from './panneau-recherche.js';
 import { kills } from './panneau-kills.js';
+import { facecam } from './panneau-facecam.js';
 import { panneauMarque } from './marque.js';
 import { voixoff } from './voix-off.js';
 import { dialogueMiniature } from './miniature.js';
@@ -40,6 +41,7 @@ export function outils(app) {
     o('couper', 'Couper', 'diviser', () => app.couper(true), { titre: 'Coupe la vidéo, enlève des parties, ajoute des transitions' }),
     o('renduia', 'Style DLSS 5', 'renduia', () => { const x = P.principaleA(app.p, app.t)?.a ?? app.p.principale[0]; if (!x) return message('Ajoute d’abord une vidéo.'); app.selectionner(x.id); app.panneau('renduia'); }, { titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
     o('kills', 'Kills', 'kills', null, { titre: 'Trouve tes kills et pose des effets dessus' }),
+    o('facecam', 'Facecam', 'facecam', null, { titre: 'Ta caméra en haut, le jeu en bas' }),
     o('auto', 'Montage auto', 'baguette', () => app.montageAuto(), { titre: 'Refait un montage complet à partir de tes clips et d’une musique' }),
     o('miniature', 'Miniature', 'miniature', () => dialogueMiniature(app), { titre: 'Fabrique la couverture de ta vidéo' }),
     o('marque', 'Intro et fin', 'marque', null, { titre: 'Ton pseudo au début et à la fin, en un geste' }),
@@ -84,7 +86,7 @@ export function outils(app) {
     video && m?.son && o('extraire', 'Séparer le son', 'ondes', () => { const s = P.nouveauClip('son', { media: c.media, de: c.de, a: c.a, debut: c.debut, vitesse: c.vitesse, courbe: c.courbe && structuredClone(c.courbe), volume: c.volume, parole: true }); c.volume = 0; app.p.sons.push(s); app.change(); app.selectionner(s.id); }, k),
     g === 'son' && o('rythme', 'Trouver le rythme', 'rythme', async () => { const pr = progression('Recherche du rythme', { annulable: false }); pr.avance(null); try { c.rythme = await trouverRythme(m, c.de, c.a); } finally { pr.fermer(); } app.change(); message(c.rythme.length ? `${c.rythme.length} temps marqués. Les autres clips s’y accrochent quand tu les déplaces.` : 'Aucun rythme net dans ce son.'); }, k),
     visuel && o('remplacer', 'Remplacer', 'remplacer', () => remplacer(app, c), k),
-    visuel && o('changerpiste', piste === 'principale' ? 'Mettre par-dessus' : 'Vers la piste principale', 'calque', () => { app.p[piste] = app.p[piste].filter((x) => x !== c); if (piste === 'principale') { c.transition = null; app.p.calques.push(c); } else { const i = app.p.principale.findIndex((x) => x.debut + P.dureeClip(x) / 2 > c.debut); app.p.principale.splice(i < 0 ? app.p.principale.length : i, 0, c); Object.assign(c, { x: 0, y: 0, echelle: 1 }); } app.change(); app.selectionner(c.id); }, k),
+    visuel && o('changerpiste', piste === 'principale' ? 'Mettre par-dessus' : 'Vers la piste principale', 'calque', () => { app.p[piste] = app.p[piste].filter((x) => x !== c); if (piste === 'principale') { c.transition = c.camera = null; app.p.calques.push(c); } else { const i = app.p.principale.findIndex((x) => x.debut + P.dureeClip(x) / 2 > c.debut); app.p.principale.splice(i < 0 ? app.p.principale.length : i, 0, c); Object.assign(c, { x: 0, y: 0, echelle: 1 }); } app.change(); app.selectionner(c.id); }, k),
     piste === 'calques' && !effet && o('devant', 'Devant', 'devant', () => { app.p.calques = [...app.p.calques.filter((x) => x !== c), c]; app.change(); }, k),
     piste === 'calques' && !effet && o('derriere', 'Derrière', 'derriere', () => { app.p.calques = [c, ...app.p.calques.filter((x) => x !== c)]; app.change(); }, k),
   ];
@@ -105,7 +107,7 @@ function collerStyle(app, c) {
 
 // ---------- Actions longues ----------
 /** Une découpe au pinceau et des bandes noires repérées ne valent que pour le fichier où elles ont été mesurées. */
-const autreFichier = (c) => ({ ...(c.decoupe && { decoupe: null, detourage: false }), ...(c.recadrage.auto && { recadrage: { g: 0, d: 0, h: 0, b: 0 } }) });
+const autreFichier = (c) => ({ ...(c.decoupe && { decoupe: null, detourage: false }), ...(c.camera && { camera: null }), ...(c.recadrage.auto && { recadrage: { g: 0, d: 0, h: 0, b: 0 } }) });
 async function mettreAEnvers(app, c, m) {
   const pr = progression('Mise à l’envers', { annulable: false });
   try { const f = await inverser(m, c.de, c.a, (v) => pr.avance(v)), n = await importer(f); app.oublierVideo(c.id); Object.assign(c, { ...(c.decoupe && { decoupe: null, detourage: false }), media: n.id, de: 0, a: n.duree, courbe: c.courbe && c.courbe.map(([s, v]) => [1 - s, v]).reverse(), stab: 0 }); app.change(); app.selectionner(c.id); message('Clip mis à l’envers.'); }
@@ -176,7 +178,7 @@ export const ongletsDe = (app, id) => { const c = app.clip, g = GROUPES.find((l)
 const reglagesOutil = { langue: 'french', precis: false, style: 'contour', mots: 4 };
 
 // ---------- Panneaux ----------
-export const PANNEAUX = { renduia, styletiktok, kills, marque: panneauMarque, voixoff, recherche: recherche(outils),
+export const PANNEAUX = { renduia, styletiktok, kills, facecam, marque: panneauMarque, voixoff, recherche: recherche(outils),
   texte: T.texte, ecrire: T.ecrire, polices: T.polices, style: T.style, effetstexte: T.effetstexte, bulles: T.bulles, autocollants: T.autocollants, sticker: T.sticker, forme: T.forme,
   reglagesclip: C.reglagesclip, roues: C.roues, courbes: C.courbes, hsl: C.hsl, isoler: C.isoler, lut: C.lut, filtres: C.filtres, filtreclip: C.filtreclip,
   position: I.position, recadrer: I.recadrer, masque: I.masque, disposition: I.disposition, bords: I.bords, animations: I.animations, floumouv: I.floumouv, zooms: I.zooms, stabiliser: I.stabiliser, suivre: I.suivre, cacher: I.cacher, suivrepersonne: I.suivrepersonne, detourer, decouperfond, fondvert,

@@ -2229,6 +2229,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
 Modèle selfie_segmenter (MediaPipe, Google) : Apache-2.0.
+Modèle blaze_face_short_range (MediaPipe, Google), detourage/visage.tflite : Apache-2.0.
 Modèle interactive_segmenter_v2 magic_touch int8 (MediaPipe, Google), coupé en deux fichiers (detourage/objet-0.bin et objet-1.bin) : Apache-2.0.
 Modèle Depth Anything V2 Small, version ONNX int8 (onnx-community), coupé en deux fichiers (profondeur/) : Apache-2.0, https://github.com/DepthAnything/Depth-Anything-V2
 onnxruntime-web : MIT, Copyright (c) Microsoft Corporation, https://github.com/microsoft/onnxruntime/blob/main/LICENSE

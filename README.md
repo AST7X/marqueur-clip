@@ -66,6 +66,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `dire.js`, `voix-ouvrier.js`, `voix-off.js` | Voix off : texte préparé (nombres, argot), lu sur l'appareil par Supertonic 2 (`vendor/voix`, 58 Mo chargés à la première utilisation), jeu et musique baissés pendant qu'elle parle |
 | `favoris.js`, `panneau-recherche.js` | Favoris (étoiles) et recherche dans tout l'éditeur |
 | `version.txt` | Numéro de version, à augmenter à chaque mise en ligne avec `VERSION` dans `app.js` : les pages restées ouvertes proposent alors la mise à jour |
+| `camera.js`, `panneau-facecam.js` | Facecam : trouve la caméra du joueur (un visage qui reste en place, puis le bord de son cadre), la met au-dessus du jeu en vertical. Tout vient de la même image : rien n'est décodé en plus, et le style ne touche pas le visage |
 | `cadrage.js` | Repère et coupe les bandes noires d'une vidéo quand on change de format |
 | `texte.js`, `polices.js` | Textes, effets, bulles, modèles animés, 161 polices chargées à la demande |
 | `stickers.js` | 241 stickers animés : 110 dessinés en direct (texte et couleurs modifiables) et 131 emojis 3D en planches d'images (`vendor/stickers/`) |

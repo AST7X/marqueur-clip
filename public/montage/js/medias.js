@@ -22,7 +22,7 @@ const preparations = async (mode, fn) => {
   const tr = b.transaction('m', mode), r = fn(tr.objectStore('m')); return new Promise((ok, non) => { tr.oncomplete = () => ok(r?.result); tr.onerror = tr.onabort = () => non(tr.error ?? r?.error); });
 };
 /** Garde ce qui a été préparé : version légère, vignettes, forme d'onde, mesure des tremblements. */
-const fiche = (m) => ({ id: m.id, legere: m.legere, versionLegere: m.versionLegere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab, reliefs: m.reliefs, bandes: m.bandes, decoupes: m.decoupes, kills: m.kills, stylees: m.stylees });
+const fiche = (m) => ({ id: m.id, legere: m.legere, versionLegere: m.versionLegere, planche: m.planche, ondes: m.apercusFaits ? m.ondes : null, apercusFaits: m.apercusFaits, stab: m.stab, reliefs: m.reliefs, bandes: m.bandes, camera: m.camera, decoupes: m.decoupes, kills: m.kills, stylees: m.stylees });
 export const garder = async (m) => {
   if (m.nonEnregistre || m.temporaire) return; const ecrire = (x) => preparations('readwrite', (s) => s.put(x));
   try { await ecrire(fiche(m)); } catch (e) { console.warn('Préparation non gardée', e); if (m.stylees?.length) await ecrire({ ...fiche(m), stylees: null }).catch(() => {}); } // plus de place ? la copie du style se refait, l'analyse est plus longue à refaire
@@ -55,7 +55,7 @@ export async function relire(m) {
 }
 /** Garde le fichier sur l'appareil. */
 export async function enregistrer(m) {
-  const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, decoupes, kills, stylees, apercusFaits, seuls, cadres, affichage, ...reste } = m;
+  const { url, urlLegere, vignettes, image, nonEnregistre, legere, versionLegere, planche, ondes, stab, reliefs, bandes, camera, decoupes, kills, stylees, apercusFaits, seuls, cadres, affichage, ...reste } = m;
   await requete('medias', 'readwrite', (s) => s.put(reste));
 }
 /** Parmi ces fichiers, ceux qui ne sont pas sur l'appareil. */
@@ -76,7 +76,7 @@ export async function chargerMedias(ids) {
   for (const id of ids) {
     if (medias.has(id)) continue;
     const m = await requete('medias', 'readonly', (s) => s.get(id));
-    if (m) { for (const [k, v] of Object.entries(await preparations('readonly', (s) => s.get(id)).catch(() => null) ?? {})) if (v || (k === 'bandes' && v === null)) m[k] = v; medias.set(id, m); await preparer(m); } else manquants.push(id);
+    if (m) { for (const [k, v] of Object.entries(await preparations('readonly', (s) => s.get(id)).catch(() => null) ?? {})) if (v || ((k === 'bandes' || k === 'camera') && v === null)) m[k] = v; medias.set(id, m); await preparer(m); } else manquants.push(id);
   }
   return manquants;
 }

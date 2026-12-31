@@ -84,6 +84,24 @@ export const vitesseA = (c, t) => (c.courbe ? (tempsSource(c, t + 0.01) - tempsS
 export function changerFormat(p, format) {
   p.format = format; if (format === 'original') { if (!p.fond.choisi) p.fond.type = 'couleur'; } else if (p.fond.type === 'couleur') Object.assign(p.fond, { type: 'remplir', choisi: false });
 }
+// ---------- Facecam ----------
+/** Place de la caméra du joueur et du jeu dans une image L × H, en points (coin en haut à gauche). La caméra prend toute la largeur, au-dessus ou au-dessous du jeu, ou se pose sur le jeu. Dans une vidéo large, rien ne change : renvoie null. */
+export function placesCamera(k, L, H) {
+  if (!k || L > H * 1.05) return null; const h = Math.round(H * k.part);
+  if (k.place === 'dessus') { const a = Math.min(h, Math.round(L * 0.9 / k.forme)), l = Math.round(a * k.forme); return { camera: { x: Math.round((L - l) / 2), y: Math.round(H * 0.075), l, h: a }, jeu: { x: 0, y: 0, l: L, h: H } }; }
+  const bas = k.place === 'bas'; return { camera: { x: 0, y: bas ? H - h : 0, l: L, h }, jeu: { x: 0, y: bas ? 0 : h, l: L, h: H - h } };
+}
+/** Morceau de la vidéo (en fractions) qui remplit une place de proportions a : pris dans le cadre de la caméra, autour du visage. L, H : taille de la vidéo. */
+export function morceauCamera(k, a, L, H) {
+  const b = 0.007, x = k.x + k.l * b, y = k.y + k.h * b, l = k.l * (1 - 2 * b), h = k.h * (1 - 2 * b), w = Math.min(l * L, h * H * a) / (k.zoom || 1) / L, t = (w * L) / a / H; // sans le liseré du cadre
+  return { x: borner(k.vx - w / 2, x, x + l - w), y: borner(k.vy + k.h * 0.06 - t / 2, y, y + h - t), l: w, h: t };
+}
+/** Réglage facecam d'un clip d'après la caméra trouvée dans sa vidéo (L × H points) : la taille qui montre la caméra en entier, et le jeu décalé pour ne pas la revoir en dessous. */
+export function reglageCamera(q, L, H, place = 'haut') {
+  const forme = (q.l * L) / (q.h * H), k = { x: q.x, y: q.y, l: q.l, h: q.h, vx: q.vx ?? q.x + q.l / 2, vy: q.vy ?? q.y + q.h * 0.45, forme, place, zoom: 1, decal: 0, part: borner(9 / 16 / forme, 0.26, 0.42) }; if (place === 'dessus') { k.part = 0.24; return k; }
+  const vu = Math.min(1, ((9 / 16 / (1 - k.part)) * H) / L), cote = q.x + q.l / 2 < 0.5 ? 1 : -1, cache = cote > 0 ? q.x + q.l - (1 - vu) / 2 : (1 + vu) / 2 - q.x; if (cache > 0) k.decal = -cote * Math.min(cache / vu, 0.2, (1 - vu) / 2 / vu); return k;
+}
+
 export function enchainer(p) {
   let t = 0;
   for (const c of p.principale) { c.debut = t; t += dureeClip(c); }
