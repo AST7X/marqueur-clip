@@ -22,6 +22,11 @@ test('refus, case Drive non cochée, connexion pas encore prête', async () => {
   const d = await aller('debut'), c = { cookie: valeur(d, '__Secure-braise-essai') }; assert.match(ou(await aller(google.accord(ou(d), true).slice(G.length), c)), /google=refus/);
   google.sansCase = true; const x = await connecter(); google.sansCase = false; assert.match(ou(x.r), /google=case/); assert.equal(x.session, undefined); assert.match(ou(await aller('debut', { e: { ...env, GOOGLE_SECRET: undefined } })), /google=bientot/);
 });
+test('mauvais code secret dans Cloudflare : « pas encore prête », et non une erreur passagère ; un espace collé avec ne gêne pas', async () => {
+  const essai = async (GOOGLE_SECRET) => { const e = { ...env, GOOGLE_SECRET }, d = await aller('debut', { e }); return ou(await aller(google.accord(ou(d)).slice(G.length), { cookie: valeur(d, '__Secure-braise-essai'), e })); };
+  assert.match(await essai('secret-ess'), /google=bientot/); assert.match(await essai(' secret-essai\n'), /google=ok/);
+  const d = await aller('debut'), etat = new URL(ou(d)).searchParams.get('state'); assert.match(ou(await aller(`retour?code=faux&state=${etat}`, { cookie: valeur(d, '__Secure-braise-essai') })), /google=erreur/);
+});
 test('accès retiré chez Google : la page demande de se reconnecter ; déconnexion : le cookie est effacé', async () => {
   const { session } = await connecter(); google.autorisations.clear(); const r = await aller('jeton', { cookie: session, methode: 'POST', origine: O }); assert.equal(r.status, 401); assert.match(cookies(r)[0], /Max-Age=0/);
   assert.match(cookies(await aller('sortie', { methode: 'POST', origine: O }))[0], /^__Secure-braise-google=; .*Max-Age=0/);

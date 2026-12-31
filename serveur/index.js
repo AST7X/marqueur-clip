@@ -31,8 +31,8 @@ async function retour(q, u, id, secret) {
   const essai = await rouvrir(biscuit(q, ESSAI), secret, 'essai'), fini = poser(ESSAI, '', 0, 'Lax'), code = u.searchParams.get('code');
   if (!essai || u.searchParams.get('state') !== essai.etat) return versBraise(u, 'erreur', [fini]); // demande qui ne vient pas de ce navigateur, ou trop vieille
   if (!code) return versBraise(u, u.searchParams.get('error') === 'access_denied' ? 'refus' : 'erreur', [fini]);
-  const r = await demander({ client_id: id, client_secret: secret, code, code_verifier: essai.preuve, grant_type: 'authorization_code', redirect_uri: `${u.origin}${BASE}retour` }), x = r.ok ? await r.json() : null;
-  if (!x?.refresh_token) { console.warn('Google refuse le code', r.status); return versBraise(u, 'erreur', [fini]); }
+  const r = await demander({ client_id: id, client_secret: secret, code, code_verifier: essai.preuve, grant_type: 'authorization_code', redirect_uri: `${u.origin}${BASE}retour` }), x = await r.json().catch(() => null);
+  if (!r.ok || !x?.refresh_token) { console.warn('Google refuse le code', r.status, x?.error); return versBraise(u, x?.error === 'invalid_client' ? 'bientot' : 'erreur', [fini]); } // invalid_client : le code secret rangé dans Cloudflare n'est pas le bon
   if (!(x.scope ?? '').split(' ').includes(DRIVE)) return versBraise(u, 'case', [fini]); // la case Google Drive n'a pas été cochée
   let p = {}; try { p = JSON.parse(new TextDecoder().decode(deB64(x.id_token.split('.')[1]))); } catch { /* sans profil, la connexion marche quand même */ }
   const session = { r: x.refresh_token, profil: { nom: String(p.name ?? '').slice(0, 80), email: String(p.email ?? '').slice(0, 120), photo: String(p.picture ?? '').slice(0, 300) } };
@@ -49,7 +49,7 @@ async function jeton(q, id, secret) {
 export default {
   async fetch(q, env) {
     const u = new URL(q.url), quoi = u.pathname.startsWith(BASE) ? u.pathname.slice(BASE.length) : null; if (quoi === null) return env.ASSETS.fetch(q);
-    const id = env.GOOGLE_ID ?? GOOGLE_ID, secret = env.GOOGLE_SECRET, lien = q.method === 'GET' && (quoi === 'debut' || quoi === 'retour'), page = q.method === 'POST' && (quoi === 'jeton' || quoi === 'sortie');
+    const id = env.GOOGLE_ID ?? GOOGLE_ID, secret = env.GOOGLE_SECRET?.trim(), lien = q.method === 'GET' && (quoi === 'debut' || quoi === 'retour'), page = q.method === 'POST' && (quoi === 'jeton' || quoi === 'sortie');
     if (!lien && !page) return json({ erreur: 'inconnu' }, 404); if (page && q.headers.get('origin') !== u.origin) return json({ erreur: 'refus' }, 403); // seulement depuis Braise
     if (quoi === 'sortie') return json({}, 200, [poser(SESSION, '', 0, 'Strict')]);
     if (!id || !secret) return lien ? versBraise(u, 'bientot') : json({ erreur: 'pas prêt' }, 503);
