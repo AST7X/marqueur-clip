@@ -8,6 +8,7 @@ import { tempsSource, vitesseA, finClip, dureeProjet, principaleA, borner } from
 import { masquePersonne } from './detourage.js';
 import { masqueDecoupe } from './decoupe.js';
 import { TACTILE } from './ui.js';
+import { copiePour, rouvrirCopie } from './prerendu.js';
 
 const GARDES = TACTILE ? 3 : 6; // vidéos gardées ouvertes : les rouvrir prend plus d'une seconde sur un téléphone
 const dodo = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,9 +35,9 @@ export class Lecteur {
     if (this.joue && !x.fige) this.suivre(x, fin); else { if (!v.paused) v.pause(); if (!tenue && (!this.joue || Math.abs(v.currentTime - s) > 0.1)) this.chercher(x, s); }
     if (!tenue && v.readyState >= 2 && v.videoWidth && !(v.seeking && x.tex) && (x.temps !== v.currentTime || !x.tex)) {
       const net = clip.flouMouv?.force > 0, exact = this.joue && ici - (x.precisVu ?? -1e9) < 250 ? x.precis : v.currentTime; x.temps = v.currentTime;
-      if (!x.tex || x.exact !== exact || !this.joue) { // la même image n'est pas renvoyée deux fois à la puce
+      if (!x.tex || x.exact !== exact || !this.joue || x.pret !== x.copie) { // la même image n'est pas renvoyée deux fois à la puce
         if (net && x.tex && x.exact !== undefined && Math.abs(exact - x.exact) > 0.004) { [x.tex, x.texAvant] = [x.texAvant ?? null, x.tex]; x.avant = x.exact; } // l'image d'avant sert à mesurer le mouvement
-        x.tex = this.moteur.envoyer(x.tex, v); x.version = ++this.compte; x.exact = x.image = x.s = exact; x.l = v.videoWidth; x.h = v.videoHeight;
+        x.tex = this.moteur.envoyer(x.tex, v); x.pret = x.copie; x.version = ++this.compte; x.exact = x.image = x.s = exact; x.l = v.videoWidth; x.h = v.videoHeight;
         if (clip.detourage) x.masque = this.masque(clip, x, v, exact);
       }
     } else if (clip.detourage && x.tex && !x.masque) x.masque = this.masque(clip, x, v, x.exact);
@@ -44,11 +45,11 @@ export class Lecteur {
     const pas = m.vignettes?.pas ?? 1;
     if (!clip.detourage && (!x.tex || Math.abs(x.image - s) > Math.max(this.joue ? 1.5 : 0.4, pas * 0.8))) { const r = this.secours(x, m, s); if (r) return r; }
     if (clip.flouMouv?.force > 0 && x.tex) x.voisin = this.voisin(clip, m, x, s); else x.voisin = null;
-    const nette = x.tex && this.nette(m, x, s); return nette ? { ...x, tex: nette.tex, l: nette.l, h: nette.h, version: nette.version } : x.tex ? x : null;
+    const nette = x.tex && this.nette(m, x, s); return nette ? { ...x, pret: false, tex: nette.tex, l: nette.l, h: nette.h, version: nette.version } : x.tex ? x : null;
   };
   /** En pause : l'image exacte de la vidéo d'origine, en pleine définition, remplace celle de la version légère dès qu'elle est décodée. */
   nette(m, x, s) {
-    if (this.joue || x.sansNette > 3 || (!m.legere && !(x.depuis && performance.now() - x.depuis > 500))) return null; // sans version légère, l'original n'est décodé à part que si la vidéo reste coincée
+    if (this.joue || x.sansNette > 3 || (!m.legere && !x.pret && !(x.depuis && performance.now() - x.depuis > 500))) return null; // sans version légère, l'original n'est décodé à part que si la vidéo reste coincée
     if (x.pleine && Math.abs(x.pleine.s - s) < 0.002) return x.pleine;
     if (x.attendue !== s) { x.attendue = s; clearTimeout(x.minuteur); x.minuteur = setTimeout(() => { this.suite = (this.suite ?? Promise.resolve()).then(() => this.decoderNette(m, x, s)).catch((e) => { console.warn('Image d’origine', e); x.sansNette = (x.sansNette ?? 0) + 1; x.attendue = undefined; this.originaux?.get(m.id)?.e.dispose(); this.originaux?.delete(m.id); setTimeout(this.auChangement, 300); }); }, 90); }
     return null;
@@ -100,7 +101,7 @@ export class Lecteur {
     if (v.paused && !v.seeking && Math.abs(v.currentTime - x.voulu) > 0.3) v.currentTime = x.voulu; // clip repris ailleurs
     if (v.paused && ici - (x.essai ?? -1e9) > 400) { x.essai = ici; x.depart = v.currentTime; v.play().then(() => { x.refus = false; }, (e) => { if (e.name === 'NotAllowedError') x.refus = true; }); }
     if (x.refus) { if (!v.seeking && Math.abs(v.currentTime - x.voulu) > 0.03) v.currentTime = x.voulu; return; } // lecture interdite (économie d'énergie) : image par image
-    if (v.seeking && x.saut && ici - x.saut > 2500 && ici - (x.relance ?? -1e9) > 4000) { x.relance = x.ouvert = ici; x.demande = undefined; v.src = adresse(medias.get(x.media)); v.load(); v.currentTime = x.voulu; x.essai = undefined; return; } // saut qui ne finit jamais : on rouvre la vidéo
+    if (v.seeking && x.saut && ici - x.saut > 2500 && ici - (x.relance ?? -1e9) > 4000) { x.relance = x.ouvert = ici; x.demande = undefined; v.src = x.url ?? adresse(medias.get(x.media)); v.load(); v.currentTime = x.voulu; x.essai = undefined; return; } // saut qui ne finit jamais : on rouvre la vidéo
     if (v.currentTime !== x.courant) { x.courant = v.currentTime; x.frais = ici; } else if (ici - x.frais < 1500) return; // Safari ne rafraîchit pas toujours la position : on n'agit que sur une position fraîche
     if (v.seeking || v.readyState < 2 || this.attente !== null) return;
     const ecart = x.voulu - v.currentTime, loin = Math.abs(ecart);
@@ -124,9 +125,9 @@ export class Lecteur {
   video(clip, m, s) {
     let x = this.videos.get(clip.id);
     if (x && x.media !== m.id) { this.oublier(clip.id); x = null; }
-    if (x) return x;
+    const src = this.source(clip, m); if (x) { if (x.source !== src.cle) this.changer(x, src, m); else x.change = 0; return x; }
     let proche; const dispo = (id) => !this.visibles.has(id) && !(this.videos.get(id).garde > performance.now());
-    for (const [id, y] of this.videos) if (y.media === m.id && dispo(id) && (!proche || Math.abs(y.el.currentTime - s) < Math.abs(proche[1].el.currentTime - s))) proche = [id, y];
+    for (const [id, y] of this.videos) if (y.source === src.cle && dispo(id) && (!proche || Math.abs(y.el.currentTime - s) < Math.abs(proche[1].el.currentTime - s))) proche = [id, y];
     if (proche && (this.videos.size >= GARDES || Math.abs(proche[1].el.currentTime - s) < 0.5)) {
       this.videos.delete(proche[0]); x = proche[1]; x.demande = undefined; this.videos.set(clip.id, x); return x;
     }
@@ -135,9 +136,16 @@ export class Lecteur {
       this.oublier(vieux[0]);
     }
     const el = this.libres.pop() ?? this.creer(), ici = performance.now();
-    x = el.braise = { el, media: m.id, vu: ici, ouvert: ici, voulu: s, image: NaN, pannes: 0 };
-    el.src = adresse(m); el.load(); this.videos.set(clip.id, x); this.suivreImages(el);
+    x = el.braise = { el, media: m.id, source: src.cle, url: src.url, copie: !!src.url, vu: ici, ouvert: ici, voulu: s, image: NaN, pannes: 0 };
+    el.src = src.url ?? adresse(m); el.load(); this.videos.set(clip.id, x); this.suivreImages(el);
     return x;
+  }
+  /** Fichier à lire pour ce clip : la copie où son style est déjà calculé, si elle existe, sinon la vidéo elle-même. */
+  source(clip, m) { return (this.copies?.() && copiePour(clip, m, this.p)) || { cle: m.id, url: null }; }
+  /** Passe d'un fichier à l'autre : jamais en pleine lecture, sauf si le style vient de changer. À l'arrêt, un court délai laisse passer « avant / après ». */
+  changer(x, src, m) {
+    const ici = performance.now(); if (this.joue ? !x.copie : x.copie && ici - (x.change ||= ici) < 700) { if (!this.joue) { clearTimeout(x.garde3); x.garde3 = setTimeout(this.auChangement, 720); } return; }
+    Object.assign(x, { source: src.cle, url: src.url, copie: !!src.url, change: 0, demande: undefined, tenue: undefined, temps: NaN, ouvert: ici, essai: undefined, pannes: 0 }); x.el.src = src.url ?? adresse(m); x.el.load();
   }
   /** Les éléments <video> resservent : sur iPhone, seuls ceux touchés par un appui sur Lire ont le droit de démarrer. */
   creer() {
@@ -163,6 +171,10 @@ export class Lecteur {
   /** iOS peut perdre l'accès au fichier quand l'appli passe en arrière-plan : on le rouvre. */
   async reparer(x) {
     const m = medias.get(x.media), { el } = x; if (!m || x.repare) return;
+    if (x.copie) { // copie du style illisible : on la rouvre ; si rien n'y fait, on revient à la vidéo
+      x.repare = true; x.ouvert = performance.now(); const { source } = x, url = await rouvrirCopie(m, source, ++x.pannes).catch(() => null); x.repare = false; if (el.braise !== x || x.source !== source) return;
+      Object.assign(x, { source: url ? source : m.id, url, copie: !!url, pannes: url ? x.pannes : 0, ouvert: performance.now(), demande: undefined, essai: undefined, temps: NaN }); el.src = url ?? adresse(m); el.load(); return this.auChangement();
+    }
     x.repare = true; x.ouvert = performance.now();
     if (++x.pannes > 4) { if (x.pannes === 5) this.auProbleme(m); x.repare = false; return; }
     await dodo(120 * x.pannes);
@@ -173,7 +185,7 @@ export class Lecteur {
   }
   oublier(id) {
     const x = this.videos.get(id); if (!x) return; const { el } = x, gl = this.moteur.gl;
-    clearTimeout(x.minuteur); this.videos.delete(id); el.braise = null; el.pause(); el.removeAttribute('src'); el.load(); this.libres.push(el);
+    clearTimeout(x.minuteur); clearTimeout(x.garde3); this.videos.delete(id); el.braise = null; el.pause(); el.removeAttribute('src'); el.load(); this.libres.push(el);
     for (const t of [x.tex, x.texMasque, x.sec?.tex, x.texAvant, x.paire?.tex, x.pleine?.tex]) if (t) gl.deleteTexture(t);
   }
   /** Ouvre d'avance les clips qui arrivent et arrête ceux qui ne sont plus à l'écran. */
@@ -182,7 +194,7 @@ export class Lecteur {
     if (this.joue) [p.principale, p.calques].forEach((piste, n) => piste.forEach((c, i) => {
       const m = medias.get(c.media), avant = n ? null : piste[i - 1], d = c.debut - (avant?.transition ? avant.transition.duree / 2 : 0);
       if (m?.genre !== 'video' || d <= t || d > t + 3 || this.videos.has(c.id)) return;
-      if (avant && !avant.transition && avant.media === c.media && Math.abs(avant.a - c.de) < 0.05) return; // simple coupe : le même lecteur continue
+      if (avant && !avant.transition && avant.media === c.media && Math.abs(avant.a - c.de) < 0.05 && this.source(avant, m).cle === this.source(c, m).cle) return; // simple coupe : le même lecteur continue
       const s = borner(tempsSource(c, d - c.debut), 0, m.duree), x = this.video(c, m, s); x.voulu = s; x.vu = ici; x.garde = ici + 5000; this.chercher(x, s);
     }));
     for (const [id, x] of this.videos) if (!this.visibles.has(id) && !x.el.paused) x.el.pause();

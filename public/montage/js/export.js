@@ -32,10 +32,10 @@ export class Annule extends Error {}
 class Definitif extends Error {}
 
 /** Lit les images d'un clip dans l'ordre, en gardant l'image courante et la suivante. */
-class Images {
-  constructor(moteur, clip, pas) { this.moteur = moteur; this.clip = clip; this.pas = pas; this.m = medias.get(clip.media); }
+export class Images {
+  constructor(moteur, clip, pas, legere = false) { this.legere = legere; this.moteur = moteur; this.clip = clip; this.pas = pas; this.m = medias.get(clip.media); }
   async ouvrir(s) {
-    this.entree = ouvrirEntree(this.m);
+    this.entree = ouvrirEntree(this.m, this.legere);
     const v = await this.entree.getPrimaryVideoTrack();
     this.debut = Math.max(0, await v.getFirstTimestamp()); this.rot = await v.getRotation();
     this.suite = new MB.VideoSampleSink(v).samples(Math.max(this.debut, s));

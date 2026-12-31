@@ -15,6 +15,7 @@ import { Allure, DIRECT, enMain, main } from './allure.js';
 import { apprendre } from './apercu-vif.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
 import { exporter, choisirEncodeur, laisserMonter } from './export.js';
+import { preparerApercus } from './prerendu.js';
 import { creerVideo, exportEnCours, estExporte, surExport, retrouverVideo } from './tache-export.js';
 import { accorderVoix } from './dire.js';
 import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, poids, enregistrerFichier, IOS, TACTILE, bouger, glisserVers } from './ui.js';
@@ -197,6 +198,10 @@ function apprendreStyles() {
   return l.some((c) => { const m = medias.get(c.media); return m && apprendre(moteur, c, m, l.filter((x) => x.media === c.media).map((x) => [x.de, x.a])); });
 }
 let apprisVu = 0;
+/** Prépare ensuite, en arrière-plan, la copie des clips analysés où le style complet est déjà calculé : la lecture la montre dès qu'elle est prête. */
+function preparerStyles() {
+  const { p } = app, ok = () => app.p === p && allure.direct && !exportEnCours() && !enCours(); if (ok() && !enMain(2500) && !document.querySelector('dialog[open]')) preparerApercus(p, ok, () => app.rendreBientot());
+}
 
 // ---------- Aperçu ----------
 function majForme() {
@@ -216,7 +221,7 @@ function boucle() {
     const vite = main.bas && enMain(160); moteur.finesse = vite ? 0.7 : 1; moteur.direct = !!vite && allure.direct; sale = false; calme = performance.now(); lecteur.dessiner(); moteur.poserJalon(); lecteur.entretenir(); majCadre(); reste2 = vite && moteur.lourd;
   } else if (reste2 && !(main.bas && enMain(160))) { reste2 = false; sale = true; }
   else if (calme && performance.now() - calme > 350) { calme = 0; lecteur.preparer(); } // le son de la suite est prêt avant l'appui sur Lire
-  else if (allure.direct && !document.hidden && !enMain(400) && performance.now() > apprisVu && moteur.pret()) { if (apprendreStyles()) moteur.poserJalon(); else apprisVu = performance.now() + 1000; }
+  else if (allure.direct && !document.hidden && !enMain(400) && performance.now() > apprisVu && moteur.pret()) { if (apprendreStyles()) moteur.poserJalon(); else { apprisVu = performance.now() + 1000; preparerStyles(); } }
 }
 let calme = 0, reste2 = false;
 /** Safari peut retirer la puce graphique à une page restée en arrière-plan : on refait le moteur, sur une toile neuve s'il le faut. */
@@ -338,7 +343,7 @@ async function enregistrerProjet(leger = false) {
 }
 async function ouvrirAtelier(p) {
   $('#accueil').hidden = true; $('#atelier').hidden = false;
-  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); boucle(); }
+  if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); lecteur.copies = () => allure.direct; frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); boucle(); }
   lecteur.toutOublier(); const change = rajeunir(p); Object.assign(app, { p, sel: null, ouvert: null, mode: null, histoire: [], rang: -1 }); lecteur.p = p; lecteur.t = 0; $('#nom').value = p.nom;
   app.fermerPanneau(); app.change(); frise.toutVoir(); if (frise.zoom > 120) frise.zoomer(120);
   if (p.format !== 'original' && await cadrer(p) && app.p === p) app.change();
@@ -465,7 +470,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 20; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 21; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 let vueLe = 0; async function nouveaute() {
   if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
   if (!app.p && !enCours() && !exportEnCours() && !document.querySelector('dialog[open]')) return location.reload(); if (exportEnCours()) return; message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });
