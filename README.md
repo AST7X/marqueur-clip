@@ -59,6 +59,8 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `fond.js` | Analyses en arrière-plan : file, pastille d'avancement, reprise après fermeture de la page |
 | `mots-kills.js`, `lecture-ouvrier.js`, `kills.js`, `effets-kills.js`, `panneau-kills.js` | Kills : lit l'écran du jeu (PaddleOCR, `vendor/lecture`), comprend les annonces en plusieurs langues, puis pose zooms, sons, stickers, ralentis et compteur sur chaque kill |
 | `plan-montage.js`, `montage-auto.js` | Montage auto : tempo de la musique, choix des passages, coupes et kills calés sur les temps, modèles |
+| `miniature.js` | Miniature TikTok ou YouTube : choix de l'image, personnage détaché, titre, enregistrée ou mise au début |
+| `marque.js` | Intro et fin au pseudo de la personne (gardé dans `localStorage`, clé `braise-marque`), posées en un geste ou par le montage auto |
 | `favoris.js`, `panneau-recherche.js` | Favoris (étoiles) et recherche dans tout l'éditeur |
 | `version.txt` | Numéro de version, à augmenter à chaque mise en ligne avec `VERSION` dans `app.js` : les pages restées ouvertes proposent alors la mise à jour |
 | `cadrage.js` | Repère et coupe les bandes noires d'une vidéo quand on change de format |

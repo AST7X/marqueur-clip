@@ -12,6 +12,7 @@ import { ecouterTout, bruitage, BRUITAGES } from './son.js';
 import { TEXTE_BASE } from './texte.js';
 import { calqueSticker } from './stickers.js';
 import { chargerPolicesDe } from './polices.js';
+import { INTROS, FINS, marque, poserMarque } from './marque.js';
 
 /** avant et apres : temps de musique gardés autour de chaque moment fort. dessin : longueur des morceaux dans la petite image du modèle. */
 export const MODELES_AUTO = {
@@ -45,7 +46,7 @@ export function passagesForts({ niveaux, pas }) {
 }
 
 /** Fabrique le montage. clips et musique sont des fichiers déjà ouverts. Renvoie { p, kills, forts }. */
-export async function construire({ modele, clips, musique, vise, format, titre = '', compteur = false, nom }, avance = () => {}, signal) {
+export async function construire({ modele, clips, musique, vise, format, titre = '', compteur = false, signe = false, nom }, avance = () => {}, signal) {
   const M = MODELES_AUTO[modele], videos = clips.filter((m) => m.genre === 'video'), donnees = [], total = videos.reduce((s, m) => s + m.duree, 0) || 1; let fait = 0, rates = 0;
   for (const m of clips) {
     if (m.genre !== 'video') { if (m.genre === 'image') donnees.push({ media: m.id, genre: 'image', duree: 3 }); continue; }
@@ -71,6 +72,10 @@ export async function construire({ modele, clips, musique, vise, format, titre =
   if (M.numeros) plan.morceaux.forEach((x, i) => { const n = plan.morceaux.length - i, c = p.principale[i]; l.push({ texte: `Top ${n}`, debut: c.debut + (i ? 0.12 : 0), duree: P.dureeClip(c) - (i ? 0.12 : 0) - 0.05, x: 0, y: -0.36, anim: 'impact', style: { ...TEXTE_KILL, taille: 0.1, couleur: n === 1 ? '#ffd23f' : '#ffffff' } }); });
   await poserElements(p, l.filter((x) => !x.bas), taille); for (const x of l.filter((y) => y.bas)) { const c = P.nouveauClip('autocollant', { ...TEXTE_BASE, ombre: 0, ...calqueSticker(x.sticker, ...taille), debut: x.debut, a: x.duree }); c.y = -0.36; p.calques.push(c); }
   if (M.ambiance) { await poserElements(p, elements(kills.map((k) => k.t), M.ambiance, { compteur: compteur && !M.numeros, fin }), taille, { kill: true }); p.kills = { ambiance: M.ambiance, compteur, ralenti: !!M.ralenti }; }
+  if (signe && marque().pseudo.trim()) {
+    const m = marque(), x = { intro: INTROS[m.intro] ? m.intro : 'impact', fin: FINS[m.fin] ? m.fin : 'suivre' }, r = await poserMarque(p, 'intro', x.intro, m, taille); await poserMarque(p, 'fin', x.fin, m, taille); p.marque = x;
+    if (INTROS[x.intro].fond) { const s = p.sons.find((c) => !c.kill && !c.marque); if (s && s.de >= r.duree && Math.abs(s.debut - r.duree) < 0.01) { s.de -= r.duree; s.debut = 0; } } // la musique part dès l'intro, sans se décaler des coupes
+  }
   P.enchainer(p); await chargerPolicesDe(p); avance(1); return { p, kills: kills.length, rates, rythme };
 }
 
@@ -97,14 +102,14 @@ export function dialogueAuto({ deja = [], lireTout, ouvrir }) {
   const enlever = (nom, fait) => h('button.rond', { type: 'button', 'aria-label': `Enlever ${nom}`, onclick: fait }, icone('fermer'));
   const majClips = () => { zClips.replaceChildren(...clips.map((f, i) => h('div.auto-clip', {}, f instanceof File ? h('span.sans-image', {}, icone(f.type.startsWith('image/') ? 'image' : 'film')) : vue(f), h('small', {}, f.name ?? f.nom), enlever(f.name ?? f.nom, () => { clips.splice(i, 1); majClips(); }))), h('button.auto-plus', { type: 'button', onclick: async () => { clips.push(...await choisirFichiers(FICHIERS, true)); majClips(); } }, icone('plus'), h('span', {}, clips.length ? 'Ajouter' : 'Choisir tes clips'))); creer.disabled = !clips.length; };
   const majMusique = () => zMusique.replaceChildren(musique ? h('div.auto-son', {}, icone('musique'), h('span', {}, musique.name), enlever(musique.name, () => { musique = null; majMusique(); })) : bouton('Choisir une musique', async () => { musique = (await choisirFichiers('audio/*,video/*'))[0] ?? musique; majMusique(); }, { ic: 'musique', classe: 'plein' }), !musique && h('p.aide', {}, 'Sans musique, tu gardes le son du jeu. Tu peux aussi prendre une vidéo : Braise garde son son.') || '');
-  const majReglages = () => { const M = MODELES_AUTO[o.modele]; zReglages.replaceChildren(...[!M.un && !M.max && h('h3', {}, 'Durée'), !M.un && !M.max && choix([[15, '15 s'], [30, '30 s'], [45, '45 s'], [60, '1 min'], [0, 'Tout garder']], o.vise, (v) => { o.vise = v; }), h('h3', {}, 'Format'), choix([['9:16', '9:16', 'TikTok'], ['1:1', '1:1', 'Carré'], ['16:9', '16:9', 'YouTube']], o.format, (v) => { o.format = v; }, { classe: 'cadrage' }), M.ambiance && !M.numeros && interrupteur('Compter les kills à l’écran', o.compteur, (v) => { o.compteur = v; })].filter(Boolean)); };
+  const majReglages = () => { const M = MODELES_AUTO[o.modele]; zReglages.replaceChildren(...[!M.un && !M.max && h('h3', {}, 'Durée'), !M.un && !M.max && choix([[15, '15 s'], [30, '30 s'], [45, '45 s'], [60, '1 min'], [0, 'Tout garder']], o.vise, (v) => { o.vise = v; }), h('h3', {}, 'Format'), choix([['9:16', '9:16', 'TikTok'], ['1:1', '1:1', 'Carré'], ['16:9', '16:9', 'YouTube']], o.format, (v) => { o.format = v; }, { classe: 'cadrage' }), M.ambiance && !M.numeros && interrupteur('Compter les kills à l’écran', o.compteur, (v) => { o.compteur = v; }), interrupteur('Ajouter mon intro et ma fin', o.signe, (v) => { o.signe = v; majReglages(); }), o.signe && h('input', { type: 'text', value: marque().pseudo, maxlength: '24', placeholder: 'Ton pseudo', 'aria-label': 'Ton pseudo', oninput: (e) => localStorage.setItem('braise-marque', JSON.stringify({ ...marque(), pseudo: e.target.value })) })].filter(Boolean)); };
   const cartes = h('div.auto-modeles', { role: 'group', 'aria-label': 'Modèle' }, Object.entries(MODELES_AUTO).map(([k, M]) => h('button', { type: 'button', 'aria-pressed': String(k === o.modele), onclick: (e) => { o.modele = k; regler(); for (const b of cartes.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); majReglages(); } }, partition(M), h('strong', {}, M.nom), h('small', {}, M.aide))));
   const lancer = async () => {
-    localStorage.setItem(CHOIX, JSON.stringify({ modele: o.modele, compteur: o.compteur })); const fichiers = [...clips], morceau = musique; d.close(); const e = ecran('Ton montage se fait tout seul'), part = (de, a) => ({ signal: e.signal, sauter: () => {}, fermer() {}, avance: (v, t) => e.avance(de + (a - de) * v, t) });
+    localStorage.setItem(CHOIX, JSON.stringify({ modele: o.modele, compteur: o.compteur, signe: !!o.signe })); const fichiers = [...clips], morceau = musique; d.close(); const e = ecran('Ton montage se fait tout seul'), part = (de, a) => ({ signal: e.signal, sauter: () => {}, fermer() {}, avance: (v, t) => e.avance(de + (a - de) * v, t) });
     try {
       const neufs = fichiers.filter((f) => f instanceof File), lus = neufs.length ? await lireTout(neufs, part(0, 1)) : [], l = [...fichiers.filter((f) => !(f instanceof File)), ...lus].filter((m) => ['video', 'image'].includes(m.genre)), son = morceau ? (await lireTout([morceau], part(0, 1)))[0] : null;
       if (!l.length) throw new Error(lus.avis ?? 'Choisis au moins une vidéo.'); await preparerMedias([...l, son].filter(Boolean), part(0.02, 0.5));
-      const r = await construire({ modele: o.modele, clips: l, musique: son?.son ? son : null, vise: MODELES_AUTO[o.modele].un || MODELES_AUTO[o.modele].max ? 0 : o.vise, format: o.format, titre: titre.value, compteur: o.compteur }, (v, t) => e.avance(0.5 + v * 0.45, t)); await ouvrir(r.p, e); e.avance(1); e.fermer();
+      const r = await construire({ modele: o.modele, clips: l, musique: son?.son ? son : null, vise: MODELES_AUTO[o.modele].un || MODELES_AUTO[o.modele].max ? 0 : o.vise, format: o.format, titre: titre.value, compteur: o.compteur, signe: o.signe }, (v, t) => e.avance(0.5 + v * 0.45, t)); await ouvrir(r.p, e); e.avance(1); e.fermer();
       const M = MODELES_AUTO[o.modele], n = r.kills; message(M.sansKills ? 'Ton montage est prêt. Tu peux tout changer.' : n ? `${n > 1 ? `${n} kills trouvés` : '1 kill trouvé'} : ton montage est prêt. Tu peux tout changer.` : 'Aucun kill écrit à l’écran : j’ai pris les passages les plus forts. Ajoute tes kills à la main dans « Kills ».', { duree: 8000 });
       if (morceau && !r.rythme) setTimeout(() => message('Cette musique n’a pas de rythme net : les coupes ne sont pas calées dessus.', { duree: 6000 }), 8200);
     } catch (x) { console.error(x); e.fermer(); message(x.message || 'Le montage n’a pas pu être fait.', { erreur: true }); }

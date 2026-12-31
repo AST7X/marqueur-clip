@@ -110,6 +110,8 @@ const app = {
   capture(l = 160) {
     lecteur.dessiner(); const e = $('#ecran'), c = document.createElement('canvas'), k = l / Math.max(e.width, e.height); c.width = Math.max(1, Math.round(e.width * k)); c.height = Math.max(1, Math.round(e.height * k)); c.getContext('2d', { willReadFrequently: true }).drawImage(e, 0, 0, c.width, c.height); return c;
   },
+  /** Le montage à l'instant courant, dessiné en l × H points. */
+  photographier(l, H) { const e = $('#ecran'), avant = [moteur.l, moteur.h], c = document.createElement('canvas'); c.width = l; c.height = H; moteur.finesse = 1; moteur.taille(l, H); try { lecteur.dessiner(); c.getContext('2d').drawImage(e, 0, 0, l, H); } finally { moteur.taille(...avant); this.rendreBientot(); } return c; },
   /** Image du clip c seul, sans aucun de ses réglages : sert à mesurer ses couleurs d'origine. */
   captureSans(c, l) {
     const garde = { ...c }, autres = this.p.calques, effet = c.genre === 'effet'; this.p.calques = autres.filter((x) => (effet ? x.genre !== 'effet' && x.genre !== 'texte' : x === c));
@@ -177,7 +179,7 @@ const app = {
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null, get lecture() { return lecteur.joue; },
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
-const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['recherche', 'kills', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
+const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['recherche', 'kills', 'marque', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
 const COULEUR = new Set(['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut']), NEUTRE = JSON.stringify(ETALON_NEUTRE()), NEUTRE2 = JSON.stringify({ ...ETALON_NEUTRE(), accord: null });
 let passage = null;
 const large = () => innerWidth >= 900; // sur ordinateur, le panneau est une colonne toujours là
@@ -435,6 +437,7 @@ app.exporter = (choisi = null) => { app.pause(); if (!P.dureeProjet(app.p)) retu
 $('#exporter').onclick = () => app.exporter();
 $('#nouveau').onclick = async () => commencer(await choisirFichiers(MEDIA, true));
 $('#convertir').onclick = () => conversionDirecte(); $('#auto').onclick = () => app.montageAuto();
+$('#inviter').onclick = async () => { const url = new URL('./', location.href).href, mot = { title: 'Braise', text: 'Monte tes clips en 4K 120, gratuitement et sans compte.', url }; try { if (navigator.share) return void await navigator.share(mot); await navigator.clipboard.writeText(url); message('Lien copié. Colle-le à tes amis.'); } catch (e) { if (e.name !== 'AbortError') message(url, { duree: 15000 }); } };
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', async (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files ?? [])]; if (!f.length || document.querySelector('dialog[open]')) return; if (app.p) app.importer('principale', f); else if (e.target.closest?.('#convertir')) conversionDirecte(f[0]); else commencer(f); });
 addEventListener('keydown', (e) => {
@@ -451,7 +454,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 15; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 16; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 let vueLe = 0; async function nouveaute() {
   if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
   if (!app.p && !enCours() && !exportEnCours() && !document.querySelector('dialog[open]')) return location.reload(); if (exportEnCours()) return; message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });
