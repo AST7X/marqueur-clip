@@ -1,6 +1,7 @@
 // Dessin des textes, titres, sous-titres, autocollants et formes. Tout est tracé dans une toile 2D, puis envoyé au moteur.
-import { etatLettres, borner } from './projet.js';
+import { etatLettres, borner, dureeClip } from './projet.js';
 import { chargerPolice, prete } from './polices.js';
+import { dessinerSticker, etatSticker } from './stickers.js';
 
 export const TEXTE_BASE = {
   texte: 'Ton texte', police: 'Poppins', taille: 0.11, couleur: '#ffffff', contour: '#000000', epaisseur: 0, ombre: 0.4,
@@ -98,9 +99,9 @@ const dynamique = new Set(['id', 'debut', 'x', 'y', 'echelle', 'rot', 'opacite',
 /** Ce qui change dans un texte à l'instant t : mot prononcé et animation des lettres. */
 export function etatTexte(c, t) {
   const l = etatLettres(c, t);
-  return { actif: c.mots ? c.mots.findLastIndex((m) => t >= m.t0) : -1, l };
+  return { actif: c.mots ? c.mots.findLastIndex((m) => t >= m.t0) : -1, l, s: c.sticker ? etatSticker(c, t, dureeClip(c)) : null };
 }
-export const cleTexte = (c, petit, large, { actif, l }) => `${JSON.stringify(c, (k, v) => (dynamique.has(k) ? undefined : v))}|${petit}|${large}|${actif}|${l ? JSON.stringify(l) : ''}|${prete(c.police)}`;
+export const cleTexte = (c, petit, large, { actif, l, s }) => `${JSON.stringify(c, (k, v) => (dynamique.has(k) ? undefined : v))}|${petit}|${large}|${actif}|${l ? JSON.stringify(l) : ''}|${s ? `${s.t}|${s.d}|${s.pret}` : ''}|${prete(c.police)}`;
 
 const PAR_MOT = new Set(['motparmot', 'impact']), etagement = (u, k, n, d = 0.4) => borner((u - ((1 - d) * k) / Math.max(1, n - 1)) / d, 0, 1), ressort = (u) => (u >= 1 ? 1 : 1 - Math.cos(u * 12) * Math.exp(-u * 5.5));
 const CODE = 'ABCDEFGHKLMNPRSTUVXYZ0123456789#%&@$?';
@@ -142,7 +143,8 @@ function boucler([nom, f, g01], g, N, e, c) {
 }
 
 /** Dessine un texte ; renvoie la toile, avec toile.utile = [largeur, hauteur] du texte sans ses marges. */
-export function dessinerTexte(c, petit, large, haut, { actif = -1, l: etat = null } = {}, toile = document.createElement('canvas')) {
+export function dessinerTexte(c, petit, large, haut, { actif = -1, l: etat = null, s = null } = {}, toile = document.createElement('canvas')) {
+  if (c.sticker) return dessinerSticker(c, petit, { ...(s ?? { t: 1.6, d: 3 }), r: large / haut }, toile);
   if (c.forme) return dessinerForme(c, petit, etat, toile);
   const x = toile.getContext('2d'), corps = Math.max(4, c.taille * petit), mode = c.mots ? c.modeMots ?? 'couleur' : null;
   const police = `${c.italique ? 'italic ' : ''}${c.gras ? 'bold ' : ''}${corps}px "${c.police}", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;

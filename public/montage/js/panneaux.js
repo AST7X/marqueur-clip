@@ -29,7 +29,7 @@ export function outils(app) {
     o('texte', 'Texte', 'texte'),
     o('soustitres', 'Sous-titres', 'soustitres'),
     o('audio', 'Son', 'musique'),
-    o('autocollants', 'Autocollants', 'autocollant'),
+    o('autocollants', 'Stickers', 'autocollant'),
     o('effets', 'Effets', 'effets'),
     o('filtres', 'Filtres', 'filtres'),
     o('reglages', 'Couleurs', 'reglages', () => app.couleurs()),
@@ -43,7 +43,7 @@ export function outils(app) {
     o('diviser', 'Couper', 'diviser', () => { const d = P.diviser(app.p, c.id, app.t); if (!d) return message('Place la tête de lecture au milieu du clip pour le couper.'); app.change(); app.selectionner(d.id); }, k),
     o('supprimer', 'Supprimer', 'supprimer', () => { app.p[piste] = app.p[piste].filter((x) => x !== c); app.sel = null; app.fermerPanneau(); app.change(); }, k),
     visuel && o('renduia', 'Style DLSS 5', 'renduia', null, { ...k, titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
-    texte && o('ecrire', 'Modifier', 'modifier', null, k), texte && o('polices', 'Police', 'police', null, k), texte && o('style', 'Style', 'style', null, k), texte && o('effetstexte', 'Effets', 'effetstexte', null, k), texte && o('bulles', 'Bulles', 'bulles', null, k), forme && o('forme', 'Forme', 'formes', null, k),
+    texte && o('ecrire', 'Modifier', 'modifier', null, k), texte && o('polices', 'Police', 'police', null, k), texte && o('style', 'Style', 'style', null, k), texte && o('effetstexte', 'Effets', 'effetstexte', null, k), texte && o('bulles', 'Bulles', 'bulles', null, k), forme && o('forme', 'Forme', 'formes', null, k), c.sticker && o('sticker', 'Modifier', 'modifier', null, k),
     (video || g === 'son') && o('vitesse', 'Vitesse', 'vitesse', null, k),
     son && o('volume', 'Volume', 'volume', null, k), son && o('voix', 'Voix', 'micro', null, k), son && o('egaliseur', 'Égaliseur', 'egaliseur', null, k),
     dessine && o('animations', 'Animation', 'animations', null, k),
@@ -157,7 +157,7 @@ const reglagesOutil = { langue: 'french', precis: false, style: 'contour', mots:
 
 // ---------- Panneaux ----------
 export const PANNEAUX = { renduia, styletiktok,
-  texte: T.texte, ecrire: T.ecrire, polices: T.polices, style: T.style, effetstexte: T.effetstexte, bulles: T.bulles, autocollants: T.autocollants, forme: T.forme,
+  texte: T.texte, ecrire: T.ecrire, polices: T.polices, style: T.style, effetstexte: T.effetstexte, bulles: T.bulles, autocollants: T.autocollants, sticker: T.sticker, forme: T.forme,
   reglagesclip: C.reglagesclip, roues: C.roues, courbes: C.courbes, hsl: C.hsl, isoler: C.isoler, lut: C.lut, filtres: C.filtres, filtreclip: C.filtreclip,
   position: I.position, recadrer: I.recadrer, masque: I.masque, disposition: I.disposition, bords: I.bords, animations: I.animations, floumouv: I.floumouv, zooms: I.zooms, stabiliser: I.stabiliser, suivre: I.suivre, cacher: I.cacher, suivrepersonne: I.suivrepersonne, detourer, decouperfond, fondvert,
   audio: S.audio, volume: S.volume, voix: S.voix, egaliseur: S.egaliseur,

@@ -60,6 +60,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `version.txt` | Numéro de version, à augmenter à chaque mise en ligne avec `VERSION` dans `app.js` : les pages restées ouvertes proposent alors la mise à jour |
 | `cadrage.js` | Repère et coupe les bandes noires d'une vidéo quand on change de format |
 | `texte.js`, `polices.js` | Textes, effets, bulles, modèles animés, 161 polices chargées à la demande |
+| `stickers.js` | 241 stickers animés : 110 dessinés en direct (texte et couleurs modifiables) et 131 emojis 3D en planches d'images (`vendor/stickers/`) |
 | `etalonnage.js` | Couleur : roues, courbes, teintes, LUT, réglage automatique, accord entre deux clips |
 | `analyse.js`, `stabilisation.js` | Stabilisation, suivi d'un objet ou d'une personne, changements de plan |
 | `son.js` | Mélange, étirement sans changer la voix, débruitage, égaliseur, volume automatique, bruitages |
@@ -79,4 +80,4 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 - Bibliothèques incluses et licences : `public/montage/vendor/LICENCES.txt`.
 - Design : noir, ivoire pour ce qui vient de l'utilisateur, ambre pour ce que l'appli crée ou règle. Chaque type de contenu a sa teinte sur la frise (`COULEURS` dans `frise.js`).
 - Images d'exemple des filtres, effets et transitions : `public/montage/exemples/` (correspondance dans `vignettes.js`).
-- Police de l'interface : Mona Sans, licence SIL OFL (`public/montage/polices/mona-sans-licence.txt`). Polices des textes : `public/montage/polices/LICENCES.txt`. Icônes : Phosphor, licence MIT.
+- Police de l'interface : Mona Sans, licence SIL OFL (`public/montage/polices/mona-sans-licence.txt`). Polices des textes : `public/montage/polices/LICENCES.txt`. Icônes : Phosphor, licence MIT. Stickers 3D : Fluent Emoji de Microsoft, licence MIT.

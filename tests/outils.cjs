@@ -50,6 +50,27 @@ require('./commun.cjs')({
     assert.ok(await app(() => { const n = app.p.calques.find((c) => c.police.startsWith('perso-')).police; return [...document.fonts].some((f) => f.family.includes(n) && f.status === 'loaded'); }), 'police importée retrouvée'); assert.equal(await app(() => app.p.calques.length), 6); ok('textes et police importée retrouvés à la réouverture');
   },
 
+  async stickers({ page, app, outil, importer, essai, analyser }) {
+    await importer('#nouveau', [essai]); await page.waitForFunction(() => app.p.principale.length === 1); await outil('Stickers'); await page.waitForSelector('#panneau .stickers canvas');
+    // Chaque famille s'affiche, et chaque vignette contient un vrai dessin
+    const familles = await app(async () => (await import('./js/stickers.js')).FAMILLES); assert.ok(familles.length >= 9); let total = 0;
+    for (const f of familles) {
+      await page.click(`#panneau .familles button:text-is("${f}")`); const n = await page.locator('#panneau .stickers button').count(); total += n; assert.ok(n >= 8, `${f} : ${n}`);
+      await page.waitForFunction(() => { const c = [...document.querySelectorAll('#panneau .stickers canvas')].slice(0, 6); return c.every((x) => x.width > 40 && x.getContext('2d').getImageData(0, 0, x.width, x.height).data.some((v, i) => i % 4 === 3 && v > 60)); }, null, { timeout: 20000 });
+    }
+    assert.ok(total > 220, `${total} stickers`); ok(`${total} stickers en ${familles.length} familles, tous dessinés`);
+    // Tous les stickers se dessinent en grand, à plusieurs moments, sans dépasser de leur toile
+    const r = await app(async () => { const S = await import('./js/stickers.js'), P = await import('./js/polices.js'), faux = [], c = document.createElement('canvas'); for (const s of S.STICKERS.values()) { if (s.code) continue; await P.chargerPolice(s.police); let vus = 0; for (const t of [0.9, 1.6, 2.3]) { const q = S.dessinerSticker({ sticker: s.cle, taille: 1, police: s.police, texte: s.texte || undefined }, 200, { t, d: 3, r: 0.6 }, c), d = q.getContext('2d').getImageData(0, 0, q.width, q.height).data; let n = 0, bord = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) { n++; const p = i >> 2, x = p % q.width, y = (p / q.width) | 0; if (d[i] > 200 && (!x || !y || x === q.width - 1 || y === q.height - 1)) bord++; } vus = Math.max(vus, n); if (bord > 6 && !s.o.plein) faux.push(`${s.cle} coupé (${bord})`); } if (vus < 60) faux.push(`${s.cle} vide`); } return [...new Set(faux)]; });
+    assert.deepEqual(r, []); ok('aucun sticker vide ni coupé au bord');
+    // Poser, changer le texte et la couleur, bouger, figer, exporter
+    await page.click('#panneau .familles button:text-is("Drôle")'); await page.click('#panneau .stickers button[aria-label="MDR"]'); await page.waitForSelector('#panneau textarea[aria-label="Texte du sticker"]'); const pose = () => app(() => { const c = app.p.calques.at(-1); return { ...c, l: app.moteur?.textes?.get(c.id)?.utile?.[0] }; });
+    assert.equal((await pose()).sticker, 'mdr'); await page.fill('#panneau textarea', 'TROP DRÔLE'); await page.waitForFunction(() => app.p.calques.at(-1).texte === 'TROP DRÔLE'); await page.locator('#panneau textarea').blur(); assert.equal(await page.locator('.clip .titre:has-text("TROP DRÔLE")').count(), 1);
+    const image = (t) => app(async (t) => { app.aller(t); await new Promise((r) => setTimeout(r, 250)); const c = app.capture(160); return [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data]; }, t), ecart = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+    const a = await image(0.6), b = await image(0.63), d = await image(0.92); assert.ok(ecart(a, d) > 0.4, `bouge : ${ecart(a, d)}`); await page.click('#panneau .interrupteur:has-text("Figer")'); const e = await image(0.7), f = await image(0.92); assert.ok(ecart(e, f) < 0.15, `figé : ${ecart(e, f)}`); void b; ok('sticker posé, texte modifié, animé puis figé');
+    await app(async () => { const S = await import('./js/stickers.js'), { P } = app.outilsTests; app.p.calques = []; app.change(); app.aller(0); const [l, h] = app.dimensionsApercu(); app.ajouterCalque('autocollant', { ...S.calqueSticker('e1f525', l, h), taille: 1.4, animE: null }, 1); void P; });
+    const x = await app(async () => { const { exporter } = app.outilsTests; const q = await exporter(app.p, { l: 320, h: 180, ips: 30, fluide: false }); const MB = await import('./vendor/mediabunny.js'), i = new MB.Input({ source: new MB.BlobSource(q.fichier), formats: MB.ALL_FORMATS }), s = new MB.VideoSampleSink(await i.getPrimaryVideoTrack()), c = document.createElement('canvas'); c.width = 32; c.height = 18; const g = c.getContext('2d', { willReadFrequently: true }), f = await s.getSample(0.7); f.draw(g, 0, 0, 32, 18); f.close(); return [...g.getImageData(16, 11, 1, 1).data]; });
+    assert.ok(x[0] > 170 && x[1] > 70, `flamme attendue dans l'export : ${x}`); void analyser; ok('sticker 3D dans la vidéo exportée');
+  },
   async couleur({ page, app, outil, importer, ouvrir, essai, dossier }) {
     await importer('#nouveau', [essai, essai]); await poser(page, 0.2); await page.click('.r-principale .clip >> nth=0'); const depart = await point(app, 0.1, 0.1); assert.ok(depart[0] > 150 && depart[2] < 80, `rouge : ${depart}`);
     const onglet = (t) => page.click(`.onglets button:text-is("${t}")`); await outil('Couleurs');

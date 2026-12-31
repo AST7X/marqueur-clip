@@ -1,5 +1,6 @@
 // Polices des textes : plus de 150, chargées seulement quand on les voit ou qu'on s'en sert.
 import { nouvelId } from './projet.js';
+import { chargerStickersDe } from './stickers.js';
 import { medias, enregistrer } from './medias.js';
 
 const TABLE = {
@@ -23,7 +24,8 @@ export function chargerPolice(nom) {
   chargees.set(nom, p); return p;
 }
 export const policesDe = (p) => [...new Set(p.calques.map((c) => c.police).filter(Boolean))];
-export const chargerPolicesDe = (p) => Promise.all(policesDe(p).map(chargerPolice));
+/** Tout ce qu'il faut pour dessiner les textes et les stickers d'un montage. */
+export const chargerPolicesDe = (p) => Promise.all([...policesDe(p).map(chargerPolice), chargerStickersDe(p)]);
 export const nomPolice = (nom) => (nom?.startsWith?.('perso-') ? medias.get(nom.slice(6))?.nom ?? 'Police perdue' : nom);
 export const policesPerso = (p) => [...medias.values()].filter((m) => m.genre === 'police' && p.medias?.includes(m.id)).map((m) => `perso-${m.id}`);
 /** Ajoute la police de l'utilisateur (.ttf, .otf, .woff, .woff2) ; elle est gardée avec le montage. */

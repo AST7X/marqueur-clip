@@ -1,4 +1,5 @@
 // La frise : pistes, clips, défilement, zoom, glisser et raccourcir.
+import { STICKERS } from './stickers.js';
 import { h, icone } from './ui.js';
 import { medias, apercus } from './medias.js';
 import * as P from './projet.js';
@@ -76,7 +77,7 @@ export class Frise {
   }
   clip(c, haut) {
     const m = medias.get(c.media), genre = c.genre === 'video' || c.genre === 'image' ? (P.pisteDe(this.p, c.id) === 'calques' ? 'calque' : 'video') : c.genre, choisi = this.app.sel === c.id;
-    const nom = c.genre === 'texte' || c.genre === 'autocollant' ? c.texte : c.genre === 'effet' ? c.nom : m?.nom ?? '';
+    const nom = c.sticker ? c.texte?.replaceAll('\n', ' ') || STICKERS.get(c.sticker)?.nom || 'Sticker' : c.genre === 'texte' || c.genre === 'autocollant' ? c.texte : c.genre === 'effet' ? c.nom : m?.nom ?? '';
     const e = h(`div.clip${choisi ? '.choisi' : ''}`, { tabindex: '0', role: 'button', 'aria-label': `${nom}, ${P.duree(P.dureeClip(c))}`, 'aria-pressed': String(choisi), 'data-id': c.id, style: `left:${this.marge + c.debut * this.zoom}px;width:${Math.max(6, P.dureeClip(c) * this.zoom)}px;--c:${COULEURS[genre]}` });
     if (m) { e.append(h('canvas')); if (!m.vignettes && !m.ondes) apercus(m, () => { this.peindreBientot(); this.app.rendreBientot(); }); }
     if (genre !== 'video') e.append(h('span.titre', {}, c.suivi || c.masque?.cles ? icone('suivre') : null, nom));
