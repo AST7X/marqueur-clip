@@ -20,7 +20,8 @@ async function telecharger() {
 }
 self.addEventListener('install', (e) => e.waitUntil((async () => {
   const c = await caches.open(CACHE), manque = []; for (const f of FIXES) if (!(await c.match(f))) manque.push(f); await c.addAll(manque); await telecharger();
-  if (!(await caches.keys()).some((k) => k.startsWith('braise-appli-') && k !== APPLI)) self.skipWaiting(); // première fois : rien à remplacer
+  for (const k of await caches.keys()) if (k.startsWith('braise-appli-') && k !== APPLI && (await (await caches.open(k)).keys()).length) return; // une autre version sert peut-être en ce moment : la page dira quand changer
+  self.skipWaiting(); // première fois, ou téléchargement raté d'avant : rien à remplacer
 })()));
 self.addEventListener('message', (e) => { if (e.data === 'maj' || e.data === VERSION) self.skipWaiting(); }); // la page dit quand changer de version : jamais au milieu d'un montage
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
