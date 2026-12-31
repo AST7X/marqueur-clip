@@ -71,12 +71,20 @@ export function message(texte, { erreur = false, action, duree } = {}) {
   m.classList.toggle('erreur', erreur); m.hidden = false;
   clearTimeout(minuteur); minuteur = setTimeout(() => { m.hidden = true; }, duree ?? (erreur ? 9000 : 3500));
 }
+const TRAITS = [['M256 438L196 265L263 103', 'a'], ['M256 438L265 258L292 72', 'a'], ['M256 438L334 265L321 103', 'a'], ['M256 438L127 272L234 134', 'i'], ['M256 438L403 272L350 134', 'i']];
+const COEUR = [TRAITS[0], TRAITS[2]]; // flammes placées en travers : vu de côté, le logo reste plein
+/** Logo en relief qui tourne sur lui-même. Il s'allume du bas vers le haut : niveau(0 à 1), ou niveau(null) quand on ne sait pas où on en est. */
+export function logoTournant(classe = '') {
+  const dessin = (etat, l = TRAITS) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '96 56 330 400'); s.setAttribute('class', etat); s.innerHTML = l.map(([d, t]) => `<path class="${t}" d="${d}"/>`).join(''); return s; };
+  const n = 6, e = h(`div.logo-tournant${classe ? `.${classe}` : ''}`, { 'aria-hidden': 'true' }, h('div', {}, Array.from({ length: n }, (_, i) => h(`i${i % (n - 1) ? '.tranche' : ''}`, { style: `--z:${(i / (n - 1) - 0.5).toFixed(2)}` }, dessin('eteint'), dessin('allume'))), [-0.5, 0, 0.5].map((z) => h(`i.travers${z ? '' : '.tranche'}`, { style: `--z:${z}` }, dessin('eteint', COEUR), dessin('allume', COEUR)))));
+  e.niveau = (v) => { e.classList.toggle('sans-fin', v === null); e.style.setProperty('--v', v ?? 1); }; e.niveau(0); return e;
+}
 /** Fenêtre de progression ; renvoie { avance, fermer, signal }. */
 export function progression(titre, { annulable = true } = {}) {
-  const ctl = new AbortController(), barre = h('progress', { max: 1, value: 0 }), detail = h('p', { 'aria-live': 'polite' });
-  const d = h('dialog.fenetre.petite', { oncancel: (e) => { e.preventDefault(); } }, h('h2', {}, titre), barre, detail, annulable && bouton('Annuler', () => ctl.abort(), { classe: 'discret' }));
+  const ctl = new AbortController(), barre = h('progress', { max: 1, value: 0 }), detail = h('p', { 'aria-live': 'polite' }), logo = logoTournant('petit');
+  const d = h('dialog.fenetre.petite.attente', { oncancel: (e) => { e.preventDefault(); } }, logo, h('h2', {}, titre), barre, detail, annulable && bouton('Annuler', () => ctl.abort(), { classe: 'discret' }));
   document.body.append(d); d.showModal();
-  return { signal: ctl.signal, avance: (v, t) => { if (v === null) barre.removeAttribute('value'); else barre.value = v; if (t) detail.textContent = t; }, fermer: () => { d.close(); d.remove(); } };
+  return { signal: ctl.signal, avance: (v, t) => { logo.niveau(v); if (v === null) barre.removeAttribute('value'); else barre.value = v; if (t) detail.textContent = t; }, fermer: () => { d.close(); d.remove(); } };
 }
 export function choisirFichiers(accept, multiple = false) {
   return new Promise((ok) => {

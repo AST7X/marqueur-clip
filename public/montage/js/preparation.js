@@ -3,7 +3,7 @@ import * as MB from '../vendor/mediabunny.js';
 import { medias, ouvrirEntree, apercus, garder } from './medias.js';
 import { choisirEncodeur } from './export.js';
 import { trouverBandes } from './cadrage.js';
-import { h, bouton, reste } from './ui.js';
+import { h, bouton, reste, logoTournant } from './ui.js';
 
 const VERSION = 2; // augmente quand la façon de faire la version légère change : les anciennes sont refaites
 class Stop extends Error {}
@@ -40,12 +40,11 @@ export async function alleger(m, suivi = () => {}, signal) {
 
 /** Écran plein pendant la préparation. Reste affiché jusqu'à fermer() : l'atelier s'ouvre derrière. */
 export function ecran(titre) {
-  const ctl = new AbortController(), barre = h('progress', { max: 1, value: 0 }), pct = h('strong', {}, '0 %'), detail = h('p', { 'aria-live': 'polite' }), image = h('canvas', { width: 480, height: 270, 'aria-hidden': 'true' }), saut = bouton('Commencer sans attendre', () => { ctl.abort(); saut.disabled = true; }, { classe: 'discret' });
-  saut.hidden = true; const d = h('dialog.preparation', { oncancel: (e) => e.preventDefault() }, h('div', {}, image, h('h2', {}, titre), pct, barre, detail, saut)); document.body.append(d); d.showModal(); let vu = 0;
+  const ctl = new AbortController(), barre = h('progress', { max: 1, value: 0 }), pct = h('strong', {}, '0 %'), detail = h('p', { 'aria-live': 'polite' }), logo = logoTournant(), saut = bouton('Commencer sans attendre', () => { ctl.abort(); saut.disabled = true; }, { classe: 'discret' });
+  saut.hidden = true; const d = h('dialog.preparation', { oncancel: (e) => e.preventDefault() }, h('div', {}, logo, h('h2', {}, titre), pct, barre, detail, saut)); document.body.append(d); d.showModal(); let vu = 0;
   return {
     signal: ctl.signal,
-    avance(v, texte) { vu = Math.max(vu, Math.min(1, v)); barre.value = vu; pct.textContent = `${Math.floor(vu * 100)} %`; if (texte) detail.textContent = texte; },
-    image(v) { if (!v) return; const k = Math.min(480 / v.width, 270 / v.height), l = v.width * k, H = v.height * k, x = image.getContext('2d'); if (image.width !== Math.round(l)) { image.width = Math.round(l); image.height = Math.round(H); } x.drawImage(v, 0, 0, image.width, image.height); },
+    avance(v, texte) { vu = Math.max(vu, Math.min(1, v)); barre.value = vu; logo.niveau(vu); pct.textContent = `${Math.floor(vu * 100)} %`; if (texte) detail.textContent = texte; },
     sauter(oui) { saut.hidden = !oui; }, fermer() { if (!d.open) return; d.close(); d.remove(); },
   };
 }
@@ -56,9 +55,9 @@ export async function preparerMedias(liste, e) {
   const total = plan.reduce((s, x) => s + x.cout, 0); if (!total) return; let fait = 0; const debut = performance.now(), nom = (m, i) => (l.length > 1 ? ` (${i + 1} sur ${l.length})` : '');
   const dire = (v, texte) => { const p = v / total, s = (performance.now() - debut) / 1000; e.avance(p * 0.95, s > 3 && p > 0.04 && p < 0.97 ? `${texte}, ${reste((s / p) * (1 - p))}` : texte); };
   for (const [i, { m, lourd, cout }] of plan.entries()) {
-    const part = m.apercusFaits ? 0 : lourd ? 0.3 : 1; e.image(m.vignettes?.liste[0]);
-    if (part) { const n = m.vignettes?.liste.length; await Promise.race([apercus(m, () => { if (m.vignettes?.liste.length > (n ?? 0)) e.image(m.vignettes.liste.at(-1)); }, (v) => dire(fait + cout * part * v, `Lecture de tes images et du son${nom(m, i)}`)), arret(e.signal)]); }
-    if (lourd && !e.signal.aborted) { e.sauter(true); await alleger(m, (v) => { dire(fait + cout * (part + (1 - part) * v), `Version légère pour un montage fluide${nom(m, i)}`); const g = m.vignettes; if (g?.liste.length) e.image(g.liste[Math.min(g.liste.length - 1, Math.floor((v * m.duree) / g.pas))]); }, e.signal); }
+    const part = m.apercusFaits ? 0 : lourd ? 0.3 : 1;
+    if (part) { await Promise.race([apercus(m, undefined, (v) => dire(fait + cout * part * v, `Lecture de tes images et du son${nom(m, i)}`)), arret(e.signal)]); }
+    if (lourd && !e.signal.aborted) { e.sauter(true); await alleger(m, (v) => { dire(fait + cout * (part + (1 - part) * v), `Version légère pour un montage fluide${nom(m, i)}`); }, e.signal); }
     if (m.genre === 'video' && !e.signal.aborted) await trouverBandes(m).catch((x) => console.warn('Bandes noires', x));
     fait += cout; e.avance((fait / total) * 0.95); if (lourd && m.legere) garder(m);
     if (e.signal.aborted) break;

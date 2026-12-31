@@ -28,6 +28,8 @@ require('./commun.cjs')({
     await importer('#nouveau', [lourde]);
     const vus = await app(() => vus), m = await app(() => { const m = app.outilsTests.medias.get(app.p.principale[0].media); return { legere: m.legere?.size, pret: m.apercusFaits, l: m.largeur, vignettes: m.vignettes.liste.length }; });
     assert.ok(vus.some((v) => /Version légère/.test(v[1])), 'version légère annoncée'); assert.ok(vus.at(-1)[0] >= 97); assert.ok(vus.every((v, i) => !i || v[0] >= vus[i - 1][0]), 'l’avancement ne recule jamais');
+    const logo = await app(async () => { const { ecran } = await import('./js/preparation.js'), e = ecran('Essai'); e.avance(0.4); const z = document.querySelector('.preparation .logo-tournant'), r = { v: z.style.getPropertyValue('--v'), tourne: z.firstChild.getAnimations().length, image: !!document.querySelector('.preparation canvas') }; e.fermer(); return r; });
+    assert.deepEqual(logo, { v: '0.4', tourne: 1, image: false }); ok('attente : le logo tourne et s’allume, sans image du jeu');
     assert.ok(m.legere > 1000 && m.pret && m.vignettes && m.l === 3840, JSON.stringify(m)); const lue = await app(() => new Promise((r) => { const t0 = performance.now(), v = () => (app.t > 0.15 ? r(performance.now() - t0) : setTimeout(v, 10)); app.jouer(); v(); })); assert.ok(lue < 900, `départ en ${lue} ms`);
     ok('vidéo 4K préparée avant d’entrer, lecture immédiate');
     await page.waitForTimeout(900); await page.click('#quitter'); await page.waitForSelector('.projet'); await ouvrir(); await page.click('.projet'); await page.waitForSelector('#atelier:not([hidden])'); await page.waitForSelector('.preparation', { state: 'detached' });

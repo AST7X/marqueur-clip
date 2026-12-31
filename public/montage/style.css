@@ -180,7 +180,17 @@ textarea { width: 100%; background: #000; border: 1px solid var(--g3); border-ra
 
 /* Préparation des vidéos avant d'entrer dans l'atelier */
 .preparation { border: 0; padding: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: #000; color: var(--ivoire); } .preparation[open] { display: grid; place-items: center; } .preparation:focus-visible { outline: 0; }
-.preparation > div { width: min(420px, calc(100vw - 48px)); display: flex; flex-direction: column; gap: 10px; } .preparation canvas { align-self: flex-start; max-width: 100%; max-height: 38dvh; border-radius: 4px; background: var(--g1); margin-bottom: 14px; } .preparation strong { font-size: clamp(3rem, 16vw, 4.6rem); font-weight: 480; font-stretch: 112%; letter-spacing: -.045em; line-height: 1; } .preparation p { color: var(--gris); min-height: 2.9em; } .preparation progress { margin: 6px 0 4px; } .preparation .discret { align-self: flex-start; margin-left: -14px; }
+.preparation > div { width: min(420px, calc(100vw - 48px)); display: flex; flex-direction: column; gap: 10px; } .preparation .logo-tournant { align-self: center; margin: 0 0 min(7dvh, 52px); } .preparation strong { font-size: clamp(3rem, 16vw, 4.6rem); font-weight: 480; font-stretch: 112%; letter-spacing: -.045em; line-height: 1; } .preparation p { color: var(--gris); min-height: 2.9em; } .preparation progress { margin: 6px 0 4px; } .preparation .discret { align-self: flex-start; margin-left: -14px; }
+
+/* Logo en relief : il tourne sur lui-même et s'allume de bas en haut pendant l'attente */
+.logo-tournant { --h: min(36dvh, 250px); position: relative; width: calc(var(--h) * .825); height: var(--h); perspective: calc(var(--h) * 3.4); flex: none; }
+.logo-tournant::before { content: ""; position: absolute; inset: -34% -46%; background: radial-gradient(closest-side, #ff8a2e66, #ff7a1a1f 48%, #0000); opacity: calc(.12 + var(--v) * .88); transition: opacity .5s; }
+.logo-tournant > div { position: absolute; inset: 0; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; animation: toupie 3.2s linear infinite; } @keyframes toupie { from { transform: rotateY(0); } to { transform: rotateY(360deg); } }
+.logo-tournant i { position: absolute; inset: 0; transform: translateZ(calc(var(--z) * var(--h) * .085)); } .logo-tournant .travers { transform: rotateY(90deg) translateZ(calc(var(--z) * var(--h) * .05)); } .logo-tournant svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-linejoin: round; stroke-linecap: round; overflow: visible; }
+.logo-tournant .a { stroke: #ffb26b; stroke-width: 17; } .logo-tournant .i { stroke: #fffaf4; stroke-width: 26; } .logo-tournant .tranche .a { stroke: #c9742c; } .logo-tournant .tranche .i { stroke: #b9a48e; }
+.logo-tournant .eteint path { stroke: #2b2622; } .logo-tournant .tranche .eteint path { stroke: #1a1714; } .logo-tournant .allume { clip-path: inset(calc((1 - var(--v)) * 104% - 4%) -8% -4%); transition: clip-path .5s linear; }
+.logo-tournant.petit { --h: 92px; } .attente .logo-tournant { align-self: center; margin: 6px 0 4px; } .logo-tournant.sans-fin::before { animation: souffle 1.6s ease-in-out infinite alternate; } @keyframes souffle { from { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .logo-tournant > div { animation: none; transform: rotateY(-24deg); } }
 
 /* Fenêtres et messages */
 .fenetre { border: 0; border-radius: 12px; background: var(--g1); color: inherit; width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 22px; } .fenetre[open], .fenetre > div:not(.actions) { display: flex; flex-direction: column; gap: 14px; } .petite { width: min(400px, calc(100vw - 32px)); }
