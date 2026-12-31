@@ -5,14 +5,15 @@ import { Lecteur } from './lecture.js';
 import { Frise } from './frise.js';
 import { TEXTE_BASE } from './texte.js';
 import { chargerPolicesDe } from './polices.js';
-import { RENDU_NEUTRE } from './rendu.js';
+import { RENDU_NEUTRE, rajeunirRendu, veutRelief } from './rendu.js';
 import { ecran, preparerMedias, mediasDe } from './preparation.js';
 import { cadrer } from './cadrage.js';
-import { reprendre as reprendreAnalyses, surFin, enCours } from './fond.js';
-import { laisserPasser } from './relief.js';
+import { reprendre as reprendreAnalyses, surFin, enCours, analyserEnFond } from './fond.js';
+import { laisserPasser, reliefAFaire, reliefManquant } from './relief.js';
+import { Allure, enMain, main } from './allure.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
 import { exporter, choisirEncodeur, NOMS_CODECS, Annule } from './export.js';
-import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, reste, poids, enregistrerFichier, IOS, TACTILE } from './ui.js';
+import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, reste, poids, enregistrerFichier, IOS, TACTILE, bouger, glisserVers } from './ui.js';
 import { outils, ongletsDe, PANNEAUX } from './panneaux.js';
 import { melanger, wav } from './son.js';
 import { plaque } from './plaque.js';
@@ -22,14 +23,14 @@ const $ = (s) => document.querySelector(s);
 const MEDIA = 'video/*,image/*,.mov,.mp4,.mkv,.webm';
 
 const app = {
-  p: null, sel: null, ouvert: null, histoire: [], rang: -1,
+  p: null, sel: null, ouvert: null, mode: null, histoire: [], rang: -1,
   get t() { return lecteur.t; },
   get clip() { return this.sel && this.p ? P.trouver(this.p, this.sel) : null; },
   get local() { const c = this.clip; return c ? P.borner(this.t - c.debut, 0, P.dureeClip(c)) : 0; },
   pause() { passage = null; if (lecteur.joue) { lecteur.pause(); majTransport(); frise.placer(); this.rendreBientot(); } },
-  aller(t, caler = true) { lecteur.t = P.borner(t, 0, P.dureeProjet(this.p)); if (caler) frise.placer(); majTransport(); this.rendreBientot(); suivrePanneau(); },
+  aller(t, caler = true) { lecteur.t = P.borner(t, 0, P.dureeProjet(this.p)); if (caler) frise.placer(); majTransport(); this.rendreBientot(); suivrePanneau(); this.suivreCoupe(); },
   selectionner(id) {
-    const avant = this.clip?.genre; this.sel = id; const c = this.clip; if (!c) this.sel = null;
+    if (this.mode === 'couper' && !this.ouvert) id ??= this.sousLigne()?.id ?? null; const avant = this.clip?.genre; this.sel = id; const c = this.clip; if (!c) this.sel = null;
     if (c && (this.t < c.debut || this.t >= P.finClip(c))) this.aller(P.borner(this.t, c.debut, P.finClip(c) - 0.02));
     if (this.ouvert && ((!c && SEL.has(this.ouvert)) || (c && c.genre !== avant) || !(outils(this).some((o) => o.id === this.ouvert) || ongletsDe(this, this.ouvert)?.includes(this.ouvert)))) this.fermerPanneau(); else if (this.ouvert) this.panneau(this.ouvert);
     frise.dessiner(); majOutils(); this.rendreBientot();
@@ -41,8 +42,8 @@ const app = {
       const s = JSON.stringify(this.p);
       if (s !== this.histoire[this.rang]) { this.histoire.splice(this.rang + 1); this.histoire.push(s); if (this.histoire.length > 150) this.histoire.shift(); this.rang = this.histoire.length - 1; }
     }
-    if (!this.clip) this.sel = null;
-    majForme(); frise.dessiner(); frise.placer(); majOutils(); majTransport(); this.rendreBientot(); sauver();
+    if (!this.clip) this.sel = this.mode === 'couper' ? this.sousLigne()?.id ?? null : null; if (!this.p.principale.length) this.mode = null;
+    majForme(); frise.glisser = !lecteur.joue; frise.dessiner(); frise.placer(); majOutils(); majTransport(); this.rendreBientot(); sauver();
   },
   voyager(d) {
     if (!this.histoire[this.rang + d]) return;
@@ -55,7 +56,8 @@ const app = {
     this.viseur?.remove(); this.viseur = null; this.ouvert = id; this.pause(); const def = PANNEAUX[id], z = $('#panneau'), haut = z.scrollTop, meme = z.dataset.id === id, onglets = ongletsDe(this, id), avant = z.querySelector('.onglets')?.scrollLeft ?? 0;
     const tete = onglets?.length > 1 ? h('div.onglets', { role: 'tablist' }, onglets.map((o) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(o === id), onclick: () => this.panneau(o) }, PANNEAUX[o].onglet ?? PANNEAUX[o].titre))) : h('h2', {}, def.titre);
     z.replaceChildren(h('div.tete-panneau', {}, tete, h('button.rond', { type: 'button', 'aria-label': 'Fermer', onclick: () => this.fermerPanneau() }, icone('ok'))), def.aide && h('p.aide', {}, def.aide) || '', ...[def.corps(this)].flat(Infinity).filter(Boolean));
-    z.dataset.id = id; z.classList.add('ouvert'); z.scrollTop = meme ? haut : 0; $('#atelier').classList.add('avec-panneau'); majOutils();
+    const ferme = !z.classList.contains('ouvert'); z.dataset.id = id; const ouvrir = () => { z.classList.add('ouvert'); $('#atelier').classList.add('avec-panneau'); if (ferme) majForme(); }; if (ferme) glisserVers($('#scene'), ouvrir); else ouvrir();
+    z.scrollTop = meme ? haut : 0; majOutils(); if (ferme && !large()) bouger(z, [{ transform: 'translateY(56px)', opacity: 0.2 }, { transform: 'none', opacity: 1 }]); else if (!meme) for (const e of [...z.children].slice(1)) bouger(e, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 180);
     if (onglets?.length > 1) { const b = tete.querySelector('[aria-selected=true]'); tete.scrollLeft = avant; if (b.offsetLeft < tete.scrollLeft + 20 || b.offsetLeft + b.offsetWidth > tete.scrollLeft + tete.clientWidth - 20) tete.scrollLeft = b.offsetLeft - 60; }
   },
   /** Réglage « Couleurs » de toute la vidéo : reprend celui qui existe au lieu d'en empiler un nouveau. */
@@ -71,7 +73,8 @@ const app = {
     this.p.calques = this.p.calques.filter((c) => !vide(c));
     const annule = JSON.stringify(this.p) === this.histoire[this.rang - 1]; if (annule) { this.histoire.splice(this.rang); this.rang--; } this.change({ histoire: !annule });
   },
-  fermerPanneau() { const reglait = COULEUR.has(this.ouvert); this.viseur?.remove(); this.viseur = null; this.ouvert = null; if (reglait) queueMicrotask(() => { if (!this.ouvert) this.enleverVides(); }); $('#atelier').classList.remove('avec-panneau'); $('#panneau').classList.remove('ouvert'); accueilPanneau(); majOutils(); },
+  fermerPanneau() { const reglait = COULEUR.has(this.ouvert), ouvert = $('#panneau').classList.contains('ouvert') && !$('#atelier').hidden; this.viseur?.remove(); this.viseur = null; this.ouvert = null; if (reglait) queueMicrotask(() => { if (!this.ouvert) this.enleverVides(); }); const fermer = () => { $('#atelier').classList.remove('avec-panneau'); $('#panneau').classList.remove('ouvert'); if (ouvert) majForme(); }; if (ouvert) glisserVers($('#scene'), fermer); else fermer(); accueilPanneau(); majOutils();
+    if (ouvert && !large()) for (const e of [$('#zone-frise'), $('#outils')]) bouger(e, [{ transform: 'translateY(22px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220); },
   /** Durée d'un ajout, limitée à la fin de la vidéo principale pour ne pas la prolonger avec du noir. */
   /** Où poser un ajout de d secondes : sous la tête de lecture, ou sur les dernières secondes si elle est à la fin. */
   placeAjout(d) {
@@ -131,6 +134,31 @@ const app = {
   repere() { return this.p?.reperes?.find((r) => Math.abs(r - this.t) < 0.05); },
   basculerRepere() { const r = this.repere(); this.p.reperes = r !== undefined ? this.p.reperes.filter((x) => x !== r) : [...(this.p.reperes ?? []), this.t].sort((a, b) => a - b); this.change(); },
   /** Enlève la partie du clip choisi située avant ou après la tête de lecture. */
+  // ---------- Couper ----------
+  /** Morceau de la vidéo principale sous la ligne blanche. */
+  sousLigne() { const l = this.p.principale; return l.find((c) => this.t < P.finClip(c) - 1e-3) ?? l.at(-1); },
+  /** Pendant la coupe, le morceau choisi suit la ligne blanche. */
+  suivreCoupe() {
+    if (this.mode !== 'couper' || this.ouvert) return; const c = this.clip; if (c && this.t >= c.debut - 1e-3 && this.t < P.finClip(c) - 1e-3) return;
+    const m = this.sousLigne(); if (m && m.id !== this.sel) { this.sel = m.id; frise.dessiner(); this.rendreBientot(); }
+  },
+  /** Ouvre ou ferme les outils de coupe : la frise reste visible, et on n'a pas besoin de choisir un clip d'abord. */
+  couper(oui) {
+    if (oui && !this.p.principale.length) return message('Ajoute d’abord une vidéo.'); this.fermerPanneau(); this.mode = oui ? 'couper' : null; this.selectionner(null);
+    if (oui) message('Fais glisser la vidéo sous la ligne blanche, puis touche « Couper ici ».', { duree: 5000 });
+  },
+  couperIci() {
+    const c = this.clip ?? this.sousLigne(), d = c && P.diviser(this.p, c.id, this.t); if (!d) return message('La ligne blanche est au bord du morceau. Avance ou recule un peu, puis coupe.');
+    navigator.vibrate?.(12); this.change(); this.selectionner(d.id); message('Coupé. Touche le morceau à enlever, puis « Supprimer ».');
+  },
+  supprimerMorceau() {
+    const c = this.clip; if (!c) return; const piste = P.pisteDe(this.p, c.id); if (piste === 'principale' && this.p.principale.length < 2) return message('Coupe d’abord ta vidéo : là, tout serait supprimé.');
+    this.p[piste] = this.p[piste].filter((x) => x !== c); this.sel = null; this.change(); this.suivreCoupe(); message('Morceau supprimé.', { action: ['Annuler', () => this.voyager(-1)] });
+  },
+  transitionIci() {
+    const l = this.p.principale.slice(0, -1); if (!l.length) return message('Coupe d’abord ta vidéo en deux : la transition se met entre deux morceaux.');
+    const c = l.reduce((a, b) => (Math.abs(P.finClip(b) - this.t) < Math.abs(P.finClip(a) - this.t) ? b : a)); this.selectionner(c.id); this.panneau('transition'); this.aller(P.finClip(c) - 0.02);
+  },
   rognerIci(cote) {
     const c = this.clip; if (!c) return; const d = P.diviser(this.p, c.id, this.t); if (!d) return message('Place la tête de lecture au milieu du clip.'); const piste = P.pisteDe(this.p, c.id), t = c.debut;
     this.p[piste] = this.p[piste].filter((x) => x !== (cote === 'avant' ? c : d)); if (cote === 'avant') d.animE = c.animE; else { c.animS = d.animS; c.transition = d.transition; } this.change(); if (cote === 'avant' && piste === 'principale') this.aller(t); this.selectionner((cote === 'avant' ? d : c).id);
@@ -143,9 +171,11 @@ const app = {
 const SEL = new Set(Object.keys(PANNEAUX).filter((k) => !['texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher'].includes(k)));
 const COULEUR = new Set(['reglagesclip', 'roues', 'courbes', 'hsl', 'isoler', 'lut']), NEUTRE = JSON.stringify(ETALON_NEUTRE()), NEUTRE2 = JSON.stringify({ ...ETALON_NEUTRE(), accord: null });
 let passage = null;
+const large = () => innerWidth >= 900; // sur ordinateur, le panneau est une colonne toujours là
 window.app = app;
 
 let moteur, lecteur, frise, sale = false, minuterieSauver;
+const ALLURE = 'braise-allure', allure = new Allure(P.borner(Number(localStorage.getItem(ALLURE) ?? (TACTILE ? 2 : 0)) || 0, 0, 5));
 
 // ---------- Aperçu ----------
 function majForme() {
@@ -157,11 +187,16 @@ function majForme() {
 function boucle() {
   requestAnimationFrame(boucle); if (!app.p) return;
   if (lecteur.joue) {
-    const encore = lecteur.avancer(); if (passage && lecteur.t >= passage.fin) { const { retour } = passage; passage = null; app.pause(); app.aller(retour); return; } lecteur.dessiner(); if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); if (!encore) sale = true; majCadre();
-  } else if (sale) { sale = false; calme = performance.now(); lecteur.dessiner(); lecteur.entretenir(); majCadre(); }
+    const encore = lecteur.avancer(), ici = performance.now(); if (passage && lecteur.t >= passage.fin) { const { retour } = passage; passage = null; app.pause(); app.aller(retour); return; }
+    const fait = moteur.pret(); if (fait) { moteur.finesse = Math.min(allure.finesse, 0.99); lecteur.dessiner(); moteur.poserJalon(); } if (lecteur.attente !== null) allure.debut(ici); else if (allure.tic(ici, fait, moteur.lourd, lecteur.cadence)) localStorage.setItem(ALLURE, allure.n);
+    if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); app.suivreCoupe(); if (!encore) sale = true; majCadre();
+  } else if (sale) {
+    if (!moteur.pret()) return; // pendant un glissement, on dessine au rythme de la puce ; les détails reviennent dès que la main s'arrête
+    const vite = main.bas && enMain(160); moteur.finesse = vite ? 0.7 : 1; sale = false; calme = performance.now(); lecteur.dessiner(); moteur.poserJalon(); lecteur.entretenir(); majCadre(); reste2 = vite && moteur.lourd;
+  } else if (reste2 && !(main.bas && enMain(160))) { reste2 = false; sale = true; }
   else if (calme && performance.now() - calme > 350) { calme = 0; lecteur.preparer(); } // le son de la suite est prêt avant l'appui sur Lire
 }
-let calme = 0;
+let calme = 0, reste2 = false;
 /** Safari peut retirer la puce graphique à une page restée en arrière-plan : on refait le moteur, sur une toile neuve s'il le faut. */
 function surveillerMoteur(toile) {
   const refaire = () => { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; lecteur.changerMoteur(moteur); if (app.p) majForme(); };
@@ -236,10 +271,12 @@ function gestesApercu() {
 
 // ---------- Outils ----------
 let cleOutils;
+const OUTILS = []; let signeOutils = '';
+/** Barre d'outils : refaite seulement quand elle change, pour garder le doigt et le défilement en place. */
 function majOutils() {
-  const l = outils(app), n = $('#outils'), cle = `${app.clip?.genre ?? ''}`; const x = cle === cleOutils ? n.scrollLeft : 0; cleOutils = cle;
-  n.replaceChildren(...l.map((o) => h(`button.outil${o.id === app.ouvert ? '.actif' : ''}`, { type: 'button', disabled: o.non ?? false, title: o.titre, onclick: () => { if (o.fait) o.fait(); else if (o.id === app.ouvert) app.fermerPanneau(); else app.panneau(o.id); } }, icone(o.ic), h('span', {}, o.nom))));
-  n.scrollLeft = x;
+  const l = outils(app), n = $('#outils'), cle = app.mode ?? `${app.clip?.genre ?? ''}`; const neuf = cle !== cleOutils, x = neuf ? 0 : n.scrollLeft, signe = JSON.stringify([cle, app.ouvert, l.map((o) => [o.id, o.nom, o.ic, o.non])]); cleOutils = cle; OUTILS.length = 0; OUTILS.push(...l); if (signe === signeOutils) return; signeOutils = signe;
+  n.replaceChildren(...l.map((o) => h(`button.outil${o.id === app.ouvert ? '.actif' : ''}${o.fort ? '.fort' : ''}`, { type: 'button', disabled: o.non ?? false, title: o.titre, onclick: () => { const q = OUTILS.find((y) => y.id === o.id) ?? o; if (q.fait) q.fait(); else if (q.id === app.ouvert) app.fermerPanneau(); else app.panneau(q.id); } }, icone(o.ic), h('span', {}, o.nom))));
+  n.scrollLeft = x; if (neuf) bouger(n, [{ transform: 'translateX(18px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 200);
 }
 /** Ce que montre la colonne de gauche sur ordinateur quand aucun outil n'est ouvert. */
 function accueilPanneau() {
@@ -262,19 +299,35 @@ async function lireTout(fichiers, e = null) {
   return l;
 }
 function sauver() {
-  clearTimeout(minuterieSauver); minuterieSauver = setTimeout(enregistrerProjet, 500);
+  clearTimeout(minuterieSauver); const depuis = performance.now();
+  // On attend que la main et la lecture s'arrêtent, 4 s au plus : enregistrer ne doit jamais faire sauter une image
+  const essai = () => { if ((lecteur.joue || main.bas || enMain(400)) && performance.now() - depuis < 4000) minuterieSauver = setTimeout(essai, 300); else enregistrerProjet(true); }; minuterieSauver = setTimeout(essai, 500);
 }
-async function enregistrerProjet() {
+let vuDuProjet = null;
+/** leger : l'image de l'accueil n'est refaite que si elle date, car relire l'écran arrête la puce graphique un instant. */
+async function enregistrerProjet(leger = false) {
   clearTimeout(minuterieSauver); const p = app.p; if (!p) return;
   p.modifie = Date.now(); p.medias = [...new Set([...(p.medias ?? []), ...P.tousLesClips(p).map((c) => c.media).filter(Boolean)])];
   if (!app.ouvert) accueilPanneau();
-  try { const im = app.capture(240); await ecrireProjet({ ...p, apercu: im.toDataURL('image/jpeg', 0.7), duree: P.dureeProjet(p) }); } catch (e) { console.warn('Enregistrement', e); }
+  try {
+    if (!leger || vuDuProjet?.id !== p.id || (!lecteur.joue && performance.now() - vuDuProjet.a > 20000)) vuDuProjet = { id: p.id, a: performance.now(), url: app.capture(240).toDataURL('image/jpeg', 0.7) };
+    await ecrireProjet({ ...p, apercu: vuDuProjet.url, duree: P.dureeProjet(p) });
+  } catch (e) { console.warn('Enregistrement', e); }
 }
 async function ouvrirAtelier(p) {
   $('#accueil').hidden = true; $('#atelier').hidden = false;
   if (!moteur) { moteur = app.moteur = new Moteur($('#ecran')); if (TACTILE) moteur.coteFlux = 288; surveillerMoteur($('#ecran')); lecteur = new Lecteur(moteur, () => app.rendreBientot(), (m) => message(`« ${m.nom} » ne s’ouvre plus. Ferme puis rouvre le montage.`, { erreur: true })); frise = new Frise(app); gestesApercu(); new ResizeObserver(() => app.p && majForme()).observe($('#apercu')); boucle(); }
-  lecteur.toutOublier(); Object.assign(app, { p, sel: null, ouvert: null, histoire: [], rang: -1 }); lecteur.p = p; lecteur.t = 0; $('#nom').value = p.nom;
+  lecteur.toutOublier(); const change = rajeunir(p); Object.assign(app, { p, sel: null, ouvert: null, mode: null, histoire: [], rang: -1 }); lecteur.p = p; lecteur.t = 0; $('#nom').value = p.nom;
   app.fermerPanneau(); app.change(); frise.toutVoir(); if (frise.zoom > 120) frise.zoomer(120);
+  if (p.format !== 'original' && await cadrer(p) && app.p === p) app.change();
+  // Un clip mesuré par une ancienne version : ce qui lui manque est ajouté en arrière-plan
+  analyserEnFond([...p.principale, ...p.calques].filter((c) => { const m = medias.get(c.media); return m && veutRelief(c.rendu) && !reliefManquant(m, c.de, c.a).length && reliefAFaire(m, c.de, c.a); }).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
+  if (change) message('Le Style DLSS 5 de ce montage est passé à la dernière version.', { duree: 6000 });
+}
+/** Met à jour un montage fait avec une ancienne version. Renvoie vrai si son rendu a changé. */
+function rajeunir(p) {
+  let change = false; for (const c of [...p.principale, ...p.calques]) change = rajeunirRendu(c.rendu) || change;
+  if (p.format !== 'original' && !p.fond.choisi && p.fond.type === 'couleur') p.fond.type = 'remplir'; return change;
 }
 async function accueil() {
   if (app.p) { app.pause(); if (P.dureeProjet(app.p)) await enregistrerProjet(); else await supprimerProjet(app.p.id); lecteur.toutOublier(); app.p = null; }
@@ -401,14 +454,14 @@ addEventListener('keydown', (e) => {
   else if (k === 'delete' || k === 'backspace') clic('supprimer'); else if ((ctrl && k === 'b') || (!ctrl && k === 's')) clic('diviser'); else if (ctrl && k === 'd') clic('dupliquer'); else if (ctrl && k === 'c' && app.clip) clic('copierstyle'); else if (ctrl && k === 'v' && app.styleCopie && app.clip) clic('collerstyle');
   else if (!ctrl && k === 'm') app.basculerRepere(); else if (!ctrl && k === 'q') app.rognerIci('avant'); else if (!ctrl && k === 'w') app.rognerIci('apres');
   else if ((k === 'arrowup' || k === 'arrowdown') && !e.target.closest('#panneau')) { const l = [...new Set([0, ...P.tousLesClips(app.p).flatMap((c) => [c.debut, P.finClip(c)]), ...(app.p.reperes ?? [])])].sort((a, b) => a - b), t = k === 'arrowup' ? l.findLast((x) => x < app.t - 0.02) : l.find((x) => x > app.t + 0.02); if (t !== undefined) { app.pause(); app.aller(t); } }
-  else if (!ctrl && k === 'f') pleinEcran(); else if (k === 'escape') $('#atelier').classList.contains('plein') ? pleinEcran(false) : app.ouvert ? app.fermerPanneau() : app.selectionner(null);
+  else if (!ctrl && k === 'f') pleinEcran(); else if (k === 'escape') $('#atelier').classList.contains('plein') ? pleinEcran(false) : app.ouvert ? app.fermerPanneau() : app.mode ? app.couper(false) : app.selectionner(null);
   else if ((k === 'arrowleft' || k === 'arrowright') && e.target.type !== 'range') { app.pause(); app.aller(app.t + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } else return;
   e.preventDefault();
 });
-laisserPasser(() => !!lecteur?.joue); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
+laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 11; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 12; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 let vueLe = 0; async function nouveaute() {
   if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
   if (!app.p && !enCours() && !document.querySelector('dialog[open]')) return location.reload(); message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });

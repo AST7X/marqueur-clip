@@ -73,6 +73,10 @@ export const vitesseA = (c, t) => (c.courbe ? (tempsSource(c, t + 0.01) - tempsS
 
 // ---------- Disposition ----------
 /** Recalcule le début de chaque clip de la piste principale (ils s'enchaînent sans trou). */
+/** Change la forme de la vidéo. Une forme choisie est toujours remplie : pas de barres unies sur les côtés, sauf si on les demande ensuite. */
+export function changerFormat(p, format) {
+  p.format = format; if (format === 'original') { if (!p.fond.choisi) p.fond.type = 'couleur'; } else if (p.fond.type === 'couleur') Object.assign(p.fond, { type: 'remplir', choisi: false });
+}
 export function enchainer(p) {
   let t = 0;
   for (const c of p.principale) { c.debut = t; t += dureeClip(c); }

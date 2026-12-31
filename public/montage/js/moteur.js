@@ -23,7 +23,8 @@ export class Moteur {
     this.flottant = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
     this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     gl.bindVertexArray(gl.createVertexArray());
-    this.progs = new Map(); this.cibles = new Map(); this.textes = new Map(); this.couples = new Map(); this.traces = new Map(); this.luts = new Map(); this.courbes = new Map(); this.lots = new Map(); this.rendus = new Map(); this.coteFlux = 512;
+    this.progs = new Map(); this.cibles = new Map(); this.textes = new Map(); this.couples = new Map(); this.traces = new Map(); this.luts = new Map(); this.courbes = new Map(); this.lots = new Map(); this.rendus = new Map(); this.coteFlux = 512; this.mele = false; this.zone = null;
+    this.finesse = 1; // moins de 1 pendant la lecture et les gestes : le style des clips est calculé plus petit que l'écran, puis en entier à l'arrêt
     this.vide = this.creerTexture(1, 1, new Uint8Array(4)); // créée d'avance : la créer pendant une passe écraserait l'unité 0
   }
   detruire() { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); this.toile.width = this.toile.height = 1; }
@@ -71,8 +72,18 @@ export class Moteur {
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, cible?.fbo ?? null);
     if (vue) gl.viewport(...vue); else gl.viewport(0, 0, cible?.l ?? this.l, cible?.h ?? this.h);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const z = !vue && cible && this.zone, coupe = z && cible.l === z.l && cible.h === z.h;
+    if (coupe) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...z.r); } else if (cible && !vue && !this.mele) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]); // tout est redessiné : inutile de relire l'ancienne image
+    gl.drawArrays(gl.TRIANGLES, 0, 3); if (coupe) gl.disable(gl.SCISSOR_TEST);
   }
+  /** Ajoute aux couleurs déjà là au lieu de les remplacer. */
+  meler(oui, ...regle) { const gl = this.gl; this.mele = oui; if (oui) { gl.enable(gl.BLEND); gl.blendFunc(...regle); } else gl.disable(gl.BLEND); }
+  /** Vrai quand la puce a fini l'image d'avant. En commander une autre plus tôt ne ferait que prendre du retard sur la vidéo. */
+  pret() {
+    const gl = this.gl, f = this.jalon; if (!f) return true; if (!gl.isContextLost() && gl.getSyncParameter(f, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - this.jalonA < 500) return false;
+    gl.deleteSync(f); this.jalon = null; return true;
+  }
+  poserJalon() { const gl = this.gl; if (this.jalon) gl.deleteSync(this.jalon); this.jalon = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); this.jalonA = performance.now(); gl.flush(); }
   creerTexture(l, h, donnees = null, format = 'RGBA8', mip = false) {
     const gl = this.gl, t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -148,17 +159,17 @@ export class Moteur {
     return r;
   }
   /** Flou de mouvement : étale l'image le long du déplacement mesuré avec l'image voisine (img.voisin). */
-  flouMouvement(nom, img, clip, t) {
+  flouMouvement(nom, img, clip, t, version = 0) {
     const f = clip.flouMouv, v = img.voisin; if (!f?.force || f.image === false || !v?.tex || !this.flottant || Math.abs(v.dt) < 1e-4 || Math.abs(v.dt) > 0.25) return img;
-    const K = (f.force * 0.1 * Math.abs(vitesseA(clip, t))) / v.dt, cle = `${clip.id}|${v.cle}|${K.toFixed(4)}`, r = this.cible(`${nom}-mouv`, img.l, img.h);
-    if (r.cle !== cle || r.source !== img.tex) {
+    const K = (f.force * 0.1 * Math.abs(vitesseA(clip, t))) / v.dt, cle = `${clip.id}|${v.cle}|${K.toFixed(4)}`, r = this.cible(`${nom}-mouv`, img.l, img.h, 'RGBA8', true);
+    if (r.cle !== cle || r.source !== img.tex || r.version !== version || r.zone !== `${this.zone?.r}`) {
       const F = this.flux('mouv', img, v, 0, `${clip.id}|${v.cle}`, this.coteFlux), asp = img.l / img.h, l = Math.max(4, Math.round(F.l / 6)), h = Math.max(4, Math.round(F.h / 6));
       const m1 = this.cible('mouv-m1', l, h, 'RGBA16F'), m2 = this.cible('mouv-m2', l, h, 'RGBA16F');
       this.passe(S.VITESSE_MAX, m1, { uFlux: F, uPas: [1 / F.l, 1 / F.h], uAsp: asp, uVoisins: false });
       this.passe(S.VITESSE_MAX, m2, { uFlux: m1, uPas: [1 / l, 1 / h], uAsp: asp, uVoisins: true });
-      this.passe(S.FLOU_MOUVEMENT, r, { uTex: img, uFlux: F, uMax: m2, uK: K, uAsp: asp, uBorne: 0.16 }); r.cle = cle; r.source = img.tex;
+      this.passe(S.FLOU_MOUVEMENT, r, { uTex: img, uFlux: F, uMax: m2, uK: K, uAsp: asp, uBorne: 0.16 }); Object.assign(r, { cle, source: img.tex, version, zone: `${this.zone?.r}` }); this.mip(r.tex);
     }
-    return { tex: r.tex, l: r.l, h: r.h, masque: img.masque };
+    return { tex: r.tex, l: r.l, h: r.h, masque: img.masque, version: img.version };
   }
   /** Traînée : ce qui vient de passer s'efface peu à peu derrière le mouvement. */
   trainee(img, clip, t) {
@@ -173,8 +184,8 @@ export class Moteur {
   melanger(nom, A, B, t) {
     const gl = this.gl, r = this.cible(nom, A.l, A.h), v = { uRot: 0, uRect: [0, 0, 1, 1] };
     this.passe(S.COPIE, r, { uTex: A, ...v });
-    gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, t); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
-    this.passe(S.COPIE, r, { uTex: B, ...v }); gl.disable(gl.BLEND);
+    gl.blendColor(0, 0, 0, t); this.meler(true, gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+    this.passe(S.COPIE, r, { uTex: B, ...v }); this.meler(false);
     return r;
   }
   /** Écart de lumière moyen entre deux images de travail, de 0 à 1. */
@@ -228,8 +239,8 @@ export class Moteur {
     this.luts.set(id, x = { tex, n: l.n }); return x;
   }
   /** Flou doux. Travaille sur une image d'autant plus petite que le flou est grand. */
-  flouter(nom, img, rayon) {
-    const cote = TAILLES_FLOU.find((t) => t >= Math.min(1500, 5 / rayon)) ?? 1600, k = Math.min(1, cote / Math.max(img.l, img.h)), l = Math.max(2, Math.round(img.l * k)), h = Math.max(2, Math.round(img.h * k));
+  flouter(nom, img, rayon, max = 1600) {
+    const cote = Math.min(max, TAILLES_FLOU.find((t) => t >= Math.min(1500, 5 / rayon)) ?? 1600), k = Math.min(1, cote / Math.max(img.l, img.h)), l = Math.max(2, Math.round(img.l * k)), h = Math.max(2, Math.round(img.h * k));
     const a = this.cible(`${nom}1`, l, h), b = this.cible(`${nom}2`, l, h), asp = l / h;
     this.passe(S.COPIE, a, { uTex: img, uRot: 0, uRect: [0, 0, 1, 1] });
     for (let i = 0; i < 2; i++) {
@@ -261,12 +272,30 @@ export class Moteur {
     const gl = this.gl, texte = clip.genre === 'texte' || clip.genre === 'autocollant';
     const b = this.boite(clip, t, img.l, img.h), G = this.gestes(clip, t, img, b);
     if (!G && (b.opacite <= 0 || b.l < 0.5 || b.h < 0.5)) return;
-    let im = texte ? img : this.flouMouvement(`fx-${nom}`, img, clip, t); const rendu = !texte && (clip.rendu ?? this.renduPartout);
-    if (rendu) im = rendreIA(this, `ia-${nom}`, im, rendu, b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), clip.genre === 'image' ? clip.media : null, veutRelief(rendu) ? img.relief ?? reliefA(clip.media, clip.genre === 'image' ? 0 : tempsSource(clip, t)) : null);
+    const rendu = !texte && !img.pret && (clip.rendu ?? this.renduPartout), stab = texte ? null : correction(clip, t); let im = img;
+    if (rendu || (!texte && clip.flouMouv?.force > 0)) {
+      const agrandi = Math.max(b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), b.h / Math.max(1, img.h * (1 - clip.recadrage.h - clip.recadrage.b))), base = this.reduire(`pt-${nom}`, img, agrandi); this.lourd = true;
+      this.zone = !G && !stab && !b.rot && !(clip.effets?.length) ? this.visible(clip, b, base) : null;
+      im = this.flouMouvement(`fx-${nom}`, base, clip, t, img.version);
+      if (rendu) im = rendreIA(this, `ia-${nom}`, im, rendu, (agrandi * img.l) / im.l, clip.genre === 'image' ? clip.media : img.version ? `${clip.id}|${img.version}` : null, veutRelief(rendu) ? img.relief ?? reliefA(clip.media, clip.genre === 'image' ? 0 : img.s ?? tempsSource(clip, t)) : null, img);
+      this.zone = null;
+    }
     im = this.traiter(`fx-${nom}`, im, clip, t);
     if (!texte) im = this.trainee(im, clip, t);
     if (b.flou > 0.01) im = this.flouter(`anim-${nom}`, im, b.flou * (texte ? 0.22 : 0.05));
-    this.coller(cible, clip, im, G ?? [b], texte, texte ? null : correction(clip, t), b, t);
+    this.coller(cible, clip, im, G ?? [b], texte, stab, b, t);
+  }
+  /** Image ramenée à la taille où le style est calculé : celle de l'écran en aperçu, 1920 points au plus à l'export. Au-delà, on paierait des points que personne ne voit. */
+  reduire(nom, img, agrandi) {
+    const cote = Math.max(img.l, img.h), vise = Math.ceil(Math.max(480, Math.min(1920, cote * agrandi * this.finesse)) / 64) * 64, k = vise / cote; if (k > 0.93) return img;
+    const l = Math.max(2, Math.round(img.l * k)), h = Math.max(2, Math.round(img.h * k)), r = this.cible(nom, l, h, 'RGBA8', true), cle = img.version && `${img.version}|${l}`; if (!cle || r.cle !== cle) { this.passe(S.REDUIRE, r, { uTex: img, uPas: [1 / l, 1 / h] }); this.mip(r.tex); r.cle = cle; }
+    return { tex: r.tex, l, h, masque: img.masque, voisin: img.voisin, version: img.version };
+  }
+  /** Partie de l'image vraiment montrée, avec une marge : en 9:16, les deux tiers d'une vidéo large sont hors de l'écran. */
+  visible(clip, b, im) {
+    const r = clip.recadrage, bout = (centre, taille, ecran, miroir, de, large) => { let u = Math.max(0, Math.min(1, 0.5 - centre / taille)), v = Math.max(0, Math.min(1, (ecran - centre) / taille + 0.5)); if (miroir) [u, v] = [1 - v, 1 - u]; return [de + u * large, de + v * large]; };
+    const [x0, x1] = bout(b.cx, b.l, this.l, !clip.miroirH !== !b.retourne[0], r.g, 1 - r.g - r.d), [y0, y1] = bout(b.cy, b.h, this.h, !clip.miroirV !== !b.retourne[1], r.h, 1 - r.h - r.b), m = 0.08, X0 = Math.max(0, x0 - m), X1 = Math.min(1, x1 + m), Y0 = Math.max(0, y0 - m), Y1 = Math.min(1, y1 + m);
+    if (X1 <= X0 || Y1 <= Y0 || (X1 - X0) * (Y1 - Y0) > 0.85) return null; const x = Math.floor(X0 * im.l), y = Math.floor(Y0 * im.h); return { l: im.l, h: im.h, r: [x, y, Math.ceil(X1 * im.l) - x, Math.ceil(Y1 * im.h) - y] };
   }
   /** Colle une image traitée sur la scène, avec masque, coins, bordure et fusion. */
   coller(cible, clip, im, poses, texte, stab, b, t) {
@@ -277,14 +306,14 @@ export class Moteur {
       fond = this.cible('copie', cible.l, cible.h);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, cible.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fond.fbo);
       gl.blitFramebuffer(0, 0, cible.l, cible.h, 0, 0, cible.l, cible.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    } else { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
+    } else this.meler(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.passe(poses.length > 1 ? S.CALQUE_GESTE : S.CALQUE, cible, {
       uTex: im, uFond: fond, uTexTaille: [im.l, im.h], uScene: [this.l, this.h], uPose: P, uTour: R, uN: poses.length, uOpacite: 1, uVolet: b.volet,
       uMiroir: [!clip.miroirH !== !b.retourne[0] ? 1 : 0, !clip.miroirV !== !b.retourne[1] ? 1 : 0], uCadre: [r.g, r.h, 1 - r.g - r.d, 1 - r.h - r.b], uFusion: fusion,
       uForme: m ? FORMES[m.forme] ?? 0 : 0, uMasqueP: m ? [m.x, m.y, m.l, m.h] : [0, 0, 1, 1], uMasqueQ: m ? [m.rot * Math.PI / 180, m.douceur, m.inverse ? 1 : 0] : [0, 0, 0],
       uCoins: [clip.coins ?? 0, clip.bord ?? 0], uBordC: rvb(clip.bordCouleur ?? '#ffffff'), uStabilise: !!stab, uStab: stab ?? [0, 0, 0, 1], uFin: !texte && b.l > im.l * 1.05,
     });
-    gl.disable(gl.BLEND);
+    this.meler(false);
   }
 
   imageTexte(clip, t) {
@@ -301,7 +330,7 @@ export class Moteur {
 
   /** Dessine le projet à l'instant t. `images(clip, temps)` fournit {tex, l, h, masque} ou null. */
   rendre(p, t, images, { nettete = 0, rendu = null } = {}) {
-    this.renduPartout = rendu;
+    this.renduPartout = rendu; this.lourd = false; this.zone = null;
     this.numero = (this.numero ?? 0) + 1; this.plein = p.fond.type === 'remplir' ? new Set(p.principale.map((c) => c.id)) : null;
     const W = this.l, H = this.h, scene = this.cible('scene', W, H), fond = [...rvb(p.fond.couleur), 1];
     const principal = (cible, clip, nom) => {

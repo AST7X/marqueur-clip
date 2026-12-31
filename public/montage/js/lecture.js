@@ -16,33 +16,35 @@ export class Lecteur {
   constructor(moteur, auChangement, auProbleme = () => {}) {
     this.moteur = moteur; this.auChangement = auChangement; this.auProbleme = auProbleme;
     this.videos = new Map(); this.images = new Map(); this.libres = []; this.visibles = new Set(); this.numero = 0; this.version = 0;
-    this.t = 0; this.numeroPaire = 0; this.joue = false; this.attente = null; this.p = null; this.bilan = { sauts: 0, vitesses: 0, images: 0 };
+    this.t = 0; this.numeroPaire = 0; this.compte = 0; this.joue = false; this.attente = null; this.p = null; this.bilan = { sauts: 0, vitesses: 0, images: 0 };
   }
   // ---------- Images ----------
   fournir = (clip, local) => {
     const m = medias.get(clip.media); if (!m) return null;
     if (m.genre === 'image') {
       let x = this.images.get(m.id);
-      if (!x) this.images.set(m.id, x = { tex: this.moteur.envoyer(null, m.image, true), l: m.largeur, h: m.hauteur, source: m.image });
+      if (!x) this.images.set(m.id, x = { tex: this.moteur.envoyer(null, m.image, true), l: m.largeur, h: m.hauteur, source: m.image, version: `i${m.id}` });
       return clip.detourage ? { ...x, masque: this.masque(clip, x, m.image, 'image') } : x;
     }
     const fin = Math.max(0, m.duree - 0.5 / borner(m.ips || 30, 10, 60)), brut = tempsSource(clip, local), s = borner(brut, 0, fin), x = this.video(clip, m, s), v = x.el, ici = performance.now();
     x.vu = ici; x.numero = this.numero; x.voulu = s; x.instant = this.t; x.clip = clip; x.vitesse = vitesseA(clip, local);
+    x.fin = fin; const tenue = !this.joue && x.tex && x.tenue !== undefined && Math.abs(x.tenue - s) < 0.004; if (!this.joue && !tenue) x.tenue = undefined; // à la pause, l'image affichée reste : la vidéo, elle, s'arrête parfois un peu plus loin
     x.fige = brut < 0 || brut > fin; // autour d'une transition, la première ou la dernière image reste affichée
     if (v.readyState < 1 && ici - x.ouvert > 4000) this.reparer(x);
-    if (this.joue && !x.fige) this.suivre(x, fin); else { if (!v.paused) v.pause(); if (!this.joue || Math.abs(v.currentTime - s) > 0.1) this.chercher(x, s); }
-    if (v.readyState >= 2 && v.videoWidth && !(v.seeking && x.tex) && (x.temps !== v.currentTime || !x.tex)) {
-      const net = clip.flouMouv?.force > 0, exact = net && this.joue && ici - (x.precisVu ?? -1e9) < 250 ? x.precis : v.currentTime;
-      if (net && x.tex && x.exact !== undefined && Math.abs(exact - x.exact) > 0.004) { [x.tex, x.texAvant] = [x.texAvant ?? null, x.tex]; x.avant = x.exact; } // l'image d'avant sert à mesurer le mouvement
-      if (!net || !x.tex || x.exact !== exact || !this.joue) x.tex = this.moteur.envoyer(x.tex, v);
-      x.exact = net ? exact : undefined; x.l = v.videoWidth; x.h = v.videoHeight; x.temps = v.currentTime; x.image = v.currentTime;
-      if (clip.detourage) x.masque = this.masque(clip, x, v, v.currentTime);
-    } else if (clip.detourage && x.tex && !x.masque) x.masque = this.masque(clip, x, v, v.currentTime);
+    if (this.joue && !x.fige) this.suivre(x, fin); else { if (!v.paused) v.pause(); if (!tenue && (!this.joue || Math.abs(v.currentTime - s) > 0.1)) this.chercher(x, s); }
+    if (!tenue && v.readyState >= 2 && v.videoWidth && !(v.seeking && x.tex) && (x.temps !== v.currentTime || !x.tex)) {
+      const net = clip.flouMouv?.force > 0, exact = this.joue && ici - (x.precisVu ?? -1e9) < 250 ? x.precis : v.currentTime; x.temps = v.currentTime;
+      if (!x.tex || x.exact !== exact || !this.joue) { // la même image n'est pas renvoyée deux fois à la puce
+        if (net && x.tex && x.exact !== undefined && Math.abs(exact - x.exact) > 0.004) { [x.tex, x.texAvant] = [x.texAvant ?? null, x.tex]; x.avant = x.exact; } // l'image d'avant sert à mesurer le mouvement
+        x.tex = this.moteur.envoyer(x.tex, v); x.version = ++this.compte; x.exact = x.image = x.s = exact; x.l = v.videoWidth; x.h = v.videoHeight;
+        if (clip.detourage) x.masque = this.masque(clip, x, v, exact);
+      }
+    } else if (clip.detourage && x.tex && !x.masque) x.masque = this.masque(clip, x, v, x.exact);
     // Tant que la bonne image n'est pas arrivée, la vignette la plus proche vaut mieux que du noir ou une image d'ailleurs
     const pas = m.vignettes?.pas ?? 1;
     if (!clip.detourage && (!x.tex || Math.abs(x.image - s) > Math.max(this.joue ? 1.5 : 0.4, pas * 0.8))) { const r = this.secours(x, m, s); if (r) return r; }
     if (clip.flouMouv?.force > 0 && x.tex) x.voisin = this.voisin(clip, m, x, s); else x.voisin = null;
-    const nette = x.tex && this.nette(m, x, s); return nette ? { ...x, tex: nette.tex, l: nette.l, h: nette.h } : x.tex ? x : null;
+    const nette = x.tex && this.nette(m, x, s); return nette ? { ...x, tex: nette.tex, l: nette.l, h: nette.h, version: nette.version } : x.tex ? x : null;
   };
   /** En pause : l'image exacte de la vidéo d'origine, en pleine définition, remplace celle de la version légère dès qu'elle est décodée. */
   nette(m, x, s) {
@@ -55,13 +57,13 @@ export class Lecteur {
     const utile = () => !this.joue && x.attendue === s && x.el.braise === x; if (!utile()) return;
     this.originaux ??= new Map(); let z = this.originaux.get(m.id);
     if (!z) { if (this.originaux.size > 1) { const [id, vieux] = this.originaux.entries().next().value; this.originaux.delete(id); vieux.e.dispose(); } const e = ouvrirEntree(m); this.originaux.set(m.id, z = { e, sink: new MB.VideoSampleSink(await e.getPrimaryVideoTrack()) }); }
-    const q = await z.sink.getSample(s + 1e-4); if (!q) return; if (!utile()) { q.close(); return; }
+    const q = await z.sink.getSample((x.tenue === undefined ? s : x.exact) + 1e-3); if (!q) return; if (!utile()) { q.close(); return; }
     const k = Math.min(1, 2560 / Math.max(q.displayWidth, q.displayHeight)), f = document.createElement('canvas'); f.width = Math.round(q.displayWidth * k); f.height = Math.round(q.displayHeight * k); q.draw(f.getContext('2d'), 0, 0, f.width, f.height); q.close();
-    x.pleine = { s, tex: this.moteur.envoyer(x.pleine?.tex ?? null, f, true), l: f.width, h: f.height }; f.width = 1; this.auChangement();
+    x.pleine = { s, tex: this.moteur.envoyer(x.pleine?.tex ?? null, f, true), l: f.width, h: f.height, version: ++this.compte }; f.width = 1; this.auChangement();
   }
   /** Image voisine de celle affichée, pour le flou de mouvement : la précédente en lecture, la suivante (décodée à part) en pause. */
   voisin(clip, m, x, s) {
-    if (this.joue) { const dt = x.avant - x.exact; return x.texAvant && Math.abs(dt) < 0.2 ? { tex: x.texAvant, l: x.l, h: x.h, dt, cle: `${m.id}|${x.exact}|${x.avant}` } : null; }
+    if (this.joue || (x.tenue !== undefined && x.texAvant)) { const dt = x.avant - x.exact; return x.texAvant && Math.abs(dt) < 0.2 ? { tex: x.texAvant, l: x.l, h: x.h, dt, cle: `${m.id}|${x.exact}|${x.avant}` } : null; }
     const p = x.paire; if (p && Math.abs(p.s - s) < 0.002) return p.dt ? { tex: p.tex, l: p.l, h: p.h, dt: p.dt, cle: `${m.id}|p${p.n}` } : null;
     if (!x.cherche) { x.cherche = true; this.decoderPaire(m, x, s).catch((e) => { console.warn('Flou de mouvement', e); x.paire = { s, tex: x.paire?.tex, dt: 0 }; }).finally(() => { x.cherche = false; this.auChangement(); }); }
     return null;
@@ -81,7 +83,7 @@ export class Lecteur {
   }
   secours(x, m, s) {
     const v = m.vignettes, i = v && Math.min(Math.round(m.duree / v.pas) - 1, Math.floor(s / v.pas)); if (!v?.liste[i]) return null;
-    x.sec ??= {}; if (x.sec.i !== i || x.sec.media !== m.id) { x.sec.tex = this.moteur.envoyer(x.sec.tex, v.liste[i]); Object.assign(x.sec, { i, media: m.id, l: v.l, h: v.h }); }
+    x.sec ??= {}; if (x.sec.i !== i || x.sec.media !== m.id) { x.sec.tex = this.moteur.envoyer(x.sec.tex, v.liste[i]); Object.assign(x.sec, { i, media: m.id, l: v.l, h: v.h, version: ++this.compte }); }
     return x.sec;
   }
   /** En pause : va à l'image demandée. On compare à la dernière demande, car l'appareil arrondit la position obtenue. */
@@ -187,7 +189,7 @@ export class Lecteur {
   }
   toutOublier() { this.pause(); for (const id of [...this.videos.keys()]) this.oublier(id); for (const x of this.images.values()) this.moteur.gl.deleteTexture(x.tex); this.images.clear(); this.prep = null; for (const z of [...(this.puits?.values() ?? []), ...(this.originaux?.values() ?? [])]) z.e.dispose(); this.puits = this.originaux = null; }
   /** Après une perte de la puce graphique : toutes les images sont à renvoyer. */
-  changerMoteur(moteur) { this.moteur = moteur; this.images.clear(); for (const x of this.videos.values()) Object.assign(x, { tex: null, texMasque: null, masque: null, cleMasque: null, sec: null, image: NaN, temps: NaN, texAvant: null, exact: undefined, paire: null, voisin: null, pleine: null, attendue: undefined }); this.auChangement(); }
+  changerMoteur(moteur) { this.moteur = moteur; this.images.clear(); for (const x of this.videos.values()) Object.assign(x, { tex: null, texMasque: null, masque: null, cleMasque: null, tenue: undefined, sec: null, image: NaN, temps: NaN, texAvant: null, exact: undefined, paire: null, voisin: null, pleine: null, attendue: undefined }); this.auChangement(); }
   /** Au retour dans l'appli : redemande les images, Safari les a parfois vidées. */
   reveiller() { for (const x of this.videos.values()) Object.assign(x, { demande: undefined, temps: NaN }); this.auChangement(); }
   dessiner() {
@@ -224,6 +226,8 @@ export class Lecteur {
   }
   /** Lecteur du clip principal, s'il montre vraiment la vidéo. */
   get pilote() { for (const x of this.videos.values()) if (x.numero === this.numero && x.clip && !x.fige && !x.refus && x.tex && this.p.principale.includes(x.clip)) return x; return null; }
+  /** Images par seconde de la vidéo la plus rapide à l'écran. */
+  get cadence() { let n = 30; for (const x of this.videos.values()) if (x.numero === this.numero) n = Math.max(n, medias.get(x.media)?.ips ?? 30); return n; }
   /** À appeler à chaque image pendant la lecture ; renvoie false quand le montage est fini. */
   avancer() {
     const ici = performance.now();
@@ -245,6 +249,7 @@ export class Lecteur {
   pause() {
     if (!this.joue) return;
     const x = this.pilote; if (x && this.t < dureeProjet(this.p) - 0.02 && Math.abs(x.image - x.voulu) < 1.5 * Math.max(1, x.vitesse)) this.t = borner(x.instant + (x.image - x.voulu) / Math.max(0.05, x.vitesse), x.clip.debut, finClip(x.clip) - 0.01); // on s'arrête sur l'image qu'on voit
+    for (const y of this.videos.values()) y.tenue = y.numero === this.numero && y.tex && y.clip && !y.fige && Math.abs(y.image - y.voulu) < 0.5 ? borner(tempsSource(y.clip, this.t - y.clip.debut), 0, y.fin) : undefined;
     const b = this.bilan, s = (performance.now() - b.depart) / 1000; if (s > 1.5) this.dernierBilan = `compteur ${Math.round(((this.t - b.t) / s) * 100)} %, vidéo ${x?.precis > b.precis ? Math.round(((x.precis - b.precis) / s / Math.max(0.05, x.vitesse)) * 100) : '?'} %, départ ${Math.round(b.depart - b.debut)} ms, ${Math.round(b.images / s)} images par seconde, ${b.vitesses} changements de vitesse, ${b.sauts} sauts, son ${this.fige ? 'de secours' : this.origine === undefined ? 'absent' : 'normal'}`;
     this.joue = false; this.attente = null; this.couperSon(); this.ctx?.suspend().catch(() => {}); // un son laissé en marche se fige quand on passe par une autre appli
     for (const x of this.videos.values()) { x.el.pause(); x.demande = undefined; }

@@ -19,6 +19,7 @@ require('./commun.cjs')({
     await page.mouse.move(q.x + 8, q.y + 30); await page.mouse.down(); await page.mouse.move(q.x + 8 - b.width / 2, q.y + 30, { steps: 5 }); await page.mouse.up();
     proche(await app(() => app.outilsTests.P.dureeClip(app.p.principale[0])), 0.5, 0.08, 'rogné');
     await page.keyboard.press('Control+z');
+    await page.waitForTimeout(300); // la frise a fini de glisser
     const [un, deux] = await app(() => app.p.principale.map((c) => c.id)), d2 = await page.locator('.r-principale .clip >> nth=1').boundingBox();
     await page.mouse.move(d2.x + 60, d2.y + 30); await page.mouse.down(); await page.mouse.move(d2.x - 300, d2.y + 30, { steps: 8 }); await page.mouse.up();
     assert.deepEqual(await app(() => app.p.principale.map((c) => c.id)), [deux, un]);

@@ -37,9 +37,11 @@ export async function cadrer(p, clips = p.principale) {
   for (const c of clips) {
     const m = medias.get(c.media); if (!m?.largeur) continue; const b = p.fond.bandes === false ? null : await trouverBandes(m).catch((e) => { console.warn('Bandes noires', e); return null; });
     if (b && neuf(c.recadrage)) { c.recadrage = { ...b, auto: true }; change = true; } else if (!b && c.recadrage.auto) { c.recadrage = { g: 0, d: 0, h: 0, b: 0 }; change = true; }
-    if (p.fond.type !== 'remplir' || c.cles?.length) continue; const r = c.recadrage, R = rapport(p, medias), a = (m.largeur * (1 - r.g - r.d)) / (m.hauteur * (1 - r.h - r.b)), avant = `${c.echelle}|${c.x}|${c.y}`;
-    if (c.echelle < 1) { c.echelle = 1; c.x = c.y = 0; } const jx = (Math.max(1, a / R) * c.echelle - 1) / 2, jy = (Math.max(1, R / a) * c.echelle - 1) / 2; if (!c.rot) { c.x = Math.min(jx, Math.max(-jx, c.x)); c.y = Math.min(jy, Math.max(-jy, c.y)); }
-    if (avant !== `${c.echelle}|${c.x}|${c.y}`) change = true;
+    if (p.fond.type !== 'remplir') continue; const r = c.recadrage, R = rapport(p, medias), a = (m.largeur * (1 - r.g - r.d)) / (m.hauteur * (1 - r.h - r.b)), lire = () => JSON.stringify([c, ...(c.cles ?? [])].map((k) => [k.echelle, k.x, k.y])), avant = lire();
+    for (const k of [c, ...(c.cles ?? [])]) { // le clip, et chacun de ses points d'animation
+      if (k.echelle < 1) { k.echelle = 1; k.x = k.y = 0; } const jx = (Math.max(1, a / R) * k.echelle - 1) / 2, jy = (Math.max(1, R / a) * k.echelle - 1) / 2; if (!k.rot) { k.x = Math.min(jx, Math.max(-jx, k.x)); k.y = Math.min(jy, Math.max(-jy, k.y)); }
+    }
+    if (avant !== lire()) change = true;
   }
   return change;
 }

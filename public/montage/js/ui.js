@@ -4,6 +4,7 @@ import { ICONES } from './icones.js';
 export const TACTILE = matchMedia('(pointer: coarse)').matches;
 export const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+const insecable = (x) => x.replace(/ ([:;!?»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
 /** h('div.classe', { attributs, onclick }, ...enfants) */
 export function h(sel, attrs = {}, ...enfants) {
   const [tag, ...cl] = sel.split('.'), e = document.createElement(tag || 'div');
@@ -16,7 +17,7 @@ export function h(sel, attrs = {}, ...enfants) {
     else e.setAttribute(k, v === true ? '' : v);
   }
   // Dans les phrases, la ponctuation double ne passe jamais seule à la ligne
-  const phrase = (x) => (typeof x === 'string' && (tag === 'p' || tag === 'small') ? x.replace(/ ([:;!?»])/g, '\u00a0$1').replace(/« /g, '«\u00a0') : x);
+  const phrase = (x) => (typeof x === 'string' && (tag === 'p' || tag === 'small') ? insecable(x) : x);
   e.append(...enfants.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false).map(phrase));
   return e;
 }
@@ -64,12 +65,21 @@ export function bloc(titre, contenu, { cle = titre, ouvert = false, actif = fals
 /** Boutons ronds à bascule : [[actif, icone, nom, fait]]. */
 export const bascules = (l) => h('div.bascules', { role: 'group' }, l.map(([actif, ic, nom, fait]) => h('button', { type: 'button', 'aria-pressed': String(!!actif), 'aria-label': nom, title: nom, onclick: fait }, typeof ic === 'string' && ICONES[ic] ? icone(ic) : h('span', {}, ic))));
 
+const CALME = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+/** Petit mouvement qui montre ce qui vient de changer. Ne fait rien si l'appareil demande moins d'animations. */
+export const bouger = (e, images, duree = 240) => { if (!e || CALME?.matches || !e.animate) return null; return e.animate(images, { duration: duree, easing: 'cubic-bezier(.2,.8,.25,1)' }); };
+/** Fait f(), puis fait glisser e de sa place d'avant à sa nouvelle place. */
+export function glisserVers(e, f, duree = 260) {
+  const a = e.getBoundingClientRect(); f(); const b = e.getBoundingClientRect(); if (!a.width || !b.width || (Math.abs(a.width - b.width) < 2 && Math.abs(a.top - b.top) < 2)) return;
+  bouger(e, [{ transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px,${a.top + a.height / 2 - b.top - b.height / 2}px) scale(${a.width / b.width})` }, { transform: 'none' }], duree);
+}
+
 let minuteur;
 export function message(texte, { erreur = false, action, duree } = {}) {
   const m = document.querySelector('#message');
-  m.replaceChildren(h('span', {}, texte), action ? h('button', { type: 'button', onclick: () => { action[1](); m.hidden = true; } }, action[0]) : '');
-  m.classList.toggle('erreur', erreur); m.hidden = false;
-  clearTimeout(minuteur); minuteur = setTimeout(() => { m.hidden = true; }, duree ?? (erreur ? 9000 : 3500));
+  m.replaceChildren(h('span', {}, insecable(texte)), action ? h('button', { type: 'button', onclick: () => { action[1](); m.hidden = true; } }, action[0]) : '');
+  m.classList.toggle('erreur', erreur); if (m.hidden) { m.hidden = false; bouger(m, [{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], 200); }
+  clearTimeout(minuteur); minuteur = setTimeout(() => { const x = bouger(m, [{ opacity: 1 }, { opacity: 0 }], 160); if (x) x.onfinish = () => { m.hidden = true; }; else m.hidden = true; }, duree ?? (erreur ? 9000 : 3500));
 }
 const TRAITS = [['M256 438L196 265L263 103', 'a'], ['M256 438L265 258L292 72', 'a'], ['M256 438L334 265L321 103', 'a'], ['M256 438L127 272L234 134', 'i'], ['M256 438L403 272L350 134', 'i']];
 const COEUR = [TRAITS[0], TRAITS[2]]; // flammes placées en travers : vu de côté, le logo reste plein

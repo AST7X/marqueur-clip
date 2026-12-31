@@ -1,6 +1,7 @@
 // Vignettes des grilles de choix : filtres, effets, transitions, textes et animations montrés pour de vrai.
 import * as P from './projet.js';
 import { h, icone } from './ui.js';
+import { enMain } from './allure.js';
 import { Moteur } from './moteur.js';
 import { TEXTE_BASE, dessinerTexte, etatTexte } from './texte.js';
 import { chargerPolice } from './polices.js';
@@ -12,7 +13,7 @@ const attentes = new WeakMap(), oeil = new IntersectionObserver((l) => { for (co
 export function quandVu(el, fn) { attentes.set(el, fn); oeil.observe(el); return el; }
 // Une vignette à la fois entre deux images, pour que le panneau reste fluide
 const file = []; let tourne = false;
-function tour() { const fin = performance.now() + 9; while (file.length && performance.now() < fin) file.shift()(); if (file.length) requestAnimationFrame(tour); else tourne = false; }
+function tour() { const fin = performance.now() + (enMain(180) ? 2 : 9); while (file.length && performance.now() < fin) file.shift()(); if (file.length) requestAnimationFrame(tour); else tourne = false; }
 const plusTard = (fn) => { file.push(fn); if (!tourne) { tourne = true; requestAnimationFrame(tour); } };
 
 // Une photo choisie pour chaque filtre et chaque effet : on voit ce que ça donne, même sur une image noire.

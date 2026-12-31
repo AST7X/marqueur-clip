@@ -4,14 +4,15 @@ import { RENDUS, RENDU_NEUTRE, reglagesRendu, veutRelief } from './rendu.js';
 import { grille, vignetteRendu } from './vignettes.js';
 import { comparer } from './panneau-couleur.js';
 import { medias } from './medias.js';
-import { reliefManquant } from './relief.js';
+import { reliefManquant, reliefAFaire } from './relief.js';
 import { analyserEnFond, enAnalyse } from './fond.js';
 import { cadrer } from './cadrage.js';
+import * as P from './projet.js';
 
 const CURSEURS = [['hdr', 'Force du 4K HDR'], ['reel', 'Réalisme'], ['photo', 'Couleurs de photo'], ['matiere', 'Arbres, herbe et matières'], ['brume', 'Brume au loin'], ['details', 'Détails'], ['contours', 'Effacer les contours noirs']], PLUS = [['lumiere', 'Lumière et ombres'], ['eclat', 'Éclat'], ['couleurs', 'Couleurs vives'], ['peinture', 'Textures lissées']];
 const aMesurer = (c) => { const m = medias.get(c.media); return m && veutRelief(c.rendu) && reliefManquant(m, c.de, c.a).length > 0; };
 /** Mesure en arrière-plan le relief des clips qui en ont besoin. À appeler dans l'appui. */
-const analyser = (clips) => analyserEnFond(clips.filter(aMesurer).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
+const analyser = (clips) => analyserEnFond(clips.filter((c) => medias.get(c.media) && veutRelief(c.rendu) && reliefAFaire(medias.get(c.media), c.de, c.a)).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
 export const renduia = {
   titre: 'Style DLSS 5', aide: 'Rend l’image réaliste : vraies feuilles sur les arbres, brins d’herbe, tissu, mèches de cheveux, roche et ciel bleu.', corps: (app) => {
     const c = app.clip; if (!c) return []; const r = c.rendu, refaire = () => { app.change(); app.panneau('renduia'); }, fin = () => app.change(), vif = () => app.rendreBientot();
@@ -20,7 +21,7 @@ export const renduia = {
     const partout = () => { for (const x of app.p.principale) if (x !== c) { x.rendu = structuredClone(c.rendu); if (x.genre === 'video') x.fluide = c.fluide; } app.change(); message('Le style DLSS 5 est réglé pareil sur tous les clips.', { action: ['Annuler', () => app.voyager(-1)] }); mesurer(app.p.principale); };
     return [interrupteur('Style DLSS 5', !!r, (v) => { c.rendu = v ? RENDU_NEUTRE() : null; refaire(); if (v) mesurer(); }),
       r && [grille(Object.entries(RENDUS).map(([k, x]) => [k, x.nom]), pareil, (k) => { Object.assign(r, reglagesRendu(k)); refaire(); mesurer(); }, vignetteRendu),
-        aMesurer(c) && (enAnalyse(c.media) ? h('p.aide.encours', {}, 'Analyse en cours : continue ton montage, le réalisme apparaîtra tout seul. Tu peux aussi passer à une autre appli. Si ton téléphone met l’analyse en pause, elle reprend à ton retour.')
+        aMesurer(c) && (enAnalyse(c.media) ? h('p.aide.encours', {}, 'Analyse en cours : continue ton montage, le réalisme apparaîtra tout seul. Si tu quittes Braise, l’analyse se met en pause et reprend au même endroit à ton retour.')
           : h('div.actions', {}, bouton('Analyser le clip', () => mesurer(), { classe: 'principal' }), h('p.aide', {}, 'Le réalisme apparaît après l’analyse. Sinon, elle se fera pendant l’export.'))),
         CURSEURS.map(reglette), h('details', {}, h('summary', {}, 'Autres réglages'), PLUS.map(reglette)),
         veutRelief(r) && interrupteur('Protéger l’affichage du jeu', r.cadres !== false, (v) => { r.cadres = v; fin(); }, 'La carte, la vie et les armes restent nettes et lisibles.'),
@@ -36,7 +37,7 @@ export const renduia = {
 export const styletiktok = {
   titre: 'Style TikTok', aide: 'Vidéo verticale, couleurs fortes, lueur douce et netteté, prête pour la 4K à 120 images par seconde.', corps: (app) => {
     const p = app.p, oui = p.finition > 0, refaire = () => { app.change(); app.panneau('styletiktok'); };
-    const mettre = async (v) => { p.finition = v ? 1 : 0; if (v) { p.format = '9:16'; if (!p.fond.choisi) p.fond.type = 'remplir'; await cadrer(p); } if (app.p === p) refaire(); };
+    const mettre = async (v) => { p.finition = v ? 1 : 0; if (v) { P.changerFormat(p, '9:16'); await cadrer(p); } if (app.p === p) refaire(); };
     return [interrupteur('Style TikTok', oui, mettre, 'Passe le montage en 9:16 et applique le style à toute la vidéo.'),
       oui && [curseur('Force', { min: 0.05, max: 1, valeur: p.finition, defaut: 1, change: (v) => { p.finition = v; app.rendreBientot(); }, fin: () => app.change() }),
         h('p.aide', {}, 'À l’export, quand l’action est trop rapide, la vraie image est gardée à la place d’une image créée.'),

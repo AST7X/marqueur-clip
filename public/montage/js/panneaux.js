@@ -22,8 +22,17 @@ import { renduia, styletiktok } from './panneau-rendu.js';
 // ---------- Barre d'outils ----------
 export function outils(app) {
   const c = app.clip, o = (id, nom, ic, fait, plus) => ({ id, nom, ic, fait, ...plus });
+  if (app.mode === 'couper') return [
+    o('finir', 'Terminé', 'ok', () => app.couper(false)),
+    o('diviser', 'Couper ici', 'diviser', () => app.couperIci(), { fort: true, titre: 'Coupe à l’endroit de la ligne blanche' }),
+    o('supprimer', 'Supprimer', 'supprimer', () => app.supprimerMorceau(), { titre: 'Enlève le morceau choisi' }),
+    o('transition', 'Transition', 'transition', () => app.transitionIci(), { titre: 'Entre deux morceaux, à la coupe la plus proche' }),
+    o('avant', 'Enlever avant', 'avant', () => app.rognerIci('avant'), { titre: 'Enlève le début du morceau, jusqu’à la ligne blanche' }),
+    o('apres', 'Enlever après', 'apres', () => app.rognerIci('apres'), { titre: 'Enlève la fin du morceau, après la ligne blanche' }),
+  ];
   if (!c) return [
     o('ajouter', 'Ajouter', 'plus', () => app.importer('principale')),
+    o('couper', 'Couper', 'diviser', () => app.couper(true), { titre: 'Coupe la vidéo, enlève des parties, ajoute des transitions' }),
     o('renduia', 'Style DLSS 5', 'renduia', () => { const x = P.principaleA(app.p, app.t)?.a ?? app.p.principale[0]; if (!x) return message('Ajoute d’abord une vidéo.'); app.selectionner(x.id); app.panneau('renduia'); }, { titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
     o('pardessus', 'Par-dessus', 'calque', () => app.importer('calque'), { titre: 'Ajoute une vidéo ou une image par-dessus la vidéo principale' }),
     o('texte', 'Texte', 'texte'),
@@ -181,7 +190,7 @@ export const PANNEAUX = { renduia, styletiktok,
   },
   format: {
     titre: 'Format de la vidéo', corps: (app) => { const p = app.p, recadrer = async () => { await cadrer(p); app.change(); if (app.p === p) app.panneau('format'); }; requestAnimationFrame(() => document.querySelector('.formats [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return [
-      h('div.formats', {}, Object.entries(P.FORMATS).map(([k, nom]) => { const [l, H] = k === 'original' ? [3, 3] : k.split(':').map(Number), q = 28 / Math.max(l, H); return h('button', { type: 'button', 'aria-pressed': String(p.format === k), onclick: () => { p.format = k; if (!p.fond.choisi) p.fond.type = k === 'original' ? 'couleur' : 'remplir'; recadrer(); } }, h(`i${k === 'original' ? '.origine' : ''}`, { style: `width:${l * q}px;height:${H * q}px` }), h('strong', {}, k === 'original' ? 'Origine' : k), h('small', {}, nom)); })),
+      h('div.formats', {}, Object.entries(P.FORMATS).map(([k, nom]) => { const [l, H] = k === 'original' ? [3, 3] : k.split(':').map(Number), q = 28 / Math.max(l, H); return h('button', { type: 'button', 'aria-pressed': String(p.format === k), onclick: () => { P.changerFormat(p, k); recadrer(); } }, h(`i${k === 'original' ? '.origine' : ''}`, { style: `width:${l * q}px;height:${H * q}px` }), h('strong', {}, k === 'original' ? 'Origine' : k), h('small', {}, nom)); })),
       h('h3', {}, 'Si la vidéo n’a pas cette forme'), h('div.cadrage', {}, choix([['remplir', 'Remplir', 'zoomée'], ['flou', 'Bords flous', 'vidéo entière'], ['couleur', 'Bords unis', 'vidéo entière']], p.fond.type, (v) => { Object.assign(p.fond, { type: v, choisi: true }); recadrer(); })),
       p.principale.some((c) => medias.get(c.media)?.bandes) && interrupteur('Couper les bandes noires', p.fond.bandes !== false, (v) => { p.fond.bandes = v; recadrer(); }, 'Ta vidéo a des bandes noires autour de l’image. Sans elles, l’image prend toute la place.'),
       p.fond.type === 'remplir' && h('p.aide', {}, 'Fais glisser la vidéo dans l’image pour choisir ce qu’on voit.'),

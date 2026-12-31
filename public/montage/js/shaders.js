@@ -20,6 +20,10 @@ void main(){ vec2 p = uRect.xy + uv*uRect.zw;
   if(uRot==90) p = vec2(p.y,1.-p.x); else if(uRot==180) p = 1.-p; else if(uRot==270) p = vec2(1.-p.y,p.x);
   sortie = texture(uTex,p); }`;
 
+/** Réduit une image sans crénelage. */
+export const REDUIRE = `${TETE}
+uniform sampler2D uTex; uniform vec2 uPas; void main(){ vec4 s=vec4(0); for(int j=-1;j<=1;j+=2) for(int i=-1;i<=1;i+=2) s+=textureLod(uTex,uv+vec2(i,j)*uPas*.25,0.); sortie=s*.25; }`;
+
 export const FLOU = `${TETE}
 uniform sampler2D uTex; uniform vec2 uPas;
 void main(){ vec4 s=vec4(0); float n=0.;
