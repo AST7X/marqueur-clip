@@ -7,6 +7,7 @@ import { correction } from './stabilisation.js';
 import { medias } from './medias.js';
 import { rendreIA, veutRelief } from './rendu.js';
 import { reliefA } from './relief.js';
+import { styleVif } from './apercu-vif.js';
 
 export const FUSIONS = { normal: 0, produit: 1, ecran: 2, ajout: 3, incrustation: 4, sombre: 5, clair: 6, difference: 7, douce: 8, eclat: 9, brulage: 10, dure: 11, exclusion: 12, retrait: 13, teinte: 14 };
 const FORMES = { cercle: 1, rectangle: 2, lineaire: 3, bande: 4, coeur: 5, etoile: 6, triangle: 7, losange: 8, hexagone: 9 };
@@ -23,7 +24,8 @@ export class Moteur {
     this.flottant = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
     this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     gl.bindVertexArray(gl.createVertexArray());
-    this.progs = new Map(); this.cibles = new Map(); this.textes = new Map(); this.couples = new Map(); this.traces = new Map(); this.luts = new Map(); this.courbes = new Map(); this.lots = new Map(); this.rendus = new Map(); this.coteFlux = 512; this.mele = false; this.zone = null;
+    this.progs = new Map(); this.cibles = new Map(); this.textes = new Map(); this.couples = new Map(); this.traces = new Map(); this.luts = new Map(); this.courbes = new Map(); this.lots = new Map(); this.rendus = new Map(); this.coteFlux = 512; this.mele = false; this.direct = false; // direct : le style tient en une étape, pour une lecture fluide
+    this.zone = null;
     this.finesse = 1; // moins de 1 pendant la lecture et les gestes : le style des clips est calculé plus petit que l'écran, puis en entier à l'arrêt
     this.vide = this.creerTexture(1, 1, new Uint8Array(4)); // créée d'avance : la créer pendant une passe écraserait l'unité 0
   }
@@ -245,9 +247,9 @@ export class Moteur {
     const cote = Math.min(max, TAILLES_FLOU.find((t) => t >= Math.min(1500, 5 / rayon)) ?? 1600), k = Math.min(1, cote / Math.max(img.l, img.h)), l = Math.max(2, Math.round(img.l * k)), h = Math.max(2, Math.round(img.h * k));
     const a = this.cible(`${nom}1`, l, h), b = this.cible(`${nom}2`, l, h), asp = l / h;
     this.passe(S.COPIE, a, { uTex: img, uRot: 0, uRect: [0, 0, 1, 1] });
-    for (let i = 0; i < 2; i++) {
-      this.passe(S.FLOU, b, { uTex: a, uPas: [(rayon / asp) / 4 / (i + 1), 0] });
-      this.passe(S.FLOU, a, { uTex: b, uPas: [0, rayon / 4 / (i + 1)] });
+    for (let i = 0; i < (this.direct ? 1 : 2); i++) { // en lecture fluide, un seul tour, un peu plus large
+      const r = this.direct ? rayon * 0.28 : rayon / 4 / (i + 1); this.passe(S.FLOU, b, { uTex: a, uPas: [r / asp, 0] });
+      this.passe(S.FLOU, a, { uTex: b, uPas: [0, r] });
     }
     return a;
   }
@@ -279,10 +281,11 @@ export class Moteur {
       const vrai = Math.max(b.l / Math.max(1, img.l * (1 - clip.recadrage.g - clip.recadrage.d)), b.h / Math.max(1, img.h * (1 - clip.recadrage.h - clip.recadrage.b))), agrandi = img.paire && clip.cles.length ? 2 ** (Math.ceil(Math.log2(vrai) * 4) / 4) : vrai; this.lourd = true;
       // Le style d'abord, le flou ensuite : les brins d'herbe et les feuilles filent avec le mouvement
       const styler = (x, s = null) => {
+        if (this.direct && rendu && clip.rendu && clip.genre === 'video') { const v = styleVif(this, `vf-${nom}`, x, clip, medias.get(clip.media), agrandi, s ?? x.s ?? tempsSource(clip, t)); if (v) return v; }
         const base = this.reduire(`pt-${nom}`, x, agrandi); if (!rendu) return base; this.zone = !G && !stab && !b.rot && !clip.effets?.length && !(img.paire && clip.cles.length) ? this.visible(clip, b, base) : null;
         const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}` : null, veutRelief(rendu) ? x.relief ?? reliefA(clip.media, clip.genre === 'image' ? 0 : s ?? x.s ?? tempsSource(clip, t)) : null, x); this.zone = null; return r;
       };
-      im = img.paire && rendu ? this.creerStylee(clip, img, nom, agrandi, styler) : styler(img); im = this.flouMouvement(`fx-${nom}`, { tex: im.tex, l: im.l, h: im.h, masque: im.masque, version: im.version, voisin: img.voisin, origine: img, stylee: !!rendu }, clip, t, img.version); // plus léger sur un clip stylé : l'herbe et les feuilles restent lisibles
+      im = img.paire && rendu ? this.creerStylee(clip, img, nom, agrandi, styler) : styler(img); if (!this.direct) im = this.flouMouvement(`fx-${nom}`, { tex: im.tex, l: im.l, h: im.h, masque: im.masque, version: im.version, voisin: img.voisin, origine: img, stylee: !!rendu }, clip, t, img.version); // plus léger sur un clip stylé : l'herbe et les feuilles restent lisibles
     }
     im = this.traiter(`fx-${nom}`, im, clip, t);
     if (!texte) im = this.trainee(im, clip, t);

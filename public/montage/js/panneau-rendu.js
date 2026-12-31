@@ -1,5 +1,5 @@
 // Panneau « Rendu IA » : image ultra réaliste, lumière et matières refaites, images créées, agrandissement par réseau de neurones. Et le style TikTok.
-import { h, bouton, curseur, interrupteur, message } from './ui.js';
+import { h, bouton, curseur, interrupteur, message, TACTILE } from './ui.js';
 import { RENDUS, RENDU_NEUTRE, reglagesRendu, veutRelief } from './rendu.js';
 import { grille, vignetteRendu } from './vignettes.js';
 import { comparer } from './panneau-couleur.js';
@@ -25,6 +25,7 @@ export const renduia = {
           : h('div.actions', {}, bouton('Analyser le clip', () => mesurer(), { classe: 'principal' }), h('p.aide', {}, 'Le réalisme apparaît après l’analyse. Sinon, elle se fera pendant l’export.'))),
         CURSEURS.map(reglette), h('details', {}, h('summary', {}, 'Autres réglages'), PLUS.map(reglette)),
         veutRelief(r) && interrupteur('Protéger l’affichage du jeu', r.cadres !== false, (v) => { r.cadres = v; fin(); }, 'La carte, la vie et les armes restent nettes et lisibles.'),
+        TACTILE && c.genre === 'video' && interrupteur('Style complet pendant la lecture', app.styleComplet, (v) => { app.styleComplet = v; }, 'La lecture risque de ramer. Sans ce réglage, elle montre les couleurs et la lumière du style ; les feuilles, l’herbe et les matières reviennent à l’arrêt et dans la vidéo exportée.'),
         h('h3', {}, 'Dans la vidéo exportée'),
         interrupteur('Agrandissement par IA', r.agrandir, (v) => { r.agrandir = v; fin(); }, 'Un réseau de neurones recrée les détails quand l’image est agrandie, par exemple du 1080p vers la 4K. L’export est plus long.'),
         c.genre === 'video' && interrupteur('Images créées', c.fluide, (v) => { c.fluide = v; fin(); }, 'Ajoute les images manquantes pour aller jusqu’à 120 par seconde.')],

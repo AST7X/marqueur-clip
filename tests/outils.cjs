@@ -1,4 +1,4 @@
-// Outils de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/outils.cjs [preparation|texte|couleur|rendu|realisme|analyse|fond|flou|suivi|son|favoris|kills|auto]
+// Outils de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/outils.cjs [preparation|texte|couleur|rendu|realisme|lecturevive|analyse|fond|flou|suivi|son|favoris|kills|auto]
 const { assert, fs, path, ok, proche } = require('./commun.cjs');
 
 /** Fabrique une vidéo : décor texturé et, au choix, une cible qui traverse l'image ou une caméra qui tremble. */
@@ -163,6 +163,15 @@ require('./commun.cjs')({
     await page.click('#plein'); assert.ok(await app(() => { const a = document.querySelector('#apercu').getBoundingClientRect(); return a.height > innerHeight * 0.7 && !document.querySelector('#entete').offsetParent; })); await page.keyboard.press('Escape'); assert.ok(await app(() => !!document.querySelector('#entete').offsetParent)); ok('style TikTok et plein écran');
   },
 
+  async lecturevive(o) {
+    // En lecture, le style tient en une étape : peu de passes, mêmes couleurs que le style complet, qui revient à l'arrêt
+    const { page, app, importer } = o, film = await fabriquer(o, 'vif.mp4', { duree: 3, tremble: true }); await page.addInitScript(() => localStorage.setItem('braise-allure', '6')); await page.reload(); await page.waitForSelector('html[data-pret]', { state: 'attached' }); await importer('#nouveau', [film]);
+    await app(async () => { const { reglagesRendu } = await import('./js/rendu.js'); app.p.principale[0].rendu = { ...reglagesRendu('hdr'), agrandir: false }; app.change(); app.aller(1.2); const mo = app.moteur, p = mo.passe; window.passes = { n: 0, images: 0, noms: new Set() }; mo.passe = function (s, c, ...a) { passes.n++; if (!c) passes.images++; for (const [k, y] of this.cibles) if (y === c) passes.noms.add(k); return p.call(this, s, c, ...a); }; });
+    await page.waitForFunction(() => { const v = [...app.outilsTests.medias.values()].find((m) => m.genre === 'video'); return v.apercusFaits && passes.noms.has('vif-r'); }, null, { timeout: 30000 }); await page.waitForTimeout(1500); const arret = await app(() => { passes.noms.clear(); app.rendreBientot(); return new Promise((r) => setTimeout(() => r([...passes.noms]), 600)); });
+    await app(() => { passes.n = passes.images = 0; passes.noms.clear(); }); await page.click('#jouer'); await page.waitForFunction(() => app.t > 1.9); const j = await app(() => ({ n: passes.n / passes.images, images: passes.images, noms: [...passes.noms], direct: app.moteur.direct })); await page.click('#jouer');
+    assert.ok(j.direct && j.images > 3 && j.n < 8, JSON.stringify(j)); assert.ok(j.noms.includes('vf-a') && !j.noms.some((x) => /^(ia-|hd-|rl-)/.test(x)), j.noms.join(' ')); await page.waitForFunction(() => passes.noms.has('ia-a-hd')); assert.equal(await app(() => app.moteur.direct), false); ok(`en lecture, le style tient en une étape (${j.n.toFixed(1)} passes par image), et revient en entier à l’arrêt`);
+    const e = await app(() => { const mo = app.moteur, c = app.p.principale[0], vue = (direct, style) => { const r = c.rendu; if (!style) c.rendu = null; mo.direct = direct; mo.rendus.clear(); const k = app.capture(64); c.rendu = r; mo.direct = false; return k.getContext('2d').getImageData(0, 0, k.width, k.height).data; }; const a = vue(false, true), b = vue(true, true), n = vue(false, false), d = (p, q) => { let s = 0; for (let i = 0; i < p.length; i++) if (i % 4 < 3) s += Math.abs(p[i] - q[i]); return s / (p.length * 0.75); }; return [d(a, b), d(a, n)]; }); assert.ok(e[0] < 9 && e[0] < e[1] * 0.6, `écart avec le style complet : ${e[0].toFixed(1)}, sans style : ${e[1].toFixed(1)}`); ok(`couleurs du style gardées en lecture (écart ${e[0].toFixed(1)} sur 255, contre ${e[1].toFixed(1)} sans style)`);
+  },
   async analyse(o) {
     const { page, app, outil, importer } = o, film = await fabriquer(o, 'long.mp4', { duree: 3.2, tremble: true });
     await page.addInitScript(() => { window.mesures = 0; const v = Worker.prototype.postMessage; Worker.prototype.postMessage = function (d, ...r) { if (d?.mesure) mesures++; return v.call(this, d, ...r); }; });

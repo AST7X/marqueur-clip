@@ -5,7 +5,7 @@ export const SOMMETS = `#version 300 es
 out vec2 uv;
 void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv = p; gl_Position = vec4(p*2.-1.,0,1); }`;
 
-const TETE = `#version 300 es
+export const TETE = `#version 300 es
 precision highp float; precision highp int;
 in vec2 uv; out vec4 sortie;
 float alea(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }

@@ -1,16 +1,19 @@
 // Allure de l'aperçu : pendant la lecture, le style des clips est calculé juste assez petit pour que la vidéo reste fluide. À l'arrêt, il est refait en entier.
-export const PALIERS = [1, 0.84, 0.7, 0.58, 0.48, 0.4];
+// Le dernier palier est à part : le style y tient en une seule étape (apercu-vif.js), car sur un téléphone c'est le nombre d'étapes qui coûte, pas la taille de l'image.
+export const PALIERS = [1, 0.84, 0.7, 0.58, 0.48, 0.4, 1], DIRECT = PALIERS.length - 1;
 export class Allure {
-  constructor(n = 0) { this.n = n; this.echecs = {}; }
+  /** fixe : le palier ne bouge pas. */
+  constructor(n = 0, fixe = false) { this.n = n; this.fixe = fixe; this.echecs = {}; }
   get finesse() { return PALIERS[this.n]; }
+  get direct() { return this.n === DIRECT; }
   /** Début de lecture : les premières images, plus lentes, ne comptent pas. */
   debut(ici) { this.de = ici + 500; this.tics = this.faits = this.lourdes = 0; }
   /** À chaque rafraîchissement de l'écran : `fait` si une image a été dessinée, `lourd` si elle demandait un vrai calcul. ips : cadence de la vidéo. Renvoie vrai si le palier change. */
   tic(ici, fait, lourd, ips) {
-    if (ici < this.de) return false; this.tics++; if (fait) { this.faits++; if (lourd) this.lourdes++; } const d = (ici - this.de) / 1000; if (d < 0.7) return false;
+    if (this.fixe || ici < this.de) return false; this.tics++; if (fait) { this.faits++; if (lourd) this.lourdes++; } const d = (ici - this.de) / 1000; if (d < 0.7) return false;
     const vues = this.faits / d, voulu = Math.min(60, Math.max(24, ips), this.tics / d), juste = vues >= voulu * 0.9, avant = this.n, utile = this.lourdes > 0;
-    if (utile && !juste && this.n < PALIERS.length - 1 && (vues < 27 || this.n < 3)) { this.echecs[this.n] = ici; this.n++; this.bonnes = 0; } // sous 0,58, on ne descend plus que pour garder 27 images par seconde
-    else if (juste && this.n > 0 && (this.bonnes = (this.bonnes ?? 0) + 1) >= 4 && ici - (this.echecs[this.n - 1] ?? -1e9) > 20000) { this.n--; this.bonnes = 0; }
+    if (utile && !juste && this.n < PALIERS.length - 1 && (this.n === DIRECT - 1 ? vues < 24 : vues < 27 || this.n < 3)) { this.echecs[this.n] = ici; this.n++; this.bonnes = 0; } // sous 0,58, on ne descend plus que pour garder 27 images par seconde
+    else if (juste && this.n > 0 && (this.bonnes = (this.bonnes ?? 0) + 1) >= 4 && ici - (this.echecs[this.n - 1] ?? -1e9) > (this.direct ? 300000 : 20000)) { this.n--; this.bonnes = 0; }
     this.de = ici; this.tics = this.faits = this.lourdes = 0; return this.n !== avant;
   }
 }

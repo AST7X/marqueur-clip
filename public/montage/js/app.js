@@ -11,7 +11,8 @@ import { ecran, preparerMedias, mediasDe } from './preparation.js';
 import { cadrer } from './cadrage.js';
 import { reprendre as reprendreAnalyses, surFin, enCours, analyserEnFond } from './fond.js';
 import { laisserPasser, reliefAFaire, reliefManquant } from './relief.js';
-import { Allure, enMain, main } from './allure.js';
+import { Allure, DIRECT, enMain, main } from './allure.js';
+import { apprendre } from './apercu-vif.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer } from './medias.js';
 import { exporter, choisirEncodeur, laisserMonter } from './export.js';
 import { creerVideo, exportEnCours, estExporte, surExport, retrouverVideo } from './tache-export.js';
@@ -112,7 +113,7 @@ const app = {
     lecteur.dessiner(); const e = $('#ecran'), c = document.createElement('canvas'), k = l / Math.max(e.width, e.height); c.width = Math.max(1, Math.round(e.width * k)); c.height = Math.max(1, Math.round(e.height * k)); c.getContext('2d', { willReadFrequently: true }).drawImage(e, 0, 0, c.width, c.height); return c;
   },
   /** Le montage à l'instant courant, dessiné en l × H points. */
-  photographier(l, H) { const e = $('#ecran'), avant = [moteur.l, moteur.h], c = document.createElement('canvas'); c.width = l; c.height = H; moteur.finesse = 1; moteur.taille(l, H); try { lecteur.dessiner(); c.getContext('2d').drawImage(e, 0, 0, l, H); } finally { moteur.taille(...avant); this.rendreBientot(); } return c; },
+  photographier(l, H) { const e = $('#ecran'), avant = [moteur.l, moteur.h], c = document.createElement('canvas'); c.width = l; c.height = H; moteur.finesse = 1; moteur.direct = false; moteur.taille(l, H); try { lecteur.dessiner(); c.getContext('2d').drawImage(e, 0, 0, l, H); } finally { moteur.taille(...avant); this.rendreBientot(); } return c; },
   /** Image du clip c seul, sans aucun de ses réglages : sert à mesurer ses couleurs d'origine. */
   captureSans(c, l) {
     const garde = { ...c }, autres = this.p.calques, effet = c.genre === 'effet'; this.p.calques = autres.filter((x) => (effet ? x.genre !== 'effet' && x.genre !== 'texte' : x === c));
@@ -177,6 +178,7 @@ const app = {
   },
   majOutils: () => majOutils(), lireTout: (f) => lireTout(f),
   oublierVideo(id) { lecteur.oublier(id); },
+  get styleComplet() { return !allure.direct || !allure.fixe; }, set styleComplet(v) { if (v) localStorage.setItem(COMPLET, '1'); else localStorage.removeItem(COMPLET); allure = faireAllure(); },
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null, get lecture() { return lecteur.joue; },
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
@@ -187,7 +189,14 @@ const large = () => innerWidth >= 900; // sur ordinateur, le panneau est une col
 window.app = app;
 
 let moteur, lecteur, frise, sale = false, minuterieSauver;
-const ALLURE = 'braise-allure', allure = new Allure(P.borner(Number(localStorage.getItem(ALLURE) ?? (TACTILE ? 2 : 0)) || 0, 0, 5));
+// Sur un téléphone, le style est toujours appliqué en une étape pendant la lecture, sauf si on demande le style complet
+const ALLURE = 'braise-allure', COMPLET = 'braise-complet', faireAllure = () => TACTILE && !localStorage.getItem(COMPLET) ? new Allure(DIRECT, true) : new Allure(P.borner(Number(localStorage.getItem(ALLURE) ?? (TACTILE ? 2 : 0)) || 0, 0, DIRECT)); let allure = faireAllure();
+/** Apprend le style des clips tant que rien ne joue : une vignette à la fois. Renvoie faux quand tout est su. */
+function apprendreStyles() {
+  const l = [...app.p.principale, ...app.p.calques].filter((c) => c.genre === 'video' && c.rendu);
+  return l.some((c) => { const m = medias.get(c.media); return m && apprendre(moteur, c, m, l.filter((x) => x.media === c.media).map((x) => [x.de, x.a])); });
+}
+let apprisVu = 0;
 
 // ---------- Aperçu ----------
 function majForme() {
@@ -200,13 +209,14 @@ function boucle() {
   requestAnimationFrame(boucle); if (!app.p) return;
   if (lecteur.joue) {
     const encore = lecteur.avancer(), ici = performance.now(); if (passage && lecteur.t >= passage.fin) { const { retour } = passage; passage = null; app.pause(); app.aller(retour); return; }
-    const fait = moteur.pret(); if (fait) { moteur.finesse = Math.min(allure.finesse, 0.99); lecteur.dessiner(); moteur.poserJalon(); } if (lecteur.attente !== null) allure.debut(ici); else if (allure.tic(ici, fait, moteur.lourd, lecteur.cadence)) localStorage.setItem(ALLURE, allure.n);
+    const fait = moteur.pret(); if (fait) { moteur.finesse = Math.min(allure.finesse, 0.99); moteur.direct = allure.direct; lecteur.dessiner(); moteur.poserJalon(); } if (lecteur.attente !== null) allure.debut(ici); else if (allure.tic(ici, fait, moteur.lourd, lecteur.cadence)) localStorage.setItem(ALLURE, allure.n);
     if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); app.suivreCoupe(); if (!encore) sale = true; majCadre();
   } else if (sale) {
     if (!moteur.pret()) return; // pendant un glissement, on dessine au rythme de la puce ; les détails reviennent dès que la main s'arrête
-    const vite = main.bas && enMain(160); moteur.finesse = vite ? 0.7 : 1; sale = false; calme = performance.now(); lecteur.dessiner(); moteur.poserJalon(); lecteur.entretenir(); majCadre(); reste2 = vite && moteur.lourd;
+    const vite = main.bas && enMain(160); moteur.finesse = vite ? 0.7 : 1; moteur.direct = !!vite && allure.direct; sale = false; calme = performance.now(); lecteur.dessiner(); moteur.poserJalon(); lecteur.entretenir(); majCadre(); reste2 = vite && moteur.lourd;
   } else if (reste2 && !(main.bas && enMain(160))) { reste2 = false; sale = true; }
   else if (calme && performance.now() - calme > 350) { calme = 0; lecteur.preparer(); } // le son de la suite est prêt avant l'appui sur Lire
+  else if (allure.direct && !document.hidden && !enMain(400) && performance.now() > apprisVu && moteur.pret()) { if (apprendreStyles()) moteur.poserJalon(); else apprisVu = performance.now() + 1000; }
 }
 let calme = 0, reste2 = false;
 /** Safari peut retirer la puce graphique à une page restée en arrière-plan : on refait le moteur, sur une toile neuve s'il le faut. */
@@ -455,7 +465,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => !!lecteur?.joue || !!main.bas || enMain(600)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 19; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 20; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 let vueLe = 0; async function nouveaute() {
   if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION)) return;
   if (!app.p && !enCours() && !exportEnCours() && !document.querySelector('dialog[open]')) return location.reload(); if (exportEnCours()) return; message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); location.reload(); }] });
