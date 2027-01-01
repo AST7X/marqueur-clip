@@ -349,9 +349,9 @@ export function dimensions(r, petit) {
   const pair = (v) => Math.max(2, Math.round((v * k) / 2) * 2);
   return [pair(l), pair(h)];
 }
-/** Débit conseillé en bit/s. */
-export function debit(l, h, ips, qualite = 1, codec = 'avc') {
-  const base = l * h * 0.11 * 30 * (ips / 30) ** 0.6;
+/** Débit conseillé en bit/s. matieres : l'image est pleine d'herbe, de feuilles et de tissu, qui font des carrés si le fichier est trop léger. */
+export function debit(l, h, ips, qualite = 1, codec = 'avc', matieres = false) {
+  const base = l * h * 0.11 * 30 * (ips / 30) ** 0.6 * (!matieres ? 1 : l * h > 4e6 ? 1.5 : 2);
   return Math.round(base * qualite * ({ avc: 1, hevc: 0.7, av1: 0.6, vp9: 0.75 }[codec] ?? 1));
 }
 

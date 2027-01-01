@@ -96,3 +96,10 @@ test('le numéro de version est le même dans app.js et version.txt', async () =
   const { readFile } = await import('node:fs/promises'), lire = (f) => readFile(new URL(`../public/montage/${f}`, import.meta.url), 'utf8');
   assert.equal(/const VERSION = (\d+);/.exec(await lire('js/app.js'))[1], (await lire('version.txt')).trim());
 });
+
+test('débit d’export : plus large quand le style ajoute herbe, feuilles et tissu', () => {
+  const M = (...a) => P.debit(...a) / 1e6;
+  assert.ok(M(1920, 1080, 60) > 9 && M(1920, 1080, 60) < 12);
+  assert.ok(M(1920, 1080, 60, 1, 'avc', true) > 19, 'le 1080p avec matières double');
+  assert.ok(M(2160, 3840, 120, 1.7, 'hevc', true) < 120, 'la 4K 120 reste lisible par les téléphones');
+});

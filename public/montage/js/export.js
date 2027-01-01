@@ -111,15 +111,15 @@ async function essayer(config, toile, ips) {
  * Cherche un encodeur qui marche. `cadence` est la cadence annoncée à la puce : beaucoup refusent « 4K 120 » par principe
  * mais encodent sans souci 120 images par seconde quand on leur annonce 60 ou 30. La vidéo garde bien toutes ses images.
  */
-export async function choisirEncodeur(l, h, ips, qualite, voulu = 'auto') {
+export async function choisirEncodeur(l, h, ips, qualite, voulu = 'auto', matieres = false) {
   if (typeof VideoEncoder === 'undefined') throw new Error('Ce navigateur ne sait pas créer de vidéo. Mets-le à jour, ou utilise Chrome, Edge ou Safari récent.');
   // Au-delà de la 4K 60, les lecteurs décodent bien mieux le HEVC que le H.264
   const lourd = l * h * ips > 3840 * 2160 * 61, toile = new OffscreenCanvas(l, h);
   const ordre = voulu === 'auto' ? (lourd ? ['hevc', 'avc', 'av1', 'vp9'] : ['avc', 'hevc', 'av1', 'vp9']) : [voulu];
   try {
     for (const codec of ordre) {
-      const bitrate = debit(l, h, ips, qualite, codec);
-      for (const cadence of [ips, 60, 30].filter((c, i, t) => c <= ips && t.indexOf(c) === i)) for (const materiel of ['prefer-hardware', 'no-preference']) for (const chaine of CODECS[codec])
+      const debits = [...new Set([debit(l, h, ips, qualite, codec, matieres), debit(l, h, ips, qualite, codec)])]; // une puce qui refuse le gros débit garde au moins l'autre
+      for (const cadence of [ips, 60, 30].filter((c, i, t) => c <= ips && t.indexOf(c) === i)) for (const materiel of ['prefer-hardware', 'no-preference']) for (const bitrate of debits) for (const chaine of CODECS[codec])
         if (await essayer({ codec: chaine, width: l, height: h, framerate: cadence, bitrate, hardwareAcceleration: materiel, latencyMode: 'quality' }, toile, ips)) return { codec, chaine, bitrate, materiel, cadence };
     }
   } finally { toile.width = toile.height = 1; } // Safari compte la mémoire des toiles tant qu'elles existent
@@ -193,9 +193,8 @@ async function creer(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true,
   const total = dureeProjet(p); if (!total) throw new Error('Ajoute au moins une vidéo ou une photo avant d’exporter.');
   const verifier = () => { if (signal?.aborted) throw new Annule('Export annulé'); };
   suivi({ etape: 'Recherche du meilleur encodeur', avance: 0 });
-  const enc = await choisirEncodeur(l, h, ips, qualite, codec); verifier();
+  const visuels = [...p.principale, ...p.calques].filter((c) => medias.has(c.media)), enc = await choisirEncodeur(l, h, ips, qualite, codec, visuels.some((c) => veutRelief(c.rendu ?? rendu))); verifier();
   if (!enc) throw new Error(`Ton appareil ne sait pas encoder en ${l} × ${h} à ${ips} images par seconde${codec === 'auto' ? '' : ` avec ${NOMS_CODECS[codec]}`}. Choisis 60 images par seconde ou une définition plus basse.`);
-  const visuels = [...p.principale, ...p.calques].filter((c) => medias.has(c.media));
   await chargerPolicesDe(p);
   if (visuels.some((c) => c.detourage)) { suivi({ etape: 'Chargement du détourage', avance: 0 }); await chargerDetourage(); }
   if (visuels.some((c) => c.camera)) await chargerReseau().catch((e) => console.warn(e)); // la facecam est agrandie avec, mais s'en passe très bien

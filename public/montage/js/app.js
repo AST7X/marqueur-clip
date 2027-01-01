@@ -454,7 +454,7 @@ function dialogueExport(p, { direct = false, choisi = null } = {}) {
   const total = P.dureeProjet(p), r = P.rapport(p, medias), source = P.tousLesClips(p).map((c) => medias.get(c.media)).filter((m) => m?.genre === 'video'), ipsSource = Math.max(0, ...source.map((m) => m.ips));
   const resume = h('p.resume', { 'aria-live': 'polite' });
   const maj = () => {
-    const [l, H] = P.dimensions(r, o.petit), d = P.debit(l, H, o.ips, o.qualite, o.codec === 'auto' ? (l * H * o.ips > 3840 * 2160 * 61 ? 'hevc' : 'avc') : o.codec);
+    const [l, H] = P.dimensions(r, o.petit), d = P.debit(l, H, o.ips, o.qualite, o.codec === 'auto' ? (l * H * o.ips > 3840 * 2160 * 61 ? 'hevc' : 'avc') : o.codec, o.rendu || [...p.principale, ...p.calques].some((c) => medias.has(c.media) && veutRelief(c.rendu)));
     resume.replaceChildren(h('strong', {}, `${l} × ${H}`), h('span', {}, `${o.ips} images par seconde, environ ${poids(((d + 256000) * total) / 8)}`));
     if (!direct) localStorage.setItem(CHOIX, JSON.stringify(o));
   };
