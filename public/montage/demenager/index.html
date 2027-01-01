@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Emmener mes montages, Braise</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="../icones/icone.svg" type="image/svg+xml">
+<style>
+@font-face { font-family: "Mona Sans"; src: url(../polices/mona-sans-2.woff2) format("woff2"); font-weight: 400 900; font-stretch: 100% 125%; font-display: swap; }
+:root { color-scheme: dark; } body { margin: 0; background: #000; color: #fffaf4; font: 450 1rem/1.55 "Mona Sans", system-ui, sans-serif; }
+main { max-width: 34rem; padding: max(36px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-left)) 64px; display: grid; gap: 16px; justify-items: start; } img { width: 46px; height: 46px; } h1 { font-size: 1.9rem; font-weight: 560; font-stretch: 112%; letter-spacing: -.02em; line-height: 1.15; margin: 10px 0 0; } p { margin: 0; color: #d8cfc4; } #aide { color: #a79d92; font-size: .93rem; } [hidden] { display: none !important; }
+#agir { font: 600 1.05rem "Mona Sans", system-ui, sans-serif; min-height: 52px; padding: 10px 22px; border: 0; border-radius: 8px; background: #fffaf4; color: #14110e; text-decoration: none; display: inline-grid; place-items: center; cursor: pointer; } #agir:focus-visible { outline: 2px solid #ffb26b; outline-offset: 2px; }
+progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; background: #2b2621; overflow: hidden; } progress::-webkit-progress-bar { background: #2b2621; } progress::-webkit-progress-value { background: #ffb26b; } progress::-moz-progress-bar { background: #ffb26b; }
+</style>
+</head>
+<body>
+<main>
+  <img src="../icones/icone.svg" alt="">
+  <h1 id="titre">Un instant</h1>
+  <p id="texte" role="status"></p>
+  <progress id="barre" max="1" hidden></progress>
+  <a id="agir" hidden></a>
+  <p id="aide"></p>
+</main>
+<script type="module">
+// Passe les montages de l'ancienne adresse à la nouvelle, directement dans le navigateur : l'ancienne ouvre la nouvelle dans un onglet et lui donne les fichiers un par un.
+// Rien ne passe par internet. La même page sert des deux côtés. Elle n'a pas les en-têtes d'isolement du reste (voir _headers) : ils couperaient le lien entre les deux onglets.
+import { NOUVELLE, estAncienne } from '../js/adresse.js';
+const $ = (x) => document.getElementById(x), REGLAGES = ['braise-favoris', 'braise-modeles', 'braise-marque', 'braise-export', 'braise-voix', 'braise-auto', 'braise-complet'];
+const poids = (o) => (o > 1e9 ? `${(o / 1e9).toFixed(1).replace('.', ',')} Go` : `${Math.max(1, Math.round(o / 1e6))} Mo`), nombre = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+/** action : [texte, adresse ou fonction] */
+function dire(titre, texte, { action, aide = '', part = null } = {}) { $('titre').textContent = titre; $('texte').textContent = texte; $('aide').textContent = aide; $('barre').hidden = part === null; if (part !== null) $('barre').value = part; const b = $('agir'); b.hidden = !action; if (!action) return; b.textContent = action[0]; if (typeof action[1] === 'string') { b.href = action[1]; b.onclick = null; } else { b.href = '#'; b.onclick = (e) => { e.preventDefault(); action[1](); }; } }
+
+const bases = new Map(), ouvrir = (nom, magasins) => { if (!bases.has(nom)) bases.set(nom, new Promise((ok, non) => { const r = indexedDB.open(nom, 1); r.onupgradeneeded = () => { for (const m of magasins) r.result.createObjectStore(m, { keyPath: 'id' }); }; r.onsuccess = () => ok(r.result); r.onerror = () => non(r.error); })); return bases.get(nom); };
+const PLACES = { projet: ['braise', 'projets'], media: ['braise', 'medias'], prep: ['braise-preparations', 'm'] };
+async function base(genre, mode, fn) { const [nom, magasin] = PLACES[genre], t = (await ouvrir(nom, nom === 'braise' ? ['projets', 'medias'] : ['m'])).transaction(magasin, mode), r = fn(t.objectStore(magasin)); return new Promise((ok, non) => { t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => non(t.error ?? r?.error); }); }
+
+// ---------- À l'ancienne adresse : donner ----------
+async function depart() {
+  const projets = (await base('projet', 'readonly', (m) => m.getAll())).filter((p) => p.principale?.length), ids = new Set(await base('media', 'readonly', (m) => m.getAllKeys())), la = `${NOUVELLE}/montage/`, nom = NOUVELLE.replace('https://', '');
+  if (!projets.length) return dire('Braise a une nouvelle adresse', `C’est ${nom}. Il n’y a pas de montage à emmener depuis ici.`, { action: ['Ouvrir Braise', la], aide: 'Si tes montages sont dans Braise sur l’écran d’accueil de ton téléphone, ouvre ce bouton depuis là-bas.' });
+  const suite = (id) => IDBKeyRange.bound(`${id}~`, `${id}~\uffff`), servis = (p) => ['principale', 'calques', 'sons'].flatMap((k) => p[k].map((c) => c.media)).filter(Boolean), siens = (p) => [...new Set([...(p.medias ?? []), ...servis(p)])].filter((id) => ids.has(id)), tous = [...new Set(projets.flatMap(siens))]; let octets = 0; for (const id of tous) octets += (await base('media', 'readonly', (m) => m.get(id)))?.fichier?.size ?? 0;
+  const accueil = () => dire('Emmène tes montages', `Braise a une nouvelle adresse : ${nom}. Tu as ici ${nombre(projets.length, 'montage')}${octets ? `, ${poids(octets)} de vidéos et de sons` : ''}. Ils vont y être copiés directement sur ton appareil, sans rien envoyer sur internet.`, { action: ['Emmener mes montages', partir], aide: 'Un nouvel onglet va s’ouvrir. Garde les deux ouverts jusqu’à la fin. Ce qui est ici reste ici.' }); accueil();
+  function partir() {
+    const w = open(`${la}demenager/`, 'braise-demenager'); if (!w) return dire('L’onglet n’a pas pu s’ouvrir', 'Ton navigateur bloque les nouveaux onglets. Autorise-les pour ce site, puis recommence.', { action: ['Recommencer', partir] });
+    let n = 0, commence = false; const veille = setInterval(() => { if (!w.closed) return; clearInterval(veille); dire('Le nouvel onglet a été fermé', 'Recommence : ce qui a déjà été copié ne sera pas refait.', { action: ['Recommencer', partir] }); }, 700); const attentes = new Map(), donner = (genre, x) => new Promise((ok) => { attentes.set(++n, ok); w.postMessage({ braise: 'prends', n, genre, x }, NOUVELLE); });
+    removeEventListener('message', depart.ecoute); addEventListener('message', depart.ecoute = async ({ data: d, origin, source }) => {
+      if (origin !== NOUVELLE || source !== w || !d?.braise) return; if (d.braise === 'pret') return w.postMessage({ braise: 'bonjour', octets, montages: projets.length }, NOUVELLE); if (d.braise === 'pris') { attentes.get(d.n)?.(d.ok); attentes.delete(d.n); return; }
+      if (d.braise !== 'la' || commence) return; commence = true; dire('Tes montages partent', 'Garde cette page et l’autre ouvertes.', { part: 0 }); const deja = new Map(d.projets), pris = new Set(d.medias); let fait = 0, rates = new Set(projets.flatMap(servis).filter((id) => !ids.has(id) && !pris.has(id))).size; // déjà absents ici
+      for (const p of projets) {
+        if (!(deja.get(p.id) >= p.modifie)) await donner('projet', p); // le montage d'abord : des fichiers sans montage seraient effacés au prochain démarrage
+        for (const id of siens(p)) { if (pris.has(id)) continue; pris.add(id); const x = await base('media', 'readonly', (m) => m.get(id)), ok = await donner('media', x); if (!ok) rates++; else for (const y of [await base('prep', 'readonly', (m) => m.get(id)).catch(() => null), ...await base('prep', 'readonly', (m) => m.getAll(suite(id))).catch(() => [])]) if (y) await donner('prep', y); fait += x.fichier?.size ?? 0; dire('Tes montages partent', 'Garde cette page et l’autre ouvertes.', { part: octets ? fait / octets : 1 }); }
+      }
+      const l = {}; for (const k of REGLAGES) { const v = localStorage.getItem(k); if (v !== null) l[k] = v; } await donner('reglages', l); w.postMessage({ braise: 'fin', rates }, NOUVELLE);
+      clearInterval(veille); dire('C’est fait', `Tes montages sont à la nouvelle adresse : ${nom}.`, { action: ['Ouvrir Braise', la], aide: 'Une copie est restée ici. Quand tu as vérifié que tout est là-bas, tu peux la supprimer pour libérer de la place.' });
+    });
+  }
+}
+
+// ---------- À la nouvelle adresse : recevoir ----------
+async function arrivee() {
+  const vide = () => dire('Rien à faire ici', 'Cette page reçoit les montages de l’ancienne adresse de Braise. Ouvre l’ancienne adresse et touche « Emmener mes montages ».', { action: ['Ouvrir Braise', '../'] }); if (!window.opener) return vide();
+  dire('Tes montages arrivent', 'Un instant.', { part: 0 }); navigator.storage?.persist?.().catch(() => {}); const la = opener; let de = null, total = 1, fait = 0, n = 0, pleine = false, suite = Promise.resolve(); const appel = setInterval(() => la.postMessage({ braise: 'pret' }, '*'), 400), perdu = setTimeout(() => { clearInterval(appel); vide(); }, 15000); // « prêt » ne dit rien d'autre : l'adresse d'en face n'est pas encore vérifiée
+  const ecrire = async (genre, x) => {
+    if (genre === 'reglages') { for (const k of REGLAGES) if (typeof x[k] === 'string' && localStorage.getItem(k) === null) localStorage.setItem(k, x[k]); return true; } if (!PLACES[genre] || typeof x?.id !== 'string') return false;
+    try { await base(genre, 'readwrite', (m) => m.put(x)); return true; } catch (e) { console.warn('Copie', genre, e); if (e?.name === 'QuotaExceededError') pleine = true; else if (genre === 'media' && x.fichier?.size < 4e8) try { const f = new File([await x.fichier.arrayBuffer()], x.fichier.name ?? x.nom ?? 'fichier', { type: x.fichier.type }); await base(genre, 'readwrite', (m) => m.put({ ...x, fichier: f })); return true; } catch (y) { console.warn('Copie relue', y); } return false; }
+  };
+  addEventListener('message', ({ data: d, origin, source }) => { suite = suite.then(async () => {
+    if (source !== la || !d?.braise || (de ? origin !== de : !(await estAncienne(origin)))) return;
+    if (d.braise === 'bonjour' && !de) { de = origin; clearInterval(appel); clearTimeout(perdu); total = Math.max(1, d.octets); n = d.montages; dire('Tes montages arrivent', `${nombre(n, 'montage')}${d.octets ? `, ${poids(d.octets)}` : ''}. Garde les deux onglets ouverts.`, { part: 0 }); const projets = (await base('projet', 'readonly', (m) => m.getAll())).map((p) => [p.id, p.modifie]), medias = await base('media', 'readonly', (m) => m.getAllKeys()); la.postMessage({ braise: 'la', projets, medias }, de); }
+    else if (d.braise === 'prends' && de) { const ok = await ecrire(d.genre, d.x); if (d.genre === 'media') { fait += d.x.fichier?.size ?? 0; $('barre').value = fait / total; } la.postMessage({ braise: 'pris', n: d.n, ok }, de); }
+    else if (d.braise === 'fin' && de) dire(d.rates ? 'Presque fini' : 'C’est fait', d.rates ? `${nombre(n, 'montage')} sur cette nouvelle adresse, mais ${nombre(d.rates, 'fichier')} n’${d.rates > 1 ? 'ont' : 'a'} pas pu être copié${d.rates > 1 ? 's' : ''}${pleine ? ' : ton appareil n’a plus assez de place' : ''}. En ouvrant le montage, Braise te demandera de ${d.rates > 1 ? 'les' : 'le'} choisir à nouveau.` : `${n > 1 ? `Tes ${n} montages sont` : 'Ton montage est'} ici, avec ${n > 1 ? 'leurs' : 'ses'} vidéos.`, { action: ['Ouvrir Braise', '../'], aide: 'Pense à garder cette adresse, et à te reconnecter avec Google si tu t’en servais.' });
+  }).catch((e) => console.warn('Déménagement', e)); });
+}
+if (!NOUVELLE) dire('Rien à faire ici', 'Braise n’a qu’une seule adresse.', { action: ['Ouvrir Braise', '../'] }); else (location.origin === NOUVELLE ? arrivee() : depart()).catch((e) => { console.error(e); dire('Ça n’a pas marché', 'Ton navigateur bloque l’accès à tes montages (navigation privée ?).', { action: ['Réessayer', () => location.reload()] }); });
+</script>
+</body>
+</html>

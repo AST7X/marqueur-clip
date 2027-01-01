@@ -1,6 +1,7 @@
 // Panneau « Mes modèles » : garder le style du montage, le remettre sur un autre en un geste, l'envoyer par lien, et recevoir celui d'un ami.
 import * as P from './projet.js';
 import * as M from './mes-modeles.js';
+import { lienBraise } from './adresse.js';
 import { h, icone, bouton, message, progression, integre } from './ui.js';
 import { medias, chargerMedias } from './medias.js';
 import { EFFETS, FILTRES, TRANSITIONS } from './shaders.js';
@@ -63,7 +64,7 @@ export async function remettre(app, { nom, s }) {
 // ---------- Lien ----------
 const ADRESSE = /#modele=([\w-]+)/;
 async function envoyer(m) {
-  let url; try { url = `${new URL('./', location.href).href.split('#')[0]}#modele=${await M.coder(m)}`; } catch (e) { console.warn('Lien', e); return message('Ton navigateur est trop ancien pour créer un lien.', { erreur: true }); }
+  let url; try { url = `${lienBraise()}#modele=${await M.coder(m)}`; } catch (e) { console.warn('Lien', e); return message('Ton navigateur est trop ancien pour créer un lien.', { erreur: true }); }
   try { if (navigator.share) return void await navigator.share({ title: 'Braise', text: `Mon style de montage « ${m.nom} », à mettre sur tes clips :`, url }); await navigator.clipboard.writeText(url); message('Lien copié. Colle-le à tes amis.'); } catch (e) { if (e.name !== 'AbortError') message(url, { duree: 20000 }); }
 }
 /** Montre un modèle reçu. app.p peut être vide : on est alors sur l'accueil. commencer(fichiers) ouvre un nouveau montage. */

@@ -35,3 +35,8 @@ test('le jeu est décalé juste assez pour ne pas revoir la caméra en dessous',
   assert.equal(P.reglageCamera({ x: 0, y: 0, l: 0.2, h: 0.2 }, 1920, 1080).decal, 0, 'une petite caméra dans un coin ne se voit déjà pas');
   const g = P.reglageCamera({ x: 0, y: 0, l: 0.3, h: 0.3 }, 1920, 1080), d = P.reglageCamera({ x: 0.7, y: 0, l: 0.3, h: 0.3 }, 1920, 1080); assert.ok(vu(g)[0] > 0.299, vu(g)); assert.ok(vu(d)[1] < 0.701, vu(d)); proche(g.decal, -d.decal, 1e-9);
 });
+
+test('réduire une image garde la moyenne et la place des bords', async () => {
+  const { reduire } = await import('../public/montage/js/camera.js'), l = 16, h = 8, d = new Uint8ClampedArray(l * h * 4); for (let i = 0; i < l * h; i++) d.fill(i % l < 8 ? 0 : 200, i * 4, i * 4 + 3);
+  const r = reduire(d, l, h, 6, 3); assert.equal(r.length, 18); assert.deepEqual([...r.slice(0, 6)], [0, 0, 0, 200, 200, 200]); const q = reduire(d, l, h, 5, 2); assert.deepEqual([...q.slice(0, 5)], [0, 0, 100, 200, 200]);
+});

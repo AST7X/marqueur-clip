@@ -2,6 +2,10 @@
 /montage/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
+# Cette page parle avec un autre onglet, ce que l'isolement empêche
+/montage/demenager/*
+  ! Cross-Origin-Opener-Policy
+  ! Cross-Origin-Embedder-Policy
 # Fichiers qui ne changent jamais sous le même nom : gardés un an, sans redemander au réseau
 /montage/vendor/*
   Cache-Control: public, max-age=31536000, immutable

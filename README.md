@@ -74,6 +74,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `etalonnage.js` | Couleur : roues, courbes, teintes, LUT, réglage automatique, accord entre deux clips |
 | `analyse.js`, `stabilisation.js` | Stabilisation, suivi d'un objet ou d'une personne, changements de plan |
 | `son.js` | Mélange, étirement sans changer la voix, débruitage, égaliseur, volume automatique, bruitages |
+| `adresse.js`, `demenager/` | Changement d’adresse : bandeau sur l’ancienne, puis copie des montages d’un onglet à l’autre, sans passer par internet |
 | `compte.js`, `drive.js`, `identifiant.js` | Compte Google facultatif : bouton, sauvegarde des montages dans le Drive de la personne, envoi des vidéos par morceaux |
 | `absents.js` | Montage dont des fichiers ne sont pas sur l'appareil : les reprendre dans le Drive ou les rechoisir |
 | `medias.js`, `preparation.js` | Fichiers importés et préparation avant le montage : vignettes, forme d'onde, version légère |
@@ -112,3 +113,13 @@ Pour l'activer :
 3. L'identifiant du client (public) dans `public/montage/js/identifiant.js`. Tant qu'il est vide, le bouton n'apparaît pas.
 
 Essais : `node tests/outils.cjs google` (deux appareils, un faux Google en mémoire) et `tests/google.test.js` (le serveur).
+
+### Une adresse au nom de Braise
+
+Le même dépôt peut aussi être servi par un projet Cloudflare **Pages**, dont l'adresse est `https://<nom du projet>.pages.dev` et ne contient pas le nom du compte.
+
+1. Projet Pages relié à ce dépôt : branche de production `claude/dreamy-goodall-t0lph3`, commande `exit 0`, dossier `public`. `functions/` y reprend `serveur/index.js` pour Google et envoie `/` vers `/montage/` ; le Worker l'ignore.
+2. Secret `GOOGLE_SECRET` dans les réglages du projet, et `https://<nom>.pages.dev/montage/google/retour` ajouté aux URI de redirection chez Google.
+3. `NOUVELLE` dans `js/adresse.js` : l'ancienne adresse affiche alors un bandeau, et les liens partagés donnent la nouvelle.
+
+Un navigateur range les données par adresse : sans rien faire, les montages restent à l'ancienne. `demenager/` s'ouvre aux deux adresses et les passe d'un onglet à l'autre (`postMessage`, origines vérifiées), sans rien effacer. Cette page n'est pas isolée (`_headers`), sinon les deux onglets ne pourraient pas se parler.

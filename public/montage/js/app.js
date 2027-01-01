@@ -18,6 +18,7 @@ import { exporter, choisirEncodeur, laisserMonter } from './export.js';
 import { preparerApercus } from './prerendu.js';
 import { creerVideo, exportEnCours, estExporte, surExport, retrouverVideo } from './tache-export.js';
 import { accorderVoix } from './dire.js';
+import { NOUVELLE, estAncienne, lienBraise } from './adresse.js';
 import { h, icone, bouton, choix, interrupteur, message, progression, choisirFichiers, choixOuvert, poids, enregistrerFichier, IOS, TACTILE, bouger, glisserVers } from './ui.js';
 import { melanger, wav } from './son.js';
 import { plaque } from './plaque.js';
@@ -512,7 +513,7 @@ app.exporter = (choisi = null) => { app.pause(); if (!P.dureeProjet(app.p)) retu
 $('#exporter').onclick = () => app.exporter();
 $('#nouveau').onclick = async () => commencer(await choisirFichiers(MEDIA, true));
 $('#convertir').onclick = () => conversionDirecte(); $('#auto').onclick = () => app.montageAuto();
-$('#inviter').onclick = async () => { const url = new URL('./', location.href).href, mot = { title: 'Braise', text: 'Monte tes clips en 4K 120, gratuitement et sans compte.', url }; try { if (navigator.share) return void await navigator.share(mot); await navigator.clipboard.writeText(url); message('Lien copié. Colle-le à tes amis.'); } catch (e) { if (e.name !== 'AbortError') message(url, { duree: 15000 }); } };
+$('#inviter').onclick = async () => { const url = lienBraise(), mot = { title: 'Braise', text: 'Monte tes clips en 4K 120, gratuitement et sans compte.', url }; try { if (navigator.share) return void await navigator.share(mot); await navigator.clipboard.writeText(url); message('Lien copié. Colle-le à tes amis.'); } catch (e) { if (e.name !== 'AbortError') message(url, { duree: 15000 }); } };
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', async (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files ?? [])]; if (!f.length || document.querySelector('dialog[open]')) return; if (app.p) app.importer('principale', f); else if (e.target.closest?.('#convertir')) conversionDirecte(f[0]); else commencer(f); });
 addEventListener('keydown', (e) => {
@@ -529,7 +530,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => (lecteur?.joue ? 'lecture' : main.bas || enMain(600) ? 'main' : null)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 29; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 30; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 // Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule sur l'accueil si on ne fait rien, sur demande dans un montage.
 const SECOURS = 'serviceWorker' in navigator && !/[?&]sanscache/.test(location.search); let vueLe = -1e9;
 const libre = () => !app.p && !enCours() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation');
@@ -559,6 +560,8 @@ async function modeleRecu() {
   const l = location.hash; if (!l.startsWith('#modele=')) return; history.replaceState(null, '', location.pathname + location.search);
   try { await (await import('./panneau-modeles.js')).recevoir(app, l, { choisir: () => choisirFichiers(MEDIA, true), commencer }); } catch (e) { console.warn('Modèle reçu', e); message('La connexion a coupé. Ouvre le lien encore une fois.', { erreur: true }); }
 }
+// À l'ancienne adresse seulement, une fois la nouvelle connue
+if (NOUVELLE && location.origin !== NOUVELLE) estAncienne(location.origin).then((oui) => oui && $('#accueil > header').after(h('div.demenage', {}, h('p', {}, h('strong', {}, 'Braise a une nouvelle adresse'), h('span', {}, NOUVELLE.replace('https://', ''))), h('a', { href: 'demenager/' }, 'Y aller'))));
 addEventListener('hashchange', modeleRecu); demanderSuite(); chargerPanneaux().catch(() => {}); modeleRecu();
 // L'appli d'abord ; ensuite seulement, sa copie sur l'appareil et la recherche d'une nouvelle version
 if (GOOGLE_ID) import('./compte.js').then((c) => { compte = c; c.installer({ ouvert: () => app.p?.id ?? null, occupe: exportEnCours, liste: () => app.p || lister(), reprendre, demander }); }).catch((e) => console.warn('Compte', e));

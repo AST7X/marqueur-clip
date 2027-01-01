@@ -45,16 +45,23 @@ export function cadreAutour(vues, l, h, v) {
   return mieux && mieux.note > 0.62 ? mieux : null;
 }
 
+/** Image en gris réduite à pl × ph, chaque point étant la moyenne de ceux qu'il remplace. Faite ici : chaque navigateur réduit à sa façon, et un bord fin s'y perd. */
+export function reduire(d, l, h, pl, ph) {
+  const poids = (n, m) => Array.from({ length: m }, (_, i) => { const a = (i * n) / m, b = ((i + 1) * n) / m, r = []; for (let q = Math.floor(a); q < b && q < n; q++) r.push([q, (Math.min(b, q + 1) - Math.max(a, q)) / (b - a)]); return r; }), px = poids(l, pl), py = poids(h, ph), t = new Float32Array(pl * h), r = new Uint8Array(pl * ph);
+  for (let y = 0; y < h; y++) for (let i = 0; i < pl; i++) { let s = 0; for (const [q, w] of px[i]) { const o = (y * l + q) * 4; s += w * (d[o] * 0.3 + d[o + 1] * 0.59 + d[o + 2] * 0.11); } t[y * pl + i] = s; }
+  for (let j = 0; j < ph; j++) for (let i = 0; i < pl; i++) { let s = 0; for (const [q, w] of py[j]) s += w * t[q * pl + i]; r[j * pl + i] = Math.round(s); } return r;
+}
+
 /** Cherche la caméra dans le fichier m : { x, y, l, h, sur } en fractions de l'image (coin en haut à gauche), ou null s'il n'y en a pas. Le résultat est gardé avec le fichier. */
 export async function trouverCamera(m, { suivi = () => {}, signal } = {}) {
   if (m.camera !== undefined) return m.camera; if (m.genre !== 'video') return null; const o = await charger();
   const k = L / Math.max(m.largeur, m.hauteur), W = Math.round(m.largeur * Math.min(1, k)), H = Math.round(m.hauteur * Math.min(1, k)), kp = PETIT / Math.max(W, H), pl = Math.round(W * kp), ph = Math.round(H * kp), toile = (l, h) => { const c = document.createElement('canvas'); c.width = l; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
-  const [c, x] = toile(W, H), [p, y] = toile(pl, ph), [t, z] = toile(256, 256), coins = morceaux(W, H), vues = [], grises = [], e = ouvrirEntree(m, true), n = Math.max(6, Math.min(VUES, Math.round(m.duree * 6)));
+  const [c, x] = toile(W, H), [t, z] = toile(256, 256), coins = morceaux(W, H), vues = [], grises = [], e = ouvrirEntree(m, true), n = Math.max(6, Math.min(VUES, Math.round(m.duree * 6)));
   try {
     const s = new MB.VideoSampleSink(await e.getPrimaryVideoTrack()); let i = 0;
     for await (const q of s.samplesAtTimestamps(Array.from({ length: n }, (_, i) => ((i + 0.5) / n) * m.duree))) {
       if (signal?.aborted) throw new Error('Arrêté'); if (q) {
-        q.draw(x, 0, 0, W, H); q.close(); y.imageSmoothingQuality = 'high'; y.drawImage(c, 0, 0, pl, ph); const d = y.getImageData(0, 0, pl, ph).data; grises.push(Uint8Array.from({ length: pl * ph }, (_, i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11));
+        q.draw(x, 0, 0, W, H); q.close(); grises.push(reduire(x.getImageData(0, 0, W, H).data, W, H, pl, ph));
         const l = []; for (const [X, Y, C] of coins) { z.drawImage(c, X, Y, C, C, 0, 0, 256, 256); for (const { boundingBox: b, categories: [{ score }] } of o.detect(t).detections) l.push({ x: (X + ((b.originX + b.width / 2) * C) / 256) / W, y: (Y + ((b.originY + b.height / 2) * C) / 256) / W, l: (b.width * C) / 256 / W, note: score }); } vues.push(l);
       }
       suivi(++i / n); await new Promise((r) => setTimeout(r));
@@ -66,5 +73,5 @@ export async function trouverCamera(m, { suivi = () => {}, signal } = {}) {
       const R = W / H, l = Math.min(0.6, v.l * 2.8), h = Math.min(0.9, l * R * 0.8); r = { x: Math.max(0, Math.min(1 - l, v.x - l / 2)), y: Math.max(0, Math.min(1 - h, v.y * R - h * 0.45)), l, h, sur: false }; }
     if (r) Object.assign(r, { vx: v.x, vy: v.y * (W / H) });
   }
-  c.width = p.width = t.width = 1; m.camera = r; garder(m); return r;
+  c.width = t.width = 1; m.camera = r; garder(m); return r;
 }

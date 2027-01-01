@@ -23,6 +23,7 @@ button:disabled { opacity: .32; cursor: default; }
 #accueil { min-height: 100%; display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 max(24px, env(safe-area-inset-bottom)); }
 #accueil > :not(.plaque) { padding-inline: var(--bord); }
 #accueil header { display: flex; align-items: center; gap: 12px; height: 64px; flex: none; }
+#accueil > .demenage { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 2px var(--bord) 6px; padding: 12px 12px 12px 16px; background: var(--g1); border-radius: 8px; } .demenage p { margin: 0; display: grid; min-width: 0; line-height: 1.35; } .demenage strong { font-weight: 600; } .demenage span { color: var(--gris); font-size: .92rem; overflow-wrap: anywhere; } .demenage a { flex: none; background: var(--ivoire); color: #14110e; font-weight: 600; text-decoration: none; border-radius: 8px; padding: 12px 18px; }
 #accueil header strong { font-size: 1.22rem; font-weight: 600; font-stretch: 118%; letter-spacing: -.01em; }
 .marque { height: 34px; }
 /* Compte Google : bouton aux couleurs demandées par Google, puis le visage de la personne une fois connectée */

@@ -8,7 +8,7 @@ module.exports = (remplacements = {}) => http.createServer((q, r) => {
   if (remplacements.google && p.startsWith('/montage/google/')) return remplacements.google(q, r);
   const f = path.join(racine, p.endsWith('/') ? `${p}index.html` : p);
   if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
-  const isole = p.startsWith('/montage/') ? { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' } : {};
+  const isole = p.startsWith('/montage/') && !p.startsWith('/montage/demenager/') ? { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' } : {};
   r.writeHead(200, { 'content-type': types[f.split('.').pop()] || 'text/plain', ...isole });
   if (remplacements[p]) return r.end(remplacements[p]);
   fs.createReadStream(f).pipe(r);
