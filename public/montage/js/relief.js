@@ -92,7 +92,7 @@ async function relever(m, de, a, cle, gardes, suivi, signal, ancien = null) {
   try {
     if (!T.length) throw new Error('Aucune image lisible dans ce clip.'); let r = gardes.find((p) => p.fini);
     if (!r) {
-      const saut = Math.max(1, Math.floor(T.length / 20)), hud = ancien ? ancien.hud : await equipe[0].demander({ tache: 'affichage', J: J.filter((_, i) => i % saut === 0), vl: asp >= 1 ? 480 : Math.round(480 * asp), vh: asp >= 1 ? Math.round(480 / asp) : 480 }); suivi(0.94);
+      const saut = Math.max(1, Math.floor(T.length / 20)), court = !ancien && a - de < Math.min(6, m.duree * 0.8) && await chercherAffichage(m), hud = ancien ? ancien.hud : court || await equipe[0].demander({ tache: 'affichage', J: J.filter((_, i) => i % saut === 0), vl: asp >= 1 ? 480 : Math.round(480 * asp), vh: asp >= 1 ? Math.round(480 / asp) : 480 }); suivi(0.94);
       const N = equipe.length, S = await Promise.all(equipe.map((w, i) => w.demander({ tache: 'sols', PS: PS.slice(Math.round((i * PS.length) / N), Math.round(((i + 1) * PS.length) / N)), hud }))); r = { de, a, fini: true, hud, H: S.flat() }; garderPartiel(m, cle, r);
     }
     suivi(1); return { T, J, hud: r.hud, sol: { T: TS, H: r.H }, P: PS };
