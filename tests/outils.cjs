@@ -1,4 +1,4 @@
-// Outils de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/outils.cjs [depart|preparation|miseajour|google|telephone|texte|couleur|rendu|nette|realisme|ultra|chaleur|lecturevive|apercuvrai|analyse|fond|flou|suivi|son|favoris|kills|auto|facecam|modeles|adresse]
+// Outils de l'éditeur vidéo dans un vrai navigateur (nécessite Playwright). Usage : node tests/outils.cjs [depart|preparation|miseajour|google|telephone|texte|couleur|rendu|nette|realisme|ultra|chaleur|lecturevive|apercuvrai|analyse|fond|flou|suivi|son|favoris|kills|auto|facecam|modeles|adresse|accueil]
 const { assert, fs, path, ok, proche } = require('./commun.cjs');
 
 /** Fabrique une vidéo : décor texturé et, au choix, une cible qui traverse l'image ou une caméra qui tremble. */
@@ -271,6 +271,15 @@ require('./commun.cjs')({
     const [f] = await Promise.all([ami.waitForEvent('filechooser'), ami.click('button:has-text("Choisir une vidéo")')]); await f.setFiles(jeu); await ami.waitForFunction(() => window.app.p?.principale[0]?.filtre?.nom === 'cyber', null, { timeout: 30000 }); const q = await photo(ami); assert.deepEqual([q.f, q.vhs], ['9:16', [[0, true]]]); assert.ok(!await ami.evaluate(() => JSON.stringify(app.p).match(/secret/i))); assert.match(await ami.textContent('#message'), /écris ton pseudo/); await ami.click('.outil:has-text("Mes modèles")'); assert.equal(await ami.locator('.mes-modeles li').count(), 1); ok('l’ami reçoit le modèle et le met sur sa vidéo');
     // Collé dans le panneau, et lien abîmé
     await ami.fill('#panneau input[inputmode=url]', `Regarde : ${lien}`); await ami.waitForSelector('.modele-recu'); await ami.click('.modele-recu button:has-text("Non merci")'); await ami.waitForSelector('.modele-recu', { state: 'detached' }); await ami.goto('about:blank'); await ami.goto(`${lien.slice(0, -60)}`); await ami.waitForFunction(() => /abîmé/.test(document.querySelector('#message')?.textContent)); assert.equal(await ami.locator('.modele-recu').count(), 0); await c2.close(); ok('lien collé dans le panneau, lien abîmé expliqué');
+  },
+
+  async accueil({ page, app, importer, essai }) {
+    // La vidéo de l'accueil part seule ; à 30 et 60, une image sur quatre ou sur deux est montrée
+    const part = () => page.waitForFunction(() => { const v = document.querySelector('#plaque'); return !v.paused && v.currentTime > 0.2; }, null, { timeout: 15000 }), image = (v) => page.click(`.cadence button:has-text("${v}")`);
+    await part(); assert.ok(await app(() => document.querySelector('#plaque').duration) > 10); assert.ok(await page.isHidden('#plaque-images'));
+    const compter = () => app(async () => { const v = document.querySelector('#plaque'), c = document.querySelector('#plaque-images'), x = c.getContext('2d'), vrai = x.drawImage; let n = 0; x.drawImage = function (...a) { n++; return vrai.apply(this, a); }; const t = v.currentTime; await new Promise((r) => setTimeout(r, 1500)); delete x.drawImage; return { n: n / (v.currentTime - t), cache: c.hidden }; });
+    await image(30); const a = await compter(); await image(60); const b = await compter(); await image(120); const c = await compter(); assert.ok(!a.cache && a.n > 8 && a.n <= 16.5, `30 : ${a.n}`); assert.ok(!b.cache && b.n > a.n * 1.4 && b.n <= 32, `60 : ${b.n}`); assert.ok(c.cache && !c.n); ok('accueil : la voiture roule à 30, 60 et 120');
+    await importer('#nouveau', [essai]); assert.ok(await app(() => { const v = document.querySelector('#plaque'); return v.paused && !v.getAttribute('src'); })); await page.click('#quitter'); await part(); ok('lecteur rendu pendant le montage, repris au retour');
   },
 
   async adresse({ page, ctx, url, app, outil, importer, ouvrir, essai, remplacements }) {

@@ -2,7 +2,7 @@
 // À chaque version : le même numéro ici, dans js/app.js et dans version.txt, puis node tests/empreinte.cjs --ecrire.
 const VERSION = 30, APPLI = `braise-appli-${VERSION}`;
 // Empreinte de tous les fichiers ci-dessous réunis : pendant une publication, le serveur peut donner quelques secondes un mélange d'anciens et de nouveaux.
-const EMPREINTE = '0ab96a53caeb924d';
+const EMPREINTE = 'd46d36c90626f13f';
 // Les grosses bibliothèques (vendor/), les polices et les images d'exemple ne changent pas d'une version à l'autre, et les navigateurs les gardent un an : pour en remplacer une, donne-lui un nouveau nom et mets l'ancien dans PERIMES.
 const CACHE = 'braise-v10', PERIMES = ['vendor/mediabunny.js', 'polices/mona-sans.woff2'], FIXE = /\/(vendor|polices|exemples)\//;
 const FICHIERS = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg',
@@ -11,7 +11,7 @@ const FICHIERS = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg',
 const FIXES = ['vendor/mediabunny-1.66.8.js', 'vendor/reconstruction/x2.bin',
   // Les autres polices sont gardées dès qu'elles ont servi une fois
   ...['mona-sans-2', 'gabarito', 'anton', 'bangers', 'bebas-neue', 'pacifico', 'permanent-marker', 'press-start-2p', 'poppins', 'playfair'].map((n) => `polices/${n}.woff2`),
-  ...['avion', 'casquettes', 'cote', 'epave', 'fenetre', 'ferme', 'ile', 'maisons', 'motos', 'perroquets', 'phare', 'pierre', 'plage', 'regates', 'riviere', 'riviere-relief', 'statue', 'voiles', 'voilier'].map((n) => `exemples/${n}.webp`)];
+  ...['avion', 'casquettes', 'cote', 'epave', 'fenetre', 'ferme', 'ile', 'maisons', 'motos', 'perroquets', 'phare', 'pierre', 'plage', 'porsche-1', 'regates', 'riviere', 'riviere-relief', 'statue', 'voiles', 'voilier'].map((n) => `exemples/${n}.webp`)];
 const sha = async (x) => new Uint8Array(await crypto.subtle.digest('SHA-256', x));
 /** Télécharge tous les fichiers de cette version. Ne garde rien s'il en manque un, ou si un seul vient d'une autre version. */
 async function telecharger() {

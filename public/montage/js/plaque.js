@@ -1,78 +1,42 @@
-// La plaque de l'accueil : une chronophotographie dessinée, à la manière d'Étienne-Jules Marey.
-// Un coureur saute ; chaque trait est une image. En blanc, les images de la vidéo d'origine (30 par seconde) ;
-// en teinte chaude, celles que l'appli crée pour arriver à 60 ou 120.
+// La vidéo de l'accueil : une voiture qui roule dans un tunnel, au ralenti. Faite à 120 images par seconde et montrée deux fois moins vite,
+// elle laisse voir ce que changent 30, 60 et 120 même sur un écran ordinaire : à 30, une image sur quatre est montrée, et ça saccade.
+import * as MB from '../vendor/mediabunny-1.66.8.js';
 import { TACTILE } from './ui.js';
 
-const D = Math.PI / 180, CHAUD = [255, 178, 107], BLANC = [255, 250, 244];
-const cloche = (x, m, s) => Math.exp(-(((x - m) / s) ** 2));
-const lisse = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
-const boucle = (p) => ((p % 1) + 1) % 1;
+const IPS = 60, TOURS = 20; // images montrées par seconde ; tours mis bout à bout
+const VEILLE = TACTILE ? 12000 : 60000; // sans qu'on touche l'écran, la voiture s'arrête : un téléphone laissé sur l'accueil ne doit pas chauffer
 
-// Course : angles en degrés, positifs vers l'avant ; phi = 0 quand la cuisse est au plus haut devant
-const cuisse = (phi) => 14 + 40 * Math.cos(2 * Math.PI * phi) - 5 * Math.cos(4 * Math.PI * phi);
-const genou = (phi) => { const f = boucle(phi); return 16 + 92 * (cloche(f, 0.74, 0.15) + cloche(f, -0.26, 0.15)) + 22 * cloche(f, 0.24, 0.1); };
-const bras = (phi) => -6 + 44 * Math.cos(2 * Math.PI * (phi + 0.5));
-
-const VITESSE = 3.3, CADENCE = 1.45, SAUT = 0.62; // tailles de corps par seconde, foulées par seconde, durée du saut
-/** Points du corps à l'instant t (le saut est centré sur 0). Unité : la taille du coureur, sol en y = 0. */
-function pose(t) {
-  const phi = t * CADENCE + 0.02, u = t / SAUT, vol = lisse(-0.62, -0.2, u) * (1 - lisse(0.26, 0.72, u)); // 1 en plein vol
-  const mel = (a, b) => a + (b - a) * vol;
-  const penche = mel(11, 4 - 10 * u) * D;
-  const jambe = (p, cible) => [mel(cuisse(p), cible[0]), mel(genou(p), cible[1])];
-  const A = jambe(phi, [88 - 14 * u, 14 + 26 * Math.max(0, u)]), B = jambe(phi + 0.5, [-58 + 18 * u, 30 + 30 * Math.max(0, u)]);
-  const bA = [mel(bras(phi), -72 + 10 * u), mel(82, 28)], bB = [mel(bras(phi + 0.5), 98 - 8 * u), mel(82, 18)];
-  const h = Math.max(0, 1 - (2 * u) ** 2) * 0.36 * lisse(-0.6, -0.4, u) * (1 - lisse(0.4, 0.6, u));
-  const hanche = [t * VITESSE, 0.475 + 0.02 * Math.cos(4 * Math.PI * phi + 0.9) * (1 - vol) + h];
-  const vers = ([x, y], a, l) => [x + Math.sin(a) * l, y - Math.cos(a) * l]; // a = 0 : vers le bas
-  const cou = [hanche[0] + Math.sin(penche) * 0.31, hanche[1] + Math.cos(penche) * 0.31], tete = [cou[0] + Math.sin(penche + 0.12) * 0.105, cou[1] + Math.cos(penche + 0.12) * 0.105];
-  const membre = (o, [a, f], l1, l2, l3, sens) => { const m = vers(o, a * D, l1), n = vers(m, (a + sens * f) * D, l2), e = vers(n, (a + sens * f + (sens < 0 ? 72 - 30 * vol : 10)) * D, l3); return [o, m, n, e]; };
-  return { tete, tronc: [cou, hanche], membres: [membre(hanche, A, 0.245, 0.235, 0.075, -1), membre(hanche, B, 0.245, 0.235, 0.075, -1), membre(cou, bA, 0.165, 0.15, 0.05, 1), membre(cou, bB, 0.165, 0.15, 0.05, 1)] };
+/** Le fichier ne contient qu'un tour, d'une seconde. Ses images sont répétées dans une vidéo plus longue, sans rien recompresser : en revenant au début, certains navigateurs marquent un arrêt. */
+async function enBoucle(b) {
+  const e = new MB.Input({ source: new MB.BlobSource(b), formats: MB.ALL_FORMATS });
+  try {
+    const v = await e.getPrimaryVideoTrack(), l = []; for await (const q of new MB.EncodedPacketSink(v).packets()) l.push(q);
+    const cible = new MB.BufferTarget(), sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: cible }), piste = new MB.EncodedVideoPacketSource(v.codec), meta = { decoderConfig: await v.getDecoderConfig() }; sortie.addVideoTrack(piste); await sortie.start();
+    for (let k = 0; k < TOURS; k++) for (const [i, q] of l.entries()) await piste.add(q.clone({ timestamp: (k * l.length + i) / IPS, duration: 1 / IPS }), k || i ? undefined : meta);
+    await sortie.finalize(); return new Blob([cible.buffer], { type: 'video/mp4' });
+  } finally { e.dispose(); }
 }
 
-const VEILLE = TACTILE ? 12000 : 60000; // sans qu'on touche l'écran, le coureur s'arrête en plein saut : l'animation ferait chauffer un téléphone laissé sur l'accueil
-export function plaque(toile) {
-  const x = toile.getContext('2d'), calme = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Trois gravures, faites une seule fois : les images filmées, puis celles que Braise crée à mi-chemin et aux quarts
-  const couches = [0, 1, 2].map(() => { const c = document.createElement('canvas'); return { c, f: c.getContext('2d') }; });
-  let L = 0, H = 0, dpr = 1, taille = 1, sol = 0, centre = 0, ips = 120, densite = calme ? 1 : 0, avance = calme ? 1 : 0, visible = true, dernier = 0, image = 0, grave = -Infinity, vue = '', prevu = 0, touche = performance.now();
-  const rapide = 1 / 120;
-  const instants = () => { const n = Math.ceil((Math.max(centre, L - centre) / taille + 0.6) / VITESSE / rapide); return [-n, n]; };
-  const dessiner = (c, p, [r, g, b], a, gros = 1) => {
-    const P = ([px, py]) => [centre + px * taille, sol - py * taille];
-    c.strokeStyle = `rgba(${r},${g},${b},${a})`; c.lineWidth = Math.max(0.7, taille * 0.0042) * gros; c.beginPath();
-    for (const m of [...p.membres, p.tronc]) m.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](...P(q)));
-    const [tx, ty] = P(p.tete); c.moveTo(tx + taille * 0.056, ty); c.ellipse(tx, ty, taille * 0.056, taille * 0.068, 0.15, 0, 7); c.stroke();
-    c.fillStyle = `rgba(${r},${g},${b},${Math.min(1, a * 1.9)})`; const rp = Math.max(0.8, taille * 0.0062) * gros;
-    for (const m of p.membres) for (const q of m.slice(0, 3)) { const [a1, b1] = P(q); c.beginPath(); c.arc(a1, b1, rp, 0, 7); c.fill(); }
-  };
-  function graver() {
-    const [n0, n1] = instants(), fin = Math.floor(n0 + (n1 - n0) * avance);
-    for (let n = Math.max(n0, grave + 1); n <= fin; n++) { const i = n % 4 === 0 ? 0 : n % 2 === 0 ? 1 : 2; dessiner(couches[i].f, pose(n * rapide), i ? CHAUD : BLANC, i ? 0.27 : 0.5); }
-    grave = Math.max(grave, fin);
+/** video : la lecture à 120. toile : posée dessus à 30 et 60, elle ne change qu'une image sur quatre ou sur deux. */
+export function plaque(video, toile) {
+  const x = toile.getContext('2d', { alpha: false }), calme = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
+  let ips = 120, visible = false, film = null, minuteur = 0, montree = -1, suivie = false;
+  const charger = () => (film ??= (async () => { const r = await fetch(video.dataset.film, { priority: 'low' }); if (!r.ok) throw new Error(r.status); const b = await r.blob(); return URL.createObjectURL(await enBoucle(b).catch(() => b)); })().catch(() => { film = null; })); // sans réseau, la photo reste
+  const suivre = () => { if (suivie || ips === 120) return; suivie = true; if (video.requestVideoFrameCallback) video.requestVideoFrameCallback((_, m) => image(m.mediaTime)); else requestAnimationFrame(() => image(video.currentTime)); };
+  function image(t) {
+    suivie = false; if (ips === 120 || !video.videoWidth) return; const n = Math.floor(Math.round(t * IPS) / (120 / ips));
+    if (n !== montree) { montree = n; if (toile.width !== video.videoWidth) { toile.width = video.videoWidth; toile.height = video.videoHeight; } x.drawImage(video, 0, 0); toile.hidden = false; }
+    if (!video.paused) suivre();
   }
-  const reveiller = () => { if (!prevu) { dernier = 0; prevu = requestAnimationFrame(tour); } };
-  function tour(ici) {
-    prevu = 0; if (!visible || !L || document.hidden) return;
-    const dt = dernier ? Math.min(0.05, (ici - dernier) / 1000) : 0; dernier = ici;
-    if (avance < 1) avance = Math.min(1, avance + dt / 1.3); else if (densite < 1) densite = Math.min(1, densite + dt / 1.1);
-    graver();
-    // L'image en cours de lecture, au ralenti et à la cadence choisie : la plaque n'est redessinée que si elle change
-    const [n0, n1] = instants(), pas = 120 / ips; if (avance >= 1) image += dt * 120 * 0.3; const T = n1 - n0, n = Math.floor((avance < 1 ? n0 + T * avance : n0 + (image % T)) / pas) * pas, cle = `${L}|${H}|${grave}|${densite.toFixed(3)}|${ips}|${calme ? 0 : n}`;
-    if (cle !== vue) {
-      vue = cle; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, toile.width, toile.height); x.drawImage(couches[0].c, 0, 0); x.globalCompositeOperation = 'lighter';
-      for (const [i, a] of [[1, ips >= 60 ? densite : 0], [2, ips === 120 ? Math.max(0, densite * 2 - 1) : 0]]) if (a > 0.01) { x.globalAlpha = a; x.drawImage(couches[i].c, 0, 0); } x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
-      if (!calme) { x.setTransform(dpr, 0, 0, dpr, 0, 0); x.lineJoin = x.lineCap = 'round'; x.shadowColor = 'rgba(255,178,107,.9)'; x.shadowBlur = 14 * dpr; dessiner(x, pose(n * rapide), BLANC, 1, 1.9); x.shadowBlur = 0; }
-    }
-    if (avance < 1 || densite < 1 || (!calme && (ici - touche < VEILLE || Math.abs(n) > pas))) prevu = requestAnimationFrame(tour);
+  async function rouler() {
+    clearTimeout(minuteur); if (!visible || document.hidden) return; minuteur = setTimeout(() => video.pause(), VEILLE); if (!video.paused) return;
+    const u = await charger(); if (!u || !visible || document.hidden) return; if (!video.src) video.src = u; await video.play().catch(() => {}); // lecture refusée (téléphone en économie d'énergie) : la photo reste, le prochain toucher la lance
   }
-  new ResizeObserver(() => {
-    L = toile.clientWidth; H = toile.clientHeight; if (!L || !H) return; dpr = Math.min(2, devicePixelRatio || 1);
-    taille = Math.min(H * 0.62, L * 0.62); sol = H * 0.5 + taille * 0.66; centre = L * (L > 900 ? 0.56 : 0.5); grave = -Infinity; toile.width = Math.round(L * dpr); toile.height = Math.round(H * dpr);
-    for (const { c, f } of couches) { c.width = toile.width; c.height = toile.height; f.setTransform(dpr, 0, 0, dpr, 0, 0); f.globalCompositeOperation = 'lighter'; f.lineJoin = f.lineCap = 'round'; } reveiller();
-  }).observe(toile);
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) { touche = performance.now(); reveiller(); } }).observe(toile);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { touche = performance.now(); reveiller(); } });
-  for (const e of ['pointerdown', 'scroll']) addEventListener(e, () => { touche = performance.now(); if (visible) reveiller(); }, { passive: true });
-  return { cadence(v) { ips = v; densite = calme ? 1 : 0.02; reveiller(); }, finir() { avance = densite = 1; reveiller(); } };
+  const arreter = () => { clearTimeout(minuteur); video.pause(); };
+  video.addEventListener('play', suivre);
+  // Dans le montage, le lecteur est rendu : un téléphone n'en a que quelques-uns
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) { if (!calme) rouler(); } else { arreter(); if (!video.offsetParent && video.src) { video.removeAttribute('src'); video.load(); toile.hidden = true; } } }).observe(video);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) arreter(); else if (!calme) rouler(); });
+  for (const e of ['click', 'scroll']) addEventListener(e, () => { if (visible && !calme) rouler(); }, { passive: true });
+  return { cadence(v) { ips = v; montree = -1; if (v === 120) toile.hidden = true; else if (video.readyState > 1) image(video.currentTime); rouler(); } };
 }

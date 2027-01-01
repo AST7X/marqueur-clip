@@ -32,10 +32,10 @@ function demanderSuite() {
 <body>
 <main id="accueil">
   <header><svg class="marque" viewBox="96 56 330 400" aria-hidden="true"><path d="M256 438L196 265L263 103" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L265 258L292 72" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L334 265L321 103" fill="none" stroke="#ffb26b" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L127 272L234 134" fill="none" stroke="#fffaf4" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/><path d="M256 438L403 272L350 134" fill="none" stroke="#fffaf4" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/></svg><strong>Braise</strong><button type="button" id="compte" hidden></button></header>
-  <div class="plaque"><canvas id="plaque" role="img" aria-label="Un coureur saute. Chaque trait est une image de la vidéo : en blanc celles qui sont filmées, en ambre celles que Braise crée entre elles."></canvas></div>
+  <div class="plaque"><video id="plaque" poster="exemples/porsche-1.webp" data-film="exemples/porsche-1.mp4" aria-label="Une voiture de sport orange roule au ralenti dans un tunnel." muted playsinline loop disablepictureinpicture></video><canvas id="plaque-images" aria-hidden="true" hidden></canvas></div>
   <div class="cadence">
     <div><div id="cadence"></div>images par seconde</div>
-    <p><span class="filmees">Images filmées</span><span class="creees">Images créées par Braise</span></p>
+    <p id="legende" aria-live="polite">Braise crée les images en plus : tout glisse.</p>
   </div>
   <div class="intro">
     <h1>Monte tes vidéos. Exporte-les en 4K, 120&nbsp;images par seconde.</h1>
@@ -46,7 +46,7 @@ function demanderSuite() {
     </div>
   </div>
   <section id="projets" hidden><h2>Tes montages</h2><ul id="liste"></ul></section>
-  <p class="note"><span id="sans-compte">Gratuit, sans compte et sans filigrane. Tes vidéos restent sur ton appareil.</span> <a href="confidentialite/" id="vie-privee" hidden>Confidentialité</a> <button type="button" id="inviter">Inviter un ami</button> <button type="button" id="version" title="Mesures de la dernière lecture"></button></p>
+  <p class="note"><span id="sans-compte">Gratuit, sans compte et sans filigrane. Tes vidéos restent sur ton appareil.</span> <a href="confidentialite/" id="vie-privee" hidden>Confidentialité</a> <button type="button" id="inviter">Inviter un ami</button> <button type="button" id="version" title="Mesures de la dernière lecture"></button> <a href="exemples/porsche-licence.txt">Voiture : Karol Miklas, CC BY</a></p>
 </main>
 
 <main id="atelier" hidden>

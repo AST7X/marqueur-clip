@@ -1,0 +1,8 @@
+Vidéo et photo de l'accueil (porsche-1.mp4, porsche-1.webp)
+
+Voiture : « FREE 1975 Porsche 911 (930) Turbo », par Karol Miklas
+https://sketchfab.com/3d-models/free-1975-porsche-911-930-turbo-8568d9d14a994b9cae59499f0dbed21e
+Licence : Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+
+Changements : peinture, vitres, jantes et phares refaits, logos et plaque retirés. Le tunnel et l'animation ont été faits pour Braise avec Blender.
+Porsche et 911 sont des marques de Dr. Ing. h.c. F. Porsche AG, qui n'a aucun lien avec Braise.

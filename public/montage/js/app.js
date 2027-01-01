@@ -490,8 +490,8 @@ async function conversionDirecte(fichier) {
 }
 
 // ---------- Démarrage ----------
-const images = plaque($('#plaque'));
-$('#cadence').replaceWith(choix([[30, '30'], [60, '60'], [120, '120']], 120, (v) => { images.cadence(v); $('.cadence').classList.toggle('sans', v === 30); }));
+const images = plaque($('#plaque'), $('#plaque-images')), LEGENDES = { 30: 'Au ralenti, une vidéo ordinaire saccade.', 60: 'Deux fois plus d’images : c’est déjà plus doux.', 120: $('#legende').textContent };
+$('#cadence').replaceWith(choix([[30, '30'], [60, '60'], [120, '120']], 120, (v) => { images.cadence(v); $('#legende').textContent = LEGENDES[v]; }));
 for (const [id, ic] of [['quitter', 'retour'], ['annuler', 'annuler'], ['refaire', 'refaire'], ['debut', 'debut'], ['cle', 'cle'], ['moins', 'zoommoins'], ['plus', 'zoomplus'], ['tout', 'cadre'], ['jouer', 'jouer'], ['plein', 'plein']]) $(`#${id}`).replaceChildren(icone(ic));
 $('#exporter').append(icone('telecharger'), h('span', {}, 'Exporter'));
 $('#outils').addEventListener('wheel', (e) => { if (e.deltaY) { e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });

@@ -83,7 +83,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `export.js`, `ecriture.js` | Création du fichier (WebCodecs), par tranches de 2 s |
 | `detourage.js`, `decoupe.js`, `panneau-fond.js`, `soustitres.js` | IA sur l'appareil : personne, objet peint au pinceau et suivi, chroma key (MediaPipe) ; sous-titres (Whisper) |
 | `app.js`, `frise.js`, `panneaux.js`, `panneau-*.js`, `vignettes.js`, `ui.js` | Interface |
-| `plaque.js` | Le dessin animé de l'accueil |
+| `plaque.js` | La vidéo de l'accueil : la même scène à 30, 60 ou 120 images par seconde, au ralenti. S'arrête toute seule pour ne pas chauffer le téléphone |
 
 - Export 4K 120 : HEVC si l'appareil sait l'encoder, sinon H.264, AV1 ou VP9. Chrome, Edge ou Safari récent. Si la puce s'arrête en route, seule la tranche en cours est refaite.
 - Avant d'entrer dans le montage, les vidéos lourdes (4K, 60 images par seconde et plus, images complètes trop rares) sont copiées en 1080p (720p sans encodeur rapide) pour l'aperçu. En pause, l'image affichée vient de l'original, et l'export aussi.
@@ -96,6 +96,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 - Bibliothèques incluses et licences : `public/montage/vendor/LICENCES.txt`.
 - Design : noir, ivoire pour ce qui vient de l'utilisateur, ambre pour ce que l'appli crée ou règle. Chaque type de contenu a sa teinte sur la frise (`COULEURS` dans `frise.js`).
 - Images d'exemple des filtres, effets et transitions : `public/montage/exemples/` (correspondance dans `vignettes.js`).
+- Vidéo de l'accueil : `exemples/porsche-1.mp4` (une seconde, mise en boucle par `plaque.js`), d'après un modèle 3D de Karol Miklas, CC BY 4.0 (`exemples/porsche-licence.txt`).
 - Police de l'interface : Mona Sans, licence SIL OFL (`public/montage/polices/mona-sans-licence.txt`). Polices des textes : `public/montage/polices/LICENCES.txt`. Icônes : Phosphor, licence MIT. Stickers 3D : Fluent Emoji de Microsoft, licence MIT.
 
 ### Connexion avec Google
