@@ -1,15 +1,15 @@
 // Création de la vidéo en arrière-plan : on continue à monter, ou on commence un autre montage, pendant qu'elle avance. Une pastille montre où elle en est.
 import { h, icone, bouton, message, bouger, pile, reste, poids, enregistrerFichier, IOS } from './ui.js';
-import { exporter, gardes, NOMS_CODECS, Annule } from './export.js';
+import { exporter, gardes, pretes, PRETE, NOMS_CODECS, Annule } from './export.js';
 
-const PRETE = 'braise-prete', file = []; let cours = null, pastille = null, fenetre = null, quandFini = () => {};
+const file = []; let cours = null, pastille = null, fenetre = null, quandFini = () => {};
 /** Vrai si une vidéo est en train d'être créée, ou attend son tour. */
 export const exportEnCours = () => file.some((t) => t.etat === 'cours' || t.etat === 'attente');
 /** Vrai si ce montage est en train d'être exporté. */
 export const estExporte = (id) => file.some((t) => t.p?.id === id && (t.etat === 'cours' || t.etat === 'attente'));
 export const surExport = (f) => { quandFini = f; };
 const garde = (e) => e.preventDefault();
-const pretes = () => { try { return [JSON.parse(localStorage.getItem(PRETE) ?? '[]')].flat(); } catch { return []; } }, noter = (l) => { try { l.length ? localStorage.setItem(PRETE, JSON.stringify(l)) : localStorage.removeItem(PRETE); } catch {} };
+const noter = (l) => { try { l.length ? localStorage.setItem(PRETE, JSON.stringify(l)) : localStorage.removeItem(PRETE); } catch {} };
 
 /**
  * Ajoute une vidéo à créer. p : copie du montage ; options : réglages donnés à l'export ; nom : nom du fichier.

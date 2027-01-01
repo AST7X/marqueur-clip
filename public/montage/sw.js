@@ -2,7 +2,7 @@
 // À chaque version : le même numéro ici, dans js/app.js et dans version.txt, puis node tests/empreinte.cjs --ecrire.
 const VERSION = 33, APPLI = `braise-appli-${VERSION}`;
 // Empreinte de tous les fichiers ci-dessous réunis : pendant une publication, le serveur peut donner quelques secondes un mélange d'anciens et de nouveaux.
-const EMPREINTE = '97a7c06994e991e4';
+const EMPREINTE = '6be5de041d803af1';
 // Les grosses bibliothèques (vendor/), les polices et les images d'exemple ne changent pas d'une version à l'autre, et les navigateurs les gardent un an : pour en remplacer une, donne-lui un nouveau nom et mets l'ancien dans PERIMES.
 const CACHE = 'braise-v10', PERIMES = ['vendor/mediabunny.js', 'polices/mona-sans.woff2'], FIXE = /\/(vendor|polices|exemples)\//;
 const FICHIERS = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg',

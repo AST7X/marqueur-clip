@@ -158,13 +158,15 @@ async function codecSon() {
 }
 
 /** Vidéos finies qu'on n'a pas encore enregistrées dans ses photos : à ne pas effacer. */
-export const gardes = new Set();
+export const gardes = new Set(), PRETE = 'braise-prete';
+/** Les mêmes, notées sur l'appareil : elles peuvent venir d'un autre onglet. */
+export const pretes = () => { try { return [JSON.parse(localStorage.getItem(PRETE) ?? '[]')].flat(); } catch { return []; } };
 /** Fichier de sortie écrit au fur et à mesure sur l'appareil, ou en mémoire si ce n'est pas possible. */
 async function destination() {
   const nom = `export-${Date.now()}.mp4`, options = { chunked: true, chunkSize: 8 << 20 };
   try {
     const d = await navigator.storage.getDirectory();
-    for await (const n of d.keys()) if (n.startsWith('export-') && !gardes.has(n)) await d.removeEntry(n).catch(() => {});
+    const ailleurs = new Set(pretes().map((x) => x.stock)); for await (const n of d.keys()) if (n.startsWith('export-') && !gardes.has(n) && !ailleurs.has(n)) await d.removeEntry(n).catch(() => {});
     if ('createWritable' in FileSystemFileHandle.prototype) {
       const f = await d.getFileHandle(nom, { create: true });
       return { cible: new MB.StreamTarget(await f.createWritable(), options), fichier: () => f.getFile(), nom };
