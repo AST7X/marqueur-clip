@@ -9,6 +9,7 @@ import { medias } from './medias.js';
 import { rendreIA, veutRelief, reconstruire } from './rendu.js';
 import { reliefA } from './relief.js';
 import { styleVif } from './apercu-vif.js';
+import { clarteDe } from './ambiance.js';
 import { estimer, tailleEstimee } from './relief-vite.js';
 
 export const FUSIONS = { normal: 0, produit: 1, ecran: 2, ajout: 3, incrustation: 4, sombre: 5, clair: 6, difference: 7, douce: 8, eclat: 9, brulage: 10, dure: 11, exclusion: 12, retrait: 13, teinte: 14 };
@@ -307,7 +308,7 @@ export class Moteur {
       const styler = (x, s = null) => {
         if ((this.direct || x.basse) && rendu && clip.rendu && clip.genre === 'video') { const v = styleVif(this, `vf-${nom}`, x, clip, medias.get(clip.media), agrandi, s ?? x.s ?? tempsSource(clip, t)); if (v) { if (clip.camera) this.laisser(v, x, clip.camera); return v; } if (x.basse) return x; }
         const base = this.reduire(`pt-${nom}`, x, agrandi); if (!rendu) return base; const la = clip.genre === 'image' ? 0 : s ?? x.s ?? tempsSource(clip, t), relief = veutRelief(rendu) ? x.relief ?? reliefA(clip.media, la) : null; if (!relief && x.s !== undefined && clip.genre === 'video' && veutRelief(rendu)) this.manques?.push({ media: clip.media, s: la, img: x }); const plan = relief ?? (this.vite && this.finesse >= 1 && veutRelief(rendu) ? this.estimation(x, medias.get(clip.media), la) : null); this.zone = !G && !stab && !b.rot && !clip.effets?.length && !(img.paire && clip.cles.length) ? this.visible(clip, b, base) : null;
-        const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}${clip.camera ? `|${clip.camera.x}|${clip.camera.y}|${clip.camera.l}|${clip.camera.h}` : ''}` : null, plan, x); this.zone = null; if (clip.camera) this.laisser(r, x, clip.camera); return r;
+        const r = rendreIA(this, `ia-${nom}`, base, rendu, (agrandi * x.l) / base.l, clip.genre === 'image' ? clip.media : x.version ? `${clip.id}|${x.version}${clip.camera ? `|${clip.camera.x}|${clip.camera.y}|${clip.camera.l}|${clip.camera.h}` : ''}` : null, plan, x, rendu.ambiance > 0 ? clarteDe(medias.get(clip.media)) : null); this.zone = null; if (clip.camera) this.laisser(r, x, clip.camera); return r;
       };
       im = img.paire && rendu ? this.creerStylee(clip, img, nom, agrandi, styler) : styler(img); if (!this.direct && !img.basse) im = this.flouMouvement(`fx-${nom}`, { tex: im.tex, l: im.l, h: im.h, masque: im.masque, version: im.version, voisin: img.voisin, origine: img, stylee: !!rendu }, clip, t, img.version); // plus léger sur un clip stylé : l'herbe et les feuilles restent lisibles
     }

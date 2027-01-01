@@ -4,7 +4,7 @@ import { personnageA, solA, echelle } from './personnage.js';
 import { affichageA } from './affichage.js';
 import { cielA, cielVu, COLS } from './ciel.js';
 import { matieres, chargerMatieres } from './matieres.js';
-const TETE = `#version 300 es
+export const TETE = `#version 300 es
 precision highp float; precision highp int;
 in vec2 uv; out vec4 sortie; float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
 `;
@@ -28,7 +28,7 @@ const RECALER_PERSO = `${TETE}uniform sampler2D uP0,uP1,uF0,uF1,uA0,uA1; uniform
 /** Sens des traits (mèches, plis), adouci ensuite. */
 const SENS = `${TETE}uniform sampler2D uTex; uniform vec2 uPas; float L(float x,float y){ return lum(texture(uTex,uv+vec2(x,y)*uPas).rgb); }
 void main(){ vec2 v=vec2(L(1.,-1.)+2.*L(1.,0.)+L(1.,1.)-L(-1.,-1.)-2.*L(-1.,0.)-L(-1.,1.),L(-1.,1.)+2.*L(0.,1.)+L(1.,1.)-L(-1.,-1.)-2.*L(0.,-1.)-L(1.,-1.)); sortie=vec4(v.x*v.x,v.y*v.y,v.x*v.y,1); }`;
-const COULEURS = `vec3 lin(vec3 c){ return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c)); } vec3 gam(vec3 c){ c=max(c,0.); return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)); }
+export const COULEURS = `vec3 lin(vec3 c){ return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c)); } vec3 gam(vec3 c){ c=max(c,0.); return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)); }
 vec3 lab(vec3 c){ vec3 q=pow(max(vec3(dot(c,vec3(.4122214708,.5363325363,.0514459929)),dot(c,vec3(.2119034982,.6806995451,.1073969566)),dot(c,vec3(.0883024619,.2817188376,.6299787005))),0.),vec3(1./3.)); return vec3(dot(q,vec3(.2104542553,.793617785,-.0040720468)),dot(q,vec3(1.9779984951,-2.428592205,.4505937099)),dot(q,vec3(.0259040371,.7827717662,-.808675766))); }
 vec3 rgb(vec3 c){ vec3 q=vec3(c.x+.3963377774*c.y+.2158037573*c.z,c.x-.1055613458*c.y-.0638541728*c.z,c.x-.0894841775*c.y-1.291485548*c.z); q=q*q*q; return vec3(dot(q,vec3(4.0767416621,-3.3077115913,.2309699292)),dot(q,vec3(-1.2684380046,2.6097574011,-.3413193965)),dot(q,vec3(-.0041960863,-.7034186147,1.707614701))); }
 float bosse(float h,float c,float l){ float d=mod(h-c+540.,360.)-180.; return exp(-d*d/(2.*l*l)); }
@@ -45,7 +45,7 @@ const ARBRES = `${TETE}${COULEURS}${DANSOL}uniform sampler2D uTex,uAB,uForme,uPe
   float a=v*(1.-g*(1.-pendu)*dansol(uv,texture(uForme,uv).y,max(0.,proche))); sortie=vec4(texture(uForme,uv).w,a*d,a,v); }`;
 /** Parmi les points qui pourraient être du ciel, ceux qui en ont la couleur. Un mur clair n'en a que quelques-uns, le ciel presque tous. */
 const AZUR = `${TETE}${COULEURS}uniform sampler2D uTex,uForme; void main(){ float m=0., v=0.; for(int j=0;j<2;j++) for(int i=0;i<2;i++){ vec2 o=uv+(vec2(i,j)-.5)*.004; float w=texture(uForme,o).w; m+=w; v+=w*smoothstep(.028,.05,length(lab(lin(texture(uTex,o).rgb)).yz)); } sortie=vec4(v,m,0,1)*.25; }`;
-const REEL = `${TETE}${COULEURS}${DANSOL}uniform sampler2D uTex,uFlou,uHalo,uAB,uForme,uBruit,uHud,uMat,uHerbe,uPerso,uSens,uArbres,uBosquet,uAzur; uniform mat4 uSolA,uSolB,uLoinA,uLoinB,uPresA,uPresB; uniform vec4 uForce,uCorps,uTete; uniform vec3 uSoleil; uniform vec2 uPas,uPoids; uniform float uAsp,uCadres,uGraine,uCiel,uFond,uVu;
+const REEL = `${TETE}${COULEURS}${DANSOL}uniform sampler2D uTex,uFlou,uHalo,uAB,uForme,uBruit,uHud,uMat,uHerbe,uPerso,uSens,uArbres,uBosquet,uAzur; uniform mat4 uSolA,uSolB,uLoinA,uLoinB,uPresA,uPresB; uniform vec4 uForce,uCorps,uTete; uniform vec3 uSoleil; uniform vec2 uPas,uPoids; uniform float uAsp,uCadres,uGraine,uCiel,uFond,uVu,uAmb;
 vec2 suivi(mat4 m,vec2 p){ vec4 q=m*vec4(p-.5,1,0); return q.xy/q.z; }
 float alea(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031+uGraine); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 vec4 bruit(vec2 p,float t){ return textureLod(uBruit,p/(512.*t),max(0.,log2(uPas.x*1920./t)))*7.-3.5; }
@@ -85,13 +85,14 @@ void main(){ vec4 s=texture(uTex,uv); if(s.a<.004){ sortie=s; return; } vec3 c=s
   float plat=1.-smoothstep(.06,.24,length(c-(texture(uTex,q+vec2(3.,0.)*uPas).rgb+texture(uTex,q-vec2(3.,0.)*uPas).rgb+texture(uTex,q+vec2(0.,3.)*uPas).rgb+texture(uTex,q-vec2(0.,3.)*uPas).rgb)*.25)*1.7), reste=(1.-P)*(1.-cl)*M*terre;
   if(reste>.01){
     vec2 sA=suivi(uSolA,q)*T+1024., sB=suivi(uSolB,q)*T+1235.; float nf=clamp(log2(max(ds,.001)/.06)*1.38,0.,5.6);
-    float mh=(vert+brun*.2)*(1.-smoothstep(.15,.18,length(b0.yz))*step(q.x,.3)*step(.84,q.y))*sol*smoothstep(.02,.06,C)*max(plat,pre)*reste*smoothstep(.0,.04,ds); if(mh>.01){ float t=herbe(sA,nf)*uPoids.x+herbe(sB,nf)*uPoids.y; o*=exp(mh*(clamp(.50*t,-1.4,.8)-.22)); o=mix(o,o*vec3(1.06,1.02,.80),clamp(mh*t*.25,0.,.5)); }
+    float mh=(vert+brun*.2)*(1.-smoothstep(.15,.18,length(b0.yz))*step(q.x,.3)*step(.84,q.y))*sol*smoothstep(.02,.06,C)*max(plat,pre)*reste*smoothstep(.0,.04,ds); if(mh>.01){ float t=herbe(sA,nf)*uPoids.x+herbe(sB,nf)*uPoids.y; o*=exp(mh*mix(clamp(.50*t,-1.4,.8)-.22,.62*t/(1.+.45*abs(t))-.10,uAmb)); o=mix(o,o*vec3(1.06,1.02,.80),clamp(mh*t*.25,0.,.5)*(1.-uAmb)); }
     if(arbre>.01){ // feuilles photographiées, regroupées en touffes que le soleil éclaire d'en haut à gauche
       float t=taille(lA,nv).r*uPoids.x+taille(lB,nv).r*uPoids.y; vec2 v=vec2(20.,20.)*tf; float a0=taches(lA,nv,6.)*uPoids.x+taches(lB,nv,6.)*uPoids.y, a1=taches(lA-v,nv,6.)*uPoids.x+taches(lB-v,nv,6.)*uPoids.y, touffe=clamp(a0-a1,-1.6,1.6)*.6+a0*.35;
       o*=exp(arbre*(clamp(.52*t,-1.5,.72)+.32*touffe-.10)); o=mix(o,o*vec3(1.13,1.04,.62),arbre*clamp(t*.22+touffe*.12,0.,.55)); o=mix(o,o*vec3(.86,.98,1.02),arbre*clamp(-t*.25,0.,.5)); }
     float mb=brun*plat*(1.-arbre)*reste, tronc=(1.-smoothstep(.28,.42,d))*(1.-dansol(q,g.y,d))*smoothstep(.01,.06,bosquet.z); if(mb>.01){ float nb=clamp(log2(max(d,.001)/.06)*1.38+.67,0.,6.); float t=tronc>.5?taille(lA,nb).g*uPoids.x+taille(lB,nb).g*uPoids.y:taille(sA,nb).a*uPoids.x+taille(sB,nb).a*uPoids.y; o*=exp(mb*mix(.24,.42,tronc)*t); }
     float mg=(1.-smoothstep(.02,.05,C))*plat*(1.-arbre)*reste*smoothstep(.05,.2,d); if(mg>.01){ float nb=clamp(log2(max(d,.001)/.06)*1.38+.67,0.,6.); o*=exp(.13*mg*(taille(sA,nb).a*uPoids.x+taille(sB,nb).a*uPoids.y)); }
   }
+  if(uAmb*sol*reste>.01){ vec2 sA=suivi(uSolA,q)*T+1024., sB=suivi(uSolB,q)*T+1235.; float nf=clamp(log2(max(ds,.001)/.06)*1.38,0.,5.6), p=taches(sA+900.,nf,13.)*uPoids.x+taches(sB+900.,nf,13.)*uPoids.y; o*=mix(vec3(1),mix(vec3(.58,.64,.80),vec3(1.28,1.12,.98),smoothstep(-1.1,1.3,p)),uAmb*sol*reste*smoothstep(.02,.12,ds)); } // le soleil passe entre les arbres : flaques de lumière au sol
   if(P*M>.01){ // tissu, cuir usé et mèches de cheveux, accrochés au personnage
     float K=uCorps.z*.9, m=P*M; vec2 pc=(q-uCorps.xy)*T+vec2(900.,700.), te=(q-uTete.xy)/(uTete.zw*vec2(1.35,1.25)); float tete=smoothstep(1.1,.7,length(te))*(1.-bosse(h,55.,22.)*smoothstep(.03,.06,C));
     vec4 fin=photo(pc,.62*K), gros=photo(pc+400.,1.7*K); o*=exp(m*(1.-tete)*((.062*fin.b+.018*gros.b)*mix(.5,1.,plat)));
@@ -101,12 +102,12 @@ void main(){ vec4 s=texture(uTex,uv); if(s.a<.004){ sortie=s; return; } vec3 c=s
   // Air : le lointain se fond dans la lumière du ciel
   float voile=(1.-exp(-max(z-2.2,0.)*.05))*.75*uForce.w*(1.-max(cl,voute))*jeu*(1.-P)*(1.-.6*arbre); o=mix(o,vec3(.50,.58,.69),voile);
   vec3 ha=lin(texture(uHalo,q).rgb); o+=ha*ha*.13*uForce.x*(1.-.6*P);
-  o*=.79; o=mix(vec3(lum(o)),o,1.06); vec3 film=clamp(1.15*o*(2.51*o+.03)/(o*(2.43*o+.59)+.14),0.,1.); vec3 r=gam(film); r=mix(r,r*r*(3.-2.*r),.22); r=mix(c,r,max(uForce.x,uForce.y));
+  o*=.79; o=mix(vec3(lum(o)),o,1.06); vec3 film=clamp(1.15*o*(2.51*o+.03)/(o*(2.43*o+.59)+.14),0.,1.); vec3 r=gam(film); r=mix(r,r*r*(3.-2.*r),.22*(1.-uAmb)); r=mix(c,r,max(uForce.x,uForce.y));
   // Ciel : un vrai bleu, plus profond en haut, et des nuages clairs ; les taches de la compression disparaissent. Un ciel déjà bleu garde le sien, avec ses nuages
   if(cl*uCiel>.01){ vec3 w=texture(uHalo,q).rgb; float L0=lab(lin(w)).x, L1=lab(lin(F)).x, Lc=lab(lin(c)).x, nuage=smoothstep(.84,.96,L0); L1=mix(L0,L1,smoothstep(.018,.05,abs(L1-L0))); float det=(Lc-L1)*(1.-lisiere)*(1.-pres); L1=mix(L1,.76,max(lisiere,pres)); float Y=mix(.61,.77,smoothstep(.0,.62,uv.y))+(L1-.76)*.5+nuage*.10+det*smoothstep(.02,.06,abs(det)), Cc=mix(.145,.10,smoothstep(0.,.62,uv.y))*(1.-.7*nuage); r=mix(r,clamp(gam(max(rgb(vec3(Y,Cc*vec2(cos(radians(246.)),sin(radians(246.))))),0.)),0.,1.),cl*uCiel); }
   // Couleurs en valeur : les tons moyens reprennent de la clarté, les couleurs de la force ; le noir et le blanc ne bougent pas, et une couleur déjà vive ne déborde pas
-  if(D>.01){ vec3 k=lab(lin(clamp(r,0.,1.))); float a=k.x, H=degrees(atan(k.z,k.y)), v0=bosse(H,120.,24.), K0=length(k.yz), e=min(1.,a+D*(1.15-.35*v0)*(1.-.5*bosse(H,248.,26.))*mix(.45,1.,smoothstep(.015,.07,K0))*a*a*pow(max(0.,1.-a),1.5)), s=e/max(a,.02)*(1.+D*.34*(1.-.55*v0-1.35*bosse(H,52.,22.))*(1.-.6*P)*smoothstep(.012,.05,K0)*(1.-smoothstep(.13,.25,K0))), t0=radians(D*9.*bosse(H,114.,16.)); k.yz=mat2(cos(t0),sin(t0),-sin(t0),cos(t0))*k.yz; vec3 w=rgb(vec3(e,k.yz*s)); float g=dot(w,vec3(.2126,.7152,.0722)), bas=min(w.r,min(w.g,w.b)), tot=max(w.r,max(w.g,w.b)), f=1.; if(bas<0.) f=min(f,g/max(g-bas,1e-4)); if(tot>1.) f=min(f,(1.-g)/max(tot-g,1e-4)); r=gam(clamp(vec3(g)+(w-g)*clamp(f,0.,1.),0.,1.)); }
-  vec2 v=uv-.5; r*=1.-uForce.x*.36*(v.x*v.x+v.y*v.y*.6);
+  if(D*(1.-uAmb)>.01){ D*=1.-uAmb; vec3 k=lab(lin(clamp(r,0.,1.))); float a=k.x, H=degrees(atan(k.z,k.y)), v0=bosse(H,120.,24.), K0=length(k.yz), e=min(1.,a+D*(1.15-.35*v0)*(1.-.5*bosse(H,248.,26.))*mix(.45,1.,smoothstep(.015,.07,K0))*a*a*pow(max(0.,1.-a),1.5)), s=e/max(a,.02)*(1.+D*.34*(1.-.55*v0-1.35*bosse(H,52.,22.))*(1.-.6*P)*smoothstep(.012,.05,K0)*(1.-smoothstep(.13,.25,K0))), t0=radians(D*9.*bosse(H,114.,16.)); k.yz=mat2(cos(t0),sin(t0),-sin(t0),cos(t0))*k.yz; vec3 w=rgb(vec3(e,k.yz*s)); float g=dot(w,vec3(.2126,.7152,.0722)), bas=min(w.r,min(w.g,w.b)), tot=max(w.r,max(w.g,w.b)), f=1.; if(bas<0.) f=min(f,g/max(g-bas,1e-4)); if(tot>1.) f=min(f,(1.-g)/max(tot-g,1e-4)); r=gam(clamp(vec3(g)+(w-g)*clamp(f,0.,1.),0.,1.)); }
+  vec2 v=uv-.5; r*=1.-uForce.x*.36*(1.-uAmb)*(v.x*v.x+v.y*v.y*.6);
   r+=(alea(gl_FragCoord.xy)+alea(gl_FragCoord.yx+17.)-1.)*.016*uForce.x*(1.-r);
   sortie=vec4(clamp(r,0.,1.)*s.a,s.a); }`;
 /** Dose de 4K HDR par zone : forte sur le décor, faible sur le personnage, les feuillages et le ciel, où elle abîme plus qu'elle n'aide. */
@@ -124,7 +125,7 @@ function motif() {
 const pourPuce = (m) => [m[0], m[3], m[6], 0, m[1], m[4], m[7], 0, m[2], m[5], m[8], 0, 0, 0, 0, 1];
 let motifFait;
 /** Applique le rendu réaliste à im. `orig` : l'image du clip, qui sert à mesurer les mouvements. R : résultat de reliefA. */
-export function realiser(mo, nom, im, orig, R, { reel = 1, photo = 1, matiere = 0.8, brume = 0.5, hdr = 0, cadres = true }, vers) {
+export function realiser(mo, nom, im, orig, R, { reel = 1, photo = 1, matiere = 0.8, brume = 0.5, hdr = 0, ambiance = 0, cadres = true }, vers) {
   const gl = mo.gl, { z, k, u } = R, F16 = 'RGBA16F', W = im.l, H = im.h, asp = W / H; mo.reel ??= { motif: null, photos: null, etats: new Map(), n: 0 };
   if (!mo.reel.motif) { const { N, r } = motifFait ??= motif(), t = mo.reel.motif = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, r); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
   if (!matieres) chargerMatieres().catch((e) => console.warn(e)); else if (!mo.reel.photos) { const poser = (d, dans, f) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, dans, matieres.N, matieres.N, 0, f, gl.UNSIGNED_BYTE, d); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); return t; }; mo.reel.photos = poser(matieres.r, gl.RGBA8, gl.RGBA); mo.reel.herbe = poser(matieres.herbe, gl.R8, gl.RED); }
@@ -150,7 +151,7 @@ export function realiser(mo, nom, im, orig, R, { reel = 1, photo = 1, matiere = 
   mo.passe(ARBRES, t('b0'), { uTex: flouFin(), uAB: t('ab'), uForme: t('f'), uPerso: t('p'), uPlan: plan }); flou(t('b0'), t('b1'), 1.4);
   const b2 = mo.cible('rl-b2', pl, ph, F16), b3 = mo.cible('rl-b3', pl, ph, F16); mo.passe(MOYENNE, b3, { uTex: t('b1'), uPas: [1.6 / pl, 0] }); mo.passe(MOYENNE, b2, { uTex: b3, uPas: [0, 1.6 / ph] });
   const b4 = mo.cible('rl-b4', pl, ph, F16); mo.passe(AZUR, b4, { uTex: flouFin(), uForme: t('f') }); mo.passe(MOYENNE, b3, { uTex: b4, uPas: [1.8 / pl, 0] }); mo.passe(MOYENNE, b4, { uTex: b3, uPas: [0, 1.8 / ph] });
-  mo.passe(REEL, vers, { uTex: im, uFlou: flouFin(), uHalo: mo.flouter('rl-ha', im, 0.03), uAB: t('ab'), uForme: t('f'), uBruit: mo.reel.motif, uMat: mo.reel.photos, uHerbe: mo.reel.herbe, uPerso: t('p'), uSens: t('s'), uArbres: t('b1'), uBosquet: b2, uAzur: b4, uSolA: pourPuce(sol.A), uSolB: pourPuce(sol.B), uLoinA: pourPuce(fond.A), uLoinB: pourPuce(fond.B), uPresA: pourPuce(devant.A), uPresB: pourPuce(devant.B), uHud: A.f || Z.f ? null : e.hud, uForce: [reel, photo, mo.reel.photos ? matiere : 0, brume * 1.4], uCiel: Math.max(photo, Math.min(1, hdr * 1.5)) * (1 - 0.85 * (A.bleu + (Z.bleu - A.bleu) * u)), uCorps: corps, uPlan: plan, uTete: tete, uSoleil: [-0.62, -0.62, -0.48], uPas: [Math.max(1, W / 1920) / W, Math.max(1, W / 1920) / H], uPoids: [pa / pn, pb / pn], uAsp: asp, uCadres: cadres ? 1 : 0, uGraine: (n % 97) / 97, uFond: loinDe, uVu: A.vu + (Z.vu - A.vu) * u });
+  mo.passe(REEL, vers, { uTex: im, uFlou: flouFin(), uHalo: mo.flouter('rl-ha', im, 0.03), uAB: t('ab'), uForme: t('f'), uBruit: mo.reel.motif, uMat: mo.reel.photos, uHerbe: mo.reel.herbe, uPerso: t('p'), uSens: t('s'), uArbres: t('b1'), uBosquet: b2, uAzur: b4, uSolA: pourPuce(sol.A), uSolB: pourPuce(sol.B), uLoinA: pourPuce(fond.A), uLoinB: pourPuce(fond.B), uPresA: pourPuce(devant.A), uPresB: pourPuce(devant.B), uHud: A.f || Z.f ? null : e.hud, uForce: [reel, photo, mo.reel.photos ? matiere : 0, brume * 1.4], uAmb: ambiance, uCiel: (1 - ambiance) * Math.max(photo, Math.min(1, hdr * 1.5)) * (1 - 0.85 * (A.bleu + (Z.bleu - A.bleu) * u)), uCorps: corps, uPlan: plan, uTete: tete, uSoleil: [-0.62, -0.62, -0.48], uPas: [Math.max(1, W / 1920) / W, Math.max(1, W / 1920) / H], uPoids: [pa / pn, pb / pn], uAsp: asp, uCadres: cadres ? 1 : 0, uGraine: (n % 97) / 97, uFond: loinDe, uVu: A.vu + (Z.vu - A.vu) * u });
   return vers;
 }
 function oublierEtat(mo, e) { const { gl } = mo; for (const x of e.cles.values()) { gl.deleteTexture(x.d); gl.deleteTexture(x.im.tex); for (const t of [x.p, x.f, x.ci]) if (t) gl.deleteTexture(t); } if (e.hud) gl.deleteTexture(e.hud); }
