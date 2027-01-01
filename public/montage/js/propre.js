@@ -9,7 +9,7 @@ const GRILLE = `${TETE}uniform sampler2D uTex; vec3 L(ivec2 p){ return texelFetc
 float saut(ivec2 p,ivec2 d){ vec3 a=L(p-2*d), b=L(p-d), c=L(p), e=L(p+d); return min(.10,max(0.,dot(abs(b-c)-.5*(abs(a-b)+abs(c-e)),vec3(.4)))); }
 void main(){ ivec2 o=ivec2(gl_FragCoord.xy)*16; float s=0., n=0., q=0.; for(int i=0;i<6;i++){ int k=1+i*3; s+=saut(o+ivec2(0,k),ivec2(1,0))+saut(o+ivec2(k,0),ivec2(0,1)); q+=saut(o+ivec2(8,k),ivec2(1,0))+saut(o+ivec2(k,8),ivec2(0,1)); n+=.5*(saut(o+ivec2(5,k),ivec2(1,0))+saut(o+ivec2(11,k),ivec2(1,0))+saut(o+ivec2(k,5),ivec2(0,1))+saut(o+ivec2(k,11),ivec2(0,1))); } s/=12.; q/=12.; n/=12.; sortie=vec4((max(0.,s-n)+.6*max(0.,q-n))*20.,s*10.,0,1); }`;
 /** Dose de nettoyage : l'image entière compte autant que l'endroit, sinon deux morceaux voisins n'auraient pas la même matière. */
-const DOSE = `uniform sampler2D uHud; float dose(){ float ici=texture(uGrille,uv).r*.35+textureLod(uGrille,uv,2.).r*.65, tout=textureLod(uGrille,vec2(.5),12.).r; float k=clamp(ici*.55+tout*1.1-.035,0.,.5)*2.; return k*(1.-.75*texture(uHud,uv).r*(1.-.8*smoothstep(.5,.9,k))); }`; // les textes et les barres du jeu restent lisibles
+const DOSE = `uniform sampler2D uHud; float dose(){ float ici=texture(uGrille,uv).r*.35+textureLod(uGrille,uv,2.).r*.65, tout=textureLod(uGrille,vec2(.5),12.).r; return clamp(ici*.55+tout*1.1-.035,0.,.5)*2.*(1.-.9*smoothstep(.1,.5,texture(uHud,uv).r)); }`; // les textes et les barres du jeu restent lisibles
 /** Sens des lignes du dessin : t le long, n en travers, droit : à quel point il y en a un. Plus l'image est abîmée, plus on le cherche de loin : sinon il suivrait le bord des carrés. poids : à quel point deux couleurs sont de la même matière. */
 const OUTILS = `vec2 t,n; float droit; void sens(float k){ vec3 S=textureLod(uSens,uv,2.4*smoothstep(.25,.85,k)).xyz; vec2 d=vec2(S.x-S.y,2.*S.z); float l=length(d); d/=l+1e-9; n=vec2(sqrt(max(0.,.5+.5*d.x)),(d.y<0.?-1.:1.)*sqrt(max(0.,.5-.5*d.x))); t=vec2(-n.y,n.x); droit=smoothstep(.25,.65,l/(S.x+S.y+4e-4)); }
 float poids(vec3 d,float r){ float x=max(0.,1.-dot(d,d)*r*.25); x*=x; return x*x; }`;
@@ -28,7 +28,8 @@ const LISSER = lisser(false), VIF = lisser(true);
 const SERRER = `${TETE}uniform sampler2D uTex,uNet,uSens,uGrille; uniform vec2 uPas; ${DOSE} ${OUTILS}
 void main(){ float k=dose(); if(k<.02){ sortie=vec4(texture(uTex,uv).rgb,1); return; } sens(k); n*=uPas;
   vec3 c=textureLod(uNet,uv,0.).rgb, p1=textureLod(uNet,uv+n*1.6,0.).rgb, m1=textureLod(uNet,uv-n*1.6,0.).rgb, p2=textureLod(uNet,uv+n*3.4,0.).rgb, m2=textureLod(uNet,uv-n*3.4,0.).rgb, bas=min(c,min(min(p1,m1),min(p2,m2))), haut=max(c,max(max(p1,m1),max(p2,m2)));
-  vec3 flou=(c*2.+p1+m1+p2+m2)/6.; c=clamp(c+(c-flou)*1.5*min(1.,k*2.),bas,haut); sortie=vec4(k<.5?mix(texture(uTex,uv).rgb,c,k*2.):c,1); }`;
+  vec3 flou=(c*2.+p1+m1+p2+m2)/6.; c=clamp(c+(c-flou)*1.5*min(1.,k*2.),bas,haut); vec3 o=texture(uTex,uv).rgb; float clair=smoothstep(.55,.8,min(o.r,min(o.g,o.b))), ecrit=clair*smoothstep(.22,.42,length(o-c)); // un trait clair bien plus vif que ce qui l'entoure : un pseudo, un chiffre, jamais un carré
+  sortie=vec4(mix(o,c,min(1.,k*2.)*(1.-ecrit)),1); }`;
 
 /** L'image d'une vidéo, débarrassée de ses carrés. Même image, mêmes couleurs ; la place et le mouvement ne changent pas. cote : plus grand côté utile, hud : affichage du jeu s'il est connu. */
 export function nettoyer(mo, nom, img, cote = 1920, hud = null) {

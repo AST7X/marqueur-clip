@@ -17,10 +17,12 @@ const PESER = `${TETE}uniform sampler2D uTex; void main(){ vec4 a=texture(uTex,u
 const COMBLER = `${TETE}uniform sampler2D uTex; void main(){ vec3 s=vec3(0); float k=1.; for(int n=1;n<7;n++){ vec2 d=exp2(float(n))*.5/vec2(textureSize(uTex,0)); vec3 t=vec3(0); for(int i=0;i<4;i++) t+=textureLod(uTex,uv+vec2(i<2?-d.x:d.x,i%2==0?-d.y:d.y),float(n)).xyz*.25; s+=t*k; k*=.45; } sortie=vec4(s.xy/max(s.z,1e-5),0,1); }`;
 /** Déplace les repères des matières : ce que chaque point portait à l'image d'avant, retrouvé par le mouvement. Un repère = écart avec sa place de départ. */
 const AVANCER = `${TETE}uniform sampler2D uFlux,uAvant; uniform vec4 uGarde; uniform float uPrendre; void main(){ vec2 f=texture(uFlux,uv).xy, z=1.5/vec2(textureSize(uAvant,0)); vec4 a=texture(uAvant,uv+f)*.6; for(int i=0;i<4;i++) a+=texture(uAvant,uv+f+vec2(i<2?-z.x:z.x,i%2==0?-z.y:z.y))*.1; if(uPrendre>.5) a.xy=a.zw; sortie=(a+f.xyxy)*uGarde; }`;
-/** Force de chaque jeu de matières : à tour de rôle, et rien là où le mouvement l'a trop étiré. */
-const JUGER = `${TETE}uniform sampler2D uReperes,uFlux; uniform vec2 uTour; uniform float uAsp; float net(vec2 x,vec2 y){ float s=dot(x,x)+dot(y,y), d=abs(x.x*y.y-x.y*y.x); return (1.-smoothstep(1.12,1.6,s/max(2.*d,1e-3)))*(1.-smoothstep(1.3,2.,d))*smoothstep(.45,.75,d); }
+/** Force de chaque jeu de matières : à tour de rôle, et rien là où le mouvement l'a trop étiré ; l'autre, plus neuf, prend alors toute la place dès qu'il peut. uVite : mouvement par image, ramené à 60 images par seconde. */
+const JUGER = `${TETE}uniform sampler2D uReperes,uFlux; uniform vec2 uTour; uniform float uAsp,uVite; float net(vec2 x,vec2 y){ float s=dot(x,x)+dot(y,y), d=abs(x.x*y.y-x.y*y.x); return (1.-smoothstep(1.2,1.9,s/max(2.*d,1e-3)))*(1.-smoothstep(1.5,2.4,d))*smoothstep(.38,.66,d); }
 void main(){ vec2 z=1./vec2(textureSize(uReperes,0)), k=vec2(1.,1./uAsp); vec4 X=(texture(uReperes,uv+vec2(z.x,0))-texture(uReperes,uv-vec2(z.x,0)))/(2.*z.x), Y=(texture(uReperes,uv+vec2(0,z.y))-texture(uReperes,uv-vec2(0,z.y)))/(2.*z.y)*uAsp;
-  vec2 w=uTour*vec2(net(vec2(1,0)+X.xy*k,vec2(0,1)+Y.xy*k),net(vec2(1,0)+X.zw*k,vec2(0,1)+Y.zw*k)); sortie=vec4(w/max(length(w),.55)*(1.-smoothstep(.006,.020,length(texture(uFlux,uv).xy*k))),0,1); }`;
+  vec2 q=vec2(net(vec2(1,0)+X.xy*k,vec2(0,1)+Y.xy*k),net(vec2(1,0)+X.zw*k,vec2(0,1)+Y.zw*k)), w=uTour*q, e=q*smoothstep(0.,.14,uTour); float v=length(texture(uFlux,uv).xy*k)*uVite; sortie=vec4(w/max(length(w),1e-3)*max(e.x,e.y)*(1.-smoothstep(.012,.036,v)),max(q.x,q.y),v); }`;
+/** En un point : ce que valent encore les repères sur toute l'image, et la vitesse de la caméra. */
+const SONDER = `${TETE}uniform sampler2D uTex; void main(){ vec4 a=textureLod(uTex,vec2(.5),12.); sortie=vec4(a.z,a.w*10.,0,1); }`;
 /** Morceau ajouté à l'étape unique de la lecture. o : image finie, c : couleur d'origine, uv : place dans l'image. */
 export const POSER = `uniform sampler2D uBruit,uMat,uHerbe,uSens,uReperes,uSuivi,uCarte,uHud,uTours,uCle; uniform vec2 uPas; uniform float uAsp,uMatiere; ${COULEURS}vec2 tour;${GRAIN.replaceAll('uPoids.', 'tour.').replace('i<7', 'i<5').replace('v*3.2', 'v*4.3').replace('vec2(.267,.17)', 'vec2(.31,.2)')}
 vec3 poser(vec3 o,vec3 c,vec3 flou1,vec3 flou2){ tour=texture(uTours,uv).xy; vec4 rep=texture(uReperes,uv), r; { vec2 p=clamp(uv+texture(uSuivi,uv).xy,0.,1.); r=texture(uCarte,p); r.g*=1.-smoothstep(.07,.16,distance(texture(uCle,p).rgb,flou1)); } float hors=1.-texture(uHud,uv).r, d=r.r, P=smoothstep(.35,.65,r.g); vec3 q=lab(lin(flou1)), q2=lab(lin(flou2)); float C=length(q.yz), h=degrees(atan(q.z,q.y)), decor=(1.-P)*(1.-smoothstep(.3,.7,r.a))*hors*uMatiere;
@@ -61,19 +63,22 @@ export const vivesPretes = (mo, rendu) => { if (!(rendu.reel > 0 && rendu.matier
 export function suivreMatieres(mo, nom, img, cle, s, rendu, hud, large) {
   const { gl } = mo, F16 = 'RGBA16F', k = COTE / Math.max(img.l, img.h), l = Math.max(16, Math.round(img.l * k)), h = Math.max(16, Math.round(img.h * k)), T = poserMatieres(mo); mo.suivis ??= new Map(); let e = mo.suivis.get(nom);
   const ecart = e ? s - e.s : 0, suite = e && e.cle === cle && e.l === l && e.h === h && Math.abs(ecart) < SAUT; if (e && suite && e.version === img.version && img.version !== undefined && Math.abs(ecart) < 1e-6) return valeurs(mo, e, T, img, rendu, large);
-  if (!e) mo.suivis.set(nom, e = { n: 0, k: 0, carte: null }); if (!suite) { if (e.lecture) jeter(mo, e.lecture); Object.assign(e, { cle, l, h, lecture: null, demande: null, age: 0, vu: -1e9, recu: 0, num: (e.num ?? 0) + 1 }); }
+  if (!e) mo.suivis.set(nom, e = { n: 0, k: 0, carte: null }); if (!suite) { for (const x of [e.lecture, e.sonde]) if (x) jeter(mo, x); Object.assign(e, { cle, l, h, lecture: null, sonde: null, relance: false, demande: null, age: 0, vu: -1e9, recu: 0, num: (e.num ?? 0) + 1 }); }
   const avant = mo.cible(`vm-i${e.n}`, l, h, 'RGBA8', true); e.n ^= 1; const ici = mo.cible(`vm-i${e.n}`, l, h, 'RGBA8', true), ml = Math.max(8, l >> 2), mh = Math.max(8, h >> 2), A = mo.cible(`vm-r${e.n}`, ml, mh, F16), A0 = mo.cible(`vm-r${e.n ^ 1}`, ml, mh, F16), S = mo.cible(`vm-s${e.n}`, ml, mh, F16), S0 = mo.cible(`vm-s${e.n ^ 1}`, ml, mh, F16);
   mo.meler(false); mo.passe(REDUIRE, ici, { uTex: img, uPas: [1 / l, 1 / h] }); mo.mip(ici.tex);
   const ici0 = performance.now(), depart = ici0 - (mo.vivesLe ?? -1e9) > 400; mo.vivesLe = ici0;
   const cran = (v) => Math.floor(v / CYCLE), phase = e.phase ?? 0, suivante = suite ? phase + Math.min(0.1, Math.abs(ecart)) : 0.25; let naitA = 1, naitB = 1; if (suite) { if (cran(suivante) !== cran(phase)) naitA = 0; if (cran(suivante + CYCLE / 2) !== cran(phase + CYCLE / 2)) naitB = 0; } e.phase = suivante;
+  // Un coup de caméra violent abîme les deux jeux à la fois : dès qu'elle se calme, ils repartent ensemble, sans attendre leur tour
+  if (suite && e.sonde) { const px = prendreLecture(mo, e.sonde); if (px) { e.sonde = null; e.relance = px[0] < 120 && px[1] < 60; } }
+  if (suite && e.relance) { naitA = naitB = 0; e.phase = 0.25; e.age = 0; e.relance = false; if (!e.demande) e.vu = -1e9; }
   let pris = 0; if (e.recu) { if (e.carte) gl.deleteTexture(e.carte); e.carte = mo.creerTexture(l, h, e.recu); e.recu = 0; e.demande = null; e.k ^= 1; pris = 1; }
   if (suite) {
     let f = null; for (const n of [5, 4, 3]) { const d = 2 ** n, L = Math.max(2, Math.round(l / d)), H = Math.max(2, Math.round(h / d)), b = mo.cible(`vm-b${n}`, L, H, F16); mo.passe(FLUX, b, { uA: ici, uB: avant, uAvant: f, uT: 0, uNiveau: n, uPas: [d / l, d / h], uPremier: !f, uRayon: f ? 1 : 2 }); f = b; }
     for (const [n, i] of [[2, 0], [1, 0], [0, 0]]) { const d = 2 ** n, z = Math.max(2, d), c = mo.cible(`vm-f${n}${i}`, Math.max(4, Math.round(l / z)), Math.max(4, Math.round(h / z)), F16); mo.passe(AFFINER, c, { uA: ici, uB: avant, uAvant: f, uNiveau: n, uPas: [d / l, d / h] }); f = c; }
     const pese = mo.cible('vm-p', f.l, f.h, F16, true); mo.passe(PESER, pese, { uTex: f }); mo.mip(pese.tex); mo.passe(COMBLER, f = mo.cible('vm-c', ml, mh, F16), { uTex: pese });
     mo.passe(AVANCER, A, { uFlux: f, uAvant: A0, uGarde: [naitA, naitA, naitB, naitB], uPrendre: 0 }); mo.passe(AVANCER, S, { uFlux: f, uAvant: S0, uGarde: [1, 1, 1, 1], uPrendre: pris });
-    e.bouge = true;
-  } else { e.bouge = false; mo.vider(A); mo.vider(S); if (e.carte) { gl.deleteTexture(e.carte); e.carte = null; } }
+    e.bouge = true; e.vite = 1 / (60 * Math.max(1 / 120, Math.abs(ecart)));
+  } else { e.bouge = false; e.vite = 1; mo.vider(A); mo.vider(S); if (e.carte) { gl.deleteTexture(e.carte); e.carte = null; } }
   // Sens des planches, sur la même petite image, une image sur deux : il change lentement
   e.pair = suite && !e.pair; const t = (x) => mo.cible(`vm-${x}`, l, h, F16), p1 = mo.cible('vm-l1', ml, mh, F16), p2 = mo.cible('vm-l2', ml, mh, F16); if (!e.pair) { mo.passe(SENS, t('t0'), { uTex: ici, uPas: [1 / l, 1 / h] }); mo.passe(MOYENNE, p1, { uTex: t('t0'), uPas: [1.2 / ml, 0] }); mo.passe(MOYENNE, p2, { uTex: p1, uPas: [0, 1.2 / mh] }); mo.passe(ALLIER, t('t1'), { uTex: t('t0'), uLarge: p2 }); }
   // Au premier instant de la lecture, le relief se calcule tout de suite : les matières de l'image arrêtée ne doivent pas disparaître
@@ -88,6 +93,6 @@ const REPARTIR = `${TETE}uniform sampler2D uAvant; void main(){ sortie=vec4(text
 const huds = new WeakMap();
 export function hudDe(mo, hud) { if (!hud) return null; let x = huds.get(mo); if (x?.hud !== hud) { const { gl } = mo; if (x) gl.deleteTexture(x.tex); const tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, hud.l, hud.h, 0, gl.RED, gl.UNSIGNED_BYTE, hud.d); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); mo.parametres(false); huds.set(mo, x = { hud, tex }); } return x.tex; }
 function valeurs(mo, e, T, img, rendu, large) {
-  if (!e.carte || !T.photos) return null; const phase = (e.phase / CYCLE) % 1, a = 1 - Math.abs(2 * phase - 1), b = 1 - a, asp = img.l / img.h, J = mo.cible('vm-j', e.A.l, e.A.h, 'RGBA16F'); mo.passe(JUGER, J, { uReperes: e.A, uFlux: e.bouge ? mo.cibles.get('vm-c') : null, uTour: [a, b], uAsp: asp });
+  if (!e.carte || !T.photos) return null; const phase = (e.phase / CYCLE) % 1, a = 1 - Math.abs(2 * phase - 1), b = 1 - a, asp = img.l / img.h, J = mo.cible('vm-j', e.A.l, e.A.h, 'RGBA16F', true); mo.passe(JUGER, J, { uReperes: e.A, uFlux: e.bouge ? mo.cibles.get('vm-c') : null, uTour: [a, b], uAsp: asp, uVite: e.vite }); if (e.bouge && !e.sonde) { mo.mip(J.tex); const c = mo.cible('vm-o', 1, 1); mo.passe(SONDER, c, { uTex: J }); e.sonde = demanderLecture(mo, c); }
   return { uBruit: T.motif, uMat: T.photos, uHerbe: T.herbe, uSens: mo.cibles.get('vm-t1'), uReperes: e.A, uSuivi: e.S, uCarte: e.carte, uCle: e.cle0, uHud: rendu.cadres === false ? null : e.hud, uPas: [1 / large, asp / large], uTours: J, uAsp: asp, uMatiere: rendu.matiere * e.age };
 }
