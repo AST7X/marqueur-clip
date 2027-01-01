@@ -11,7 +11,7 @@ import { h, bouton, pile, TACTILE } from './ui.js';
 import { Rythme } from './chaleur.js';
 import * as P from './projet.js';
 
-const VERSION = 4, PAS = 1, MAX = 90, FINESSE = 0.45; // version du style ; longueur d'une tranche et durée la plus longue d'une copie, en secondes ; bits par point : l'herbe est pleine de détails, une vidéo ordinaire l'effacerait (120 Mo au plus par copie)
+const VERSION = 5, PAS = 1, MAX = 90, FINESSE = 0.45; // version du style ; longueur d'une tranche et durée la plus longue d'une copie, en secondes ; bits par point : l'herbe est pleine de détails, une vidéo ordinaire l'effacerait (120 Mo au plus par copie)
 const dodo = (ms) => new Promise((r) => setTimeout(r, ms)), adresses = new WeakMap();
 const cleDe = ({ rendu, camera: k }) => { const { agrandir, ...x } = rendu; return `${VERSION}|${JSON.stringify(x)}${k ? `|${k.x}|${k.y}|${k.l}|${k.h}` : ''}`; }; // le visage du joueur reste naturel dans la copie : elle dépend donc de l'endroit de la caméra
 /** Relief mesuré dans la tranche k : si l'analyse y ajoute quelque chose, la tranche est refaite. */

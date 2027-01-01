@@ -11,3 +11,7 @@ test('allure : la qualité remonte quand la vidéo est fluide', () => { const a 
 test('allure : quand réduire l’image ne suffit pas, le style passe en une étape et y reste', () => { const a = new Allure(2), v = () => (a.direct ? 60 : 12); jouer(a, 6, v); assert.ok(a.direct); assert.equal(a.n, DIRECT); jouer(a, 60, v, 7000); assert.ok(a.direct); });
 test('allure : palier fixe', () => { const a = new Allure(DIRECT, true); jouer(a, 60, () => 60); assert.equal(a.n, DIRECT); jouer(a, 5, () => 5, 70000); assert.equal(a.n, DIRECT); });
 test('allure : sans style à calculer, elle ne bouge pas', () => { const a = new Allure(1); jouer(a, 3, () => 10, 0, false); assert.equal(a.n, 1); assert.equal(PALIERS[0], 1); });
+test('allure : si le téléphone ne suit pas, les matières s’arrêtent et la cadence reste', () => {
+  const lent = new Allure(DIRECT, true), vite = new Allure(DIRECT, true); for (const [a, part] of [[lent, 2], [vite, 1]]) { a.debut(0); for (let i = 0; i < 300; i++) a.tic(i * 16.7, i % part === 0, true, 60); }
+  assert.equal(lent.simple, true); assert.ok(!vite.simple); assert.equal(lent.n, DIRECT);
+});

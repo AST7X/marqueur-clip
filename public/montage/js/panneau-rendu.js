@@ -27,7 +27,7 @@ export const renduia = {
           : h('div.actions', {}, bouton('Analyser le clip', () => mesurer(), { classe: 'principal' }), h('p.aide', {}, 'Le réalisme apparaît après l’analyse. Sinon, elle se fera pendant l’export.'))),
         CURSEURS.map(reglette), h('details', {}, h('summary', {}, 'Autres réglages'), PLUS.map(reglette)),
         veutRelief(r) && interrupteur('Protéger l’affichage du jeu', r.cadres !== false, (v) => { r.cadres = v; fin(); }, 'La carte, la vie et les armes restent nettes et lisibles.'),
-        TACTILE && c.genre === 'video' && interrupteur('Style complet pendant la lecture', app.styleComplet, (v) => { app.styleComplet = v; }, 'La lecture risque de ramer. Sans ce réglage, elle montre les couleurs et la lumière du style, sans l’herbe ni les feuilles.'),
+        TACTILE && c.genre === 'video' && interrupteur('Style complet pendant la lecture', app.styleComplet, (v) => { app.styleComplet = v; }, 'La lecture risque de ramer. Sans ce réglage, elle montre déjà les couleurs, l’herbe, les feuilles et le bois, en un peu moins fin qu’à l’arrêt.'),
         h('h3', {}, 'Dans la vidéo exportée'),
         interrupteur('Agrandissement par IA', r.agrandir, (v) => { r.agrandir = v; fin(); }, 'Un réseau de neurones recrée les détails quand l’image est agrandie, par exemple du 1080p vers la 4K. L’export est plus long.'),
         c.genre === 'video' && interrupteur('Images créées', c.fluide, (v) => { c.fluide = v; fin(); }, 'Ajoute les images manquantes pour aller jusqu’à 120 par seconde.')],
@@ -42,7 +42,7 @@ function lectureComplete(app, c) {
   if (copiePour(c, m, app.p)) return h('p.aide', {}, 'La lecture montre déjà le vrai résultat.');
   if (estVoulu(c.media) && (enAnalyse(c.media) || enPreparation(c.media) || !aMesurer(c))) return h('p.aide.encours', {}, 'La lecture complète se prépare : continue ton montage. Si tu quittes Braise, elle reprendra au même endroit à ton retour.');
   const demander = () => { redemander(c.media); vouloir(c.media, true); analyser([c]); app.rendreBientot(); app.panneau('renduia'); };
-  return [h('p.aide', {}, rel), h('details', {}, h('summary', {}, 'Voir aussi le vrai résultat pendant la lecture'), h('p.aide', {}, 'Pour ne pas faire chauffer ton téléphone, la lecture montre les couleurs et la lumière du style, sans l’herbe ni les feuilles. Tu peux la faire calculer en entier : ça prend quelques minutes, et le téléphone chauffe pendant ce temps.'), h('div.actions', {}, bouton('Préparer la lecture complète', demander)))];
+  return [h('p.aide', {}, rel), h('details', {}, h('summary', {}, 'Voir aussi le vrai résultat pendant la lecture'), h('p.aide', {}, 'Pour ne pas faire chauffer ton téléphone, la lecture montre le style en un peu moins fin qu’à l’arrêt. Tu peux la faire calculer en entier : ça prend quelques minutes, et le téléphone chauffe pendant ce temps.'), h('div.actions', {}, bouton('Préparer la lecture complète', demander)))];
 }
 /** Style des vidéos TikTok : vertical, couleurs fortes, lueur douce, netteté, puis export en 4K 120. */
 export const styletiktok = {

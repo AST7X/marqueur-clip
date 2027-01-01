@@ -248,7 +248,7 @@ function tour(image) {
   if (lecteur.joue) {
     const encore = lecteur.avancer(); if (passage && lecteur.t >= passage.fin) { const { retour } = passage; passage = null; app.pause(); app.aller(retour); return 0; }
     // On ne redessine que si l'image a changé, et jamais plus de 60 fois par seconde sur un téléphone à écran rapide, sauf si la vidéo en montre davantage
-    const pas = 1000 / Math.max(60, lecteur.cadence), fait = moteur.pret() && !(TACTILE && !sale && image < prochain - 2 && image > prochain - 100); if (fait) { prochain = Math.max(prochain, image - pas) + pas; moteur.finesse = Math.min(allure.finesse, 0.99); moteur.direct = allure.direct; if (lecteur.dessiner(!sale)) moteur.poserJalon(); sale = false; }
+    const pas = 1000 / Math.max(60, lecteur.cadence), fait = moteur.pret() && !(TACTILE && !sale && image < prochain - 2 && image > prochain - 100); if (fait) { prochain = Math.max(prochain, image - pas) + pas; moteur.finesse = Math.min(allure.finesse, 0.99); moteur.direct = allure.direct; moteur.vives = !allure.simple; if (lecteur.dessiner(!sale)) moteur.poserJalon(); sale = false; }
     if (lecteur.attente !== null) allure.debut(ici); else if (allure.tic(ici, fait, moteur.lourd, lecteur.cadence)) localStorage.setItem(ALLURE, allure.n);
     if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); app.suivreCoupe(); if (!encore) sale = true; majCadre(); return 0;
   }
@@ -530,9 +530,10 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => (lecteur?.joue ? 'lecture' : main.bas || enMain(600) ? 'main' : null)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 32; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
-// Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule sur l'accueil si on ne fait rien, sur demande dans un montage.
+const VERSION = 33; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+// Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule si on ne fait rien. Dans un montage ouvert, il est enregistré puis rouvert au même endroit.
 const SECOURS = 'serviceWorker' in navigator && !/[?&]sanscache/.test(location.search); let vueLe = -1e9;
+const RETOUR = 'braise-retour', tranquille = () => app.p && !lecteur.joue && !enCours() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation') && !mediasDe(app.p).some((m) => m.temporaire || m.nonEnregistre);
 const libre = () => !app.p && !enCours() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation');
 /** Télécharge la version v. Renvoie faux si le téléchargement n'a pas abouti : on réessaiera. */
 async function telecharger() {
@@ -544,10 +545,17 @@ async function changerVersion(v, demande) {
   if (!demande && sessionStorage.getItem('braise-maj') === String(v)) return; sessionStorage.setItem('braise-maj', v); // une seule fois : jamais de rechargement en boucle
   if (globalThis.caches) for (const c of await caches.keys()) if (c.startsWith('braise-appli-')) await caches.delete(c); partir();
 }
+/** Change de version sans perdre sa place : le montage ouvert se rouvre au même instant. */
+async function changerIci(v, demande) { await enregistrerProjet(true); sessionStorage.setItem(RETOUR, JSON.stringify({ id: app.p.id, t: app.t, v })); message('Braise se met à jour, ton montage revient tout de suite.', { duree: 8000 }); return changerVersion(v, demande); }
+async function revenir() {
+  let r; try { r = JSON.parse(sessionStorage.getItem(RETOUR)); sessionStorage.removeItem(RETOUR); } catch {} if (!r || app.p || r.v > VERSION) return;
+  const p = (await lireProjets()).find((x) => x.id === r.id); if (!p || app.p) return; await reprendre(p); if (app.p?.id === r.id) { app.aller(Math.min(r.t, P.dureeProjet(app.p))); message('Braise est à jour. Ton montage est comme tu l’as laissé.', { duree: 4000 }); }
+}
 async function nouveaute() {
   if (document.hidden || performance.now() - vueLe < 60000 || lecteur?.joue) return; vueLe = performance.now(); let v; try { v = Number(await (await fetch('version.txt', { cache: 'no-store' })).text()); } catch { return; } if (!(v > VERSION) || !(await telecharger())) return;
-  for (let i = 0; !app.p && !libre() && i < 20; i++) await new Promise((r) => setTimeout(r, 1500)); if (libre()) return changerVersion(v); if (!app.p || exportEnCours()) return;
-  message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', async () => { if (app.p) await enregistrerProjet(); changerVersion(v, true); }] });
+  for (let i = 0; !app.p && !libre() && i < 20; i++) await new Promise((r) => setTimeout(r, 1500)); if (libre()) return changerVersion(v); const rang = app.rang, deja = sessionStorage.getItem('braise-maj') === String(v);
+  for (let i = 0; !deja && app.p && app.rang === rang && i < 12; i++) { if (tranquille() && !document.hidden) return changerIci(v); await new Promise((r) => setTimeout(r, 1000)); } if (!app.p || exportEnCours()) return;
+  message('Une nouvelle version de Braise est prête.', { duree: 20000, action: ['Mettre à jour', () => (app.p ? changerIci(v, true) : changerVersion(v, true))] });
 }
 document.addEventListener('visibilitychange', nouveaute); setInterval(nouveaute, 300000);
 app.outilsTests = { dialogueExport, exporter, P, medias, lireFichier, choisirEncodeur, conversionDirecte };
@@ -562,7 +570,7 @@ async function modeleRecu() {
 }
 // À l'ancienne adresse seulement, une fois la nouvelle connue
 if (NOUVELLE && location.origin !== NOUVELLE) estAncienne(location.origin).then((oui) => oui && $('#accueil > header').after(h('div.demenage', {}, h('p', {}, h('strong', {}, 'Braise a une nouvelle adresse'), h('span', {}, NOUVELLE.replace('https://', ''))), h('a', { href: 'demenager/' }, 'Y aller'))));
-addEventListener('hashchange', modeleRecu); demanderSuite(); chargerPanneaux().catch(() => {}); modeleRecu();
+addEventListener('hashchange', modeleRecu); demanderSuite(); chargerPanneaux().catch(() => {}); modeleRecu(); revenir().catch((e) => console.warn('Retour', e));
 // L'appli d'abord ; ensuite seulement, sa copie sur l'appareil et la recherche d'une nouvelle version
 if (GOOGLE_ID) import('./compte.js').then((c) => { compte = c; c.installer({ ouvert: () => app.p?.id ?? null, occupe: exportEnCours, liste: () => app.p || lister(), reprendre, demander }); }).catch((e) => console.warn('Compte', e));
 if (SECOURS) setTimeout(() => navigator.serviceWorker.register('sw.js').then((r) => r.waiting?.postMessage(VERSION)).catch(() => {}), 1200); setTimeout(nouveaute, 2500);

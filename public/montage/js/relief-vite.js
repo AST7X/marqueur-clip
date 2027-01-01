@@ -60,8 +60,18 @@ export function estimer(px, l, h, t = 0, hud = null) {
   if (vu) for (let x = 0; x < l; x++) { if (bout[x] < 0) continue; const y = Math.min(h - 1, Math.round((bout[x] + 0.05) * h)), o = y * l + x; if (vert[o] && tex[o] < 0.035) pts.push([(x / l) * 2 - 1, bout[x]]); }
   const H = courbe(pts, base, l * 0.3), masse = moyenne(vert, l, h, Math.round(l * 0.045)), d = new Float32Array(n);
   for (let x = 0; x < l; x++) { const z = vu ? borner(H((x / l) * 2 - 1), 0.05, 0.96) : base, pente = vu ? 0.66 / Math.max(0.35, 1 - z) : 0.42; for (let y = 0; y < h; y++) { const o = y * l + x, bas = (y + 0.5) / h - z, sol = bas * pente, objet = 0.03 + (0.04 + 0.1 * masse[o] ** 2) * (vu ? Math.max(1 - doux(bas, 0, 0.03), doux(tex[o], 0.04, 0.08)) : 1); d[o] = (1 - (vu ? doux(plein[o], 0.35, 0.65) : 0)) * Math.max(sol, objet, qui?.m[o] ? 0.5 : 0); } }
-  const D = new Uint16Array(n), lisse = moyenne(d, l, h, 1); for (let o = 0; o < n; o++) D[o] = borner(ciel[o] && vu ? 0 : lisse[o], 0, 1) * 65535;
-  return { id: `estime-${++compte}`, estime: true, de: t, a: t, T: [t], D: [D], I: [new Uint8Array(px.buffer, px.byteOffset, px.length)], E: [1], bas: [0], haut: [1], coupes: [0], l, h, rl: l, rh: h, qui, vu: vu ? ciel : null, hud, sol: { T: [], H: [] } };
+  const horizon = Float32Array.from({ length: l }, (_, x) => (vu ? borner(H((x / l) * 2 - 1), 0.05, 0.96) : base)), D = new Uint16Array(n), lisse = moyenne(d, l, h, 1); for (let o = 0; o < n; o++) D[o] = borner(ciel[o] && vu ? 0 : lisse[o], 0, 1) * 65535;
+  return { id: `estime-${++compte}`, estime: true, de: t, a: t, T: [t], D: [D], I: [new Uint8Array(px.buffer, px.byteOffset, px.length)], E: [1], bas: [0], haut: [1], coupes: [0], l, h, rl: l, rh: h, qui, vu: vu ? ciel : null, horizon, hud, sol: { T: [], H: [] } };
+}
+/** Ce qu'il faut à la lecture pour poser les matières (matieres-vives.js), une valeur par canal : distance, personnage, arbre ou buisson, ciel. */
+export function carteVive(px, l, h, hud = null) {
+  const n = l * h, z = estimer(px, l, h, 0, hud), tex = texture(gris(px, n), l, h), a = new Float32Array(n), r = new Uint8Array(n * 4);
+  // Le sol commence là où le ciel s'arrête entre les arbres : chaque creux que fait un arbre dans ce bord est comblé, mais la pente d'une colline reste
+  const bord = new Float32Array(l), plier = (a, w, f) => a.map((_, x) => { let v = a[x]; for (let i = Math.max(0, x - w); i <= Math.min(l - 1, x + w); i++) v = f(v, a[i]); return v; }); if (z.vu) for (let x = 0; x < l; x++) for (let y = 0, vide = 0; y < h && vide < h * 0.07; y++) if (z.vu[y * l + x] > 0.5) { bord[x] = (y + 1) / h; vide = 0; } else vide++;
+  const w = Math.round(l * 0.15), sol = plier(plier(bord, w, Math.max), w, Math.min); for (let x = 0; x < l; x++) z.horizon[x] = Math.max(z.horizon[x], sol[x]);
+  for (let o = 0; o < n; o++) { const R = px[o * 4], V = px[o * 4 + 1], B = px[o * 4 + 2]; if (!z.qui?.m[o]) a[o] = Math.max(1 - doux((((o / l) | 0) + 0.5) / h - z.horizon[o % l], -0.01, 0.03), V > B + 8 && V > R - 22 && V > 28 ? doux(tex[o], 0.045, 0.08) : 0); }
+  const arbre = moyenne(a, l, h, 2), perso = z.qui ? moyenne(Float32Array.from(z.qui.m, (v) => v / 255), l, h, 1) : null, ciel = z.vu ? moyenne(z.vu, l, h, 1) : null;
+  for (let o = 0; o < n; o++) { r[o * 4] = z.D[0][o] >> 8; r[o * 4 + 1] = perso ? perso[o] * 255 : 0; r[o * 4 + 2] = arbre[o] * 255; r[o * 4 + 3] = ciel ? ciel[o] * 255 : 0; } return r;
 }
 /** Taille de l'image regardée pour l'estimation. */
 export const tailleEstimee = (l, h) => { const k = 256 / Math.max(l, h); return [Math.max(8, Math.round(l * k)), Math.max(8, Math.round(h * k))]; };

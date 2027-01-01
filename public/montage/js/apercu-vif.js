@@ -4,21 +4,24 @@ import { REDUIRE, TETE } from './shaders.js';
 import { rendreIA, veutRelief } from './rendu.js';
 import { reliefA } from './relief.js';
 import { matieres } from './matieres.js';
-import { clarteDe, auLoin } from './ambiance.js';
+import { lumiereDe, auLoin } from './ambiance.js';
 import { estimer, tailleEstimee } from './relief-vite.js';
+import { POSER, vivesPretes, suivreMatieres } from './matieres-vives.js';
 
 const HAUT = 0.06, LONG = 0.68, N = 17, IMAGES = 8, L = 64, H = 36, PETIT = 480; // points de la table par couleur, vignettes regardées, points relevés par vignette, côté de l'image réduite qui donne les flous
 const FLOUS = `vec3 flou(vec2 p,float n){ vec2 d=exp2(n)*.5/vec2(textureSize(uPetit,0)); return (textureLod(uPetit,p+d,n).rgb+textureLod(uPetit,p-d,n).rgb+textureLod(uPetit,p+vec2(d.x,-d.y),n).rgb+textureLod(uPetit,p+vec2(-d.x,d.y),n).rgb)*.25; }`;
 /** Cinq petites images côte à côte : avec style, sans style, puis de plus en plus floue. */
 const RELEVE = `${TETE}uniform sampler2D uTex,uStyle,uPetit; ${FLOUS}
 void main(){ float k=uv.x*5.; int i=int(k); vec2 p=vec2(fract(k),uv.y); sortie=vec4(i==0?textureLod(uStyle,p,0.).rgb:i==1?textureLod(uTex,p,0.).rgb:flou(p,float(i)*2.-3.),1); }`;
-const VIF = `${TETE}uniform sampler2D uTex,uPetit; uniform highp sampler3D uTable; uniform vec4 uLum; uniform vec3 uCoul; uniform float uDoux,uBandes; ${FLOUS}
+/** pose : avec les matières (matieres-vives.js), ou seulement les couleurs et la lumière. */
+const vif = (pose) => `${TETE}uniform sampler2D uTex,uPetit; uniform highp sampler3D uTable; uniform vec4 uLum; uniform vec3 uCoul; uniform float uDoux,uBandes; ${FLOUS}
+${pose ? POSER : ''}
 vec3 table(vec3 c,float b){ return texture(uTable,vec3(c.xy*${((N - 1) / N).toFixed(6)}+${(0.5 / N).toFixed(6)},(c.z*${N - 1}.+.5+b*${N}.)/(${N}.*uBandes))).rgb; }
 /** Agrandissement sans marches d'escalier, pour une vignette. */
 vec4 lisse(vec2 p){ vec2 T=vec2(textureSize(uTex,0)), q=p*T-.5, f=fract(q); q-=f; vec2 a=f*f, b=a*f, w0=(1.-3.*f+3.*a-b)/6., w1=(4.-6.*a+3.*b)/6., w3=b/6., w2=1.-w0-w1-w3, g=w0+w1, h=w2+w3, u=(q-.5+w1/g)/T, v=(q+1.5+w3/h)/T; return (texture(uTex,u)*g.x+texture(uTex,vec2(v.x,u.y))*h.x)*g.y+(texture(uTex,vec2(u.x,v.y))*g.x+texture(uTex,v)*h.x)*h.y; }
 void main(){ vec4 s=uDoux>.5?lisse(uv):texture(uTex,uv); vec3 c=s.rgb, a=flou(uv,1.), b=flou(uv,3.), d=flou(uv,5.); if(uBandes>1.) c=mix(b,c,smoothstep(.004,.018,abs(lum(c-a))+abs(lum(a-b)))); // ciel et aplats : les carrés de la compression disparaissent
   float e=clamp((uv.y-${HAUT})/${LONG},0.,1.)*(uBandes-1.), e0=min(floor(e),max(0.,uBandes-2.)); vec3 o=table(c,e0); if(uBandes>1.) o=mix(o,table(c,e0+1.),e-e0); vec3 y=vec3(lum(c-a),lum(a-b),lum(b-d)); vec2 v=uv-.5;
-  o+=dot(y,uLum.xyz)+(c-a-y.x)*uCoul.x+(a-b-y.y)*uCoul.y+(b-d-y.z)*uCoul.z-dot(v,v)*uLum.w*o; sortie=vec4(clamp(o,0.,1.)*s.a,s.a); }`;
+  o+=dot(y,uLum.xyz)+(c-a-y.x)*uCoul.x+(a-b-y.y)*uCoul.y+(b-d-y.z)*uCoul.z-dot(v,v)*uLum.w*o; ${pose ? 'o=poser(clamp(o,0.,1.),s.rgb,a,b);' : ''} sortie=vec4(clamp(o,0.,1.)*s.a,s.a); }`, VIF = vif(false), VIVE = vif(true);
 
 const modeles = new Map(), lum = (a, o) => a[o] * 0.2126 + a[o + 1] * 0.7152 + a[o + 2] * 0.0722;
 /** Passage analysé qui contient l'instant s : le style y est bien plus poussé qu'ailleurs, il s'apprend à part. */
@@ -42,13 +45,13 @@ export function apprendre(mo, clip, m, bornes = [[clip.de, clip.a]]) {
 /** Instant qui tombe à la fraction q des passages donnés. */
 const placer = (bornes) => { const total = bornes.reduce((s, [a, b]) => s + b - a, 0); return (q) => { let d = q * total; for (const [a, b] of bornes) { if (d <= b - a) return a + d; d -= b - a; } return bornes.at(-1)[1]; }; };
 function regarder(mo, clip, m, z, bornes) {
-  const v = m.vignettes, x = v?.liste?.length && mo.flottant ? modele(clip, m, z) : null, clarte = clip.rendu.ambiance > 0 ? clarteDe(m) : null, pose = `${veutRelief(clip.rendu) && !!matieres}|${clarte}`; if (x && x.pose !== pose) { x.pose = pose; x.soir = clarte === null || clarte > 0.4; x.vus.clear(); x.P = []; x.fini = false; } // les matières ou la clarté du clip viennent d'arriver : on réapprend, sans perdre la table en attendant
+  const v = m.vignettes, x = v?.liste?.length && mo.flottant ? modele(clip, m, z) : null, clarte = clip.rendu.ambiance > 0 ? lumiereDe(m) : null, pose = `${veutRelief(clip.rendu) && !!matieres}|${clarte}`; if (x && x.pose !== pose) { x.pose = pose; x.soir = clarte === null || (clarte[0] > 0.4 && clarte[1] < 0.08); x.vus.clear(); x.P = []; x.fini = false; } // les matières ou la clarté du clip viennent d'arriver : on réapprend, sans perdre la table en attendant
   if (!x || x.vus.size >= IMAGES || x.fini) return false;
   const n = v.liste.length, au = placer(bornes); let i; for (const q of PLACES) { const j = Math.max(0, Math.min(n - 1, Math.floor(au(q) / v.pas))); if (!x.vus.has(j) && v.liste[j]) { i = j; break; } } if (i === undefined) { x.fini = !!m.apercusFaits; return false; }
   x.vus.add(i); const gl = mo.gl, avant = [mo.finesse, mo.zone], s = z ? Math.min(z.a, Math.max(z.de, (i + 0.5) * v.pas)) : (i + 0.5) * v.pas; mo.finesse = 0.99; mo.zone = null; mo.meler(false);
   try {
     const img = { tex: mo.vigVif = mo.envoyer(mo.vigVif, v.liste[i], true), l: v.l, h: v.h }, relief = z ? reliefA(m.id, s) : mo.vite && veutRelief(clip.rendu) ? { z: estimerToile(v.liste[i], s, m.affichage), s, k: 0, u: 0 } : null, st = rendreIA(mo, 'vif', img, clip.rendu, 1, null, relief, img, clarte), p = reduite(mo, 'vif-p', img), c = mo.cible('vif-r', L * 5, H), px = new Uint8Array(L * 5 * H * 4);
-    mo.passe(RELEVE, c, { uTex: img, uStyle: st, uPetit: p }); gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbo); gl.readPixels(0, 0, L * 5, H, gl.RGBA, gl.UNSIGNED_BYTE, px); x.P.push(px);
+    mo.passe(RELEVE, c, { uTex: img, uStyle: st, uPetit: p }); gl.bindFramebuffer(gl.FRAMEBUFFER, c.fbo); gl.readPixels(0, 0, L * 5, H, gl.RGBA, gl.UNSIGNED_BYTE, px); x.P.push(px); if (vivesPretes(mo, clip.rendu)) mo.prog(VIVE); // prêt avant l'appui sur Lire
   } catch (e) { console.warn('Style de lecture', e); x.fini = true; return false; } finally { [mo.finesse, mo.zone] = avant; }
   if (x.P.length === 1 || x.P.length % 4 === 0) resoudre(x); else x.attend = true; return true;
 }
@@ -96,7 +99,7 @@ export function styleVif(mo, nom, img, clip, m, agrandi, s) {
     t.v = x.v; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, t.tex); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, N, N, N * x.B, 0, gl.RGBA, gl.UNSIGNED_BYTE, x.table);
     for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, f, gl.LINEAR); for (const f of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, f, gl.CLAMP_TO_EDGE);
   }
-  const k = Math.min(img.basse ? 4 : 1, agrandi, 1920 / Math.max(img.l, img.h)), l = Math.max(2, Math.round((img.l * k) / 2) * 2), h = Math.max(2, Math.round((img.h * k) / 2) * 2), c = mo.cible(nom, l, h), cle = img.version && `${clip.id}|${img.version}|${x.k}|${x.v}`;
-  if (!cle || c.cle !== cle) { mo.meler(false); mo.passe(VIF, c, { uTex: img, uPetit: reduite(mo, `${nom}-p`, img), uTable: t.tex, uBandes: x.B, uLum: img.basse ? [0, ...x.lum.slice(1)] : x.lum, uCoul: img.basse ? [0, ...x.coul.slice(1)] : x.coul, uDoux: img.basse ? 1 : 0 }); c.cle = cle; }
+  const k = Math.min(img.basse ? 4 : 1, agrandi, 1920 / Math.max(img.l, img.h)), l = Math.max(2, Math.round((img.l * k) / 2) * 2), h = Math.max(2, Math.round((img.h * k) / 2) * 2), vives = !img.basse && mo.direct && veutRelief(clip.rendu) && vivesPretes(mo, clip.rendu) ? suivreMatieres(mo, nom, img, clip.media, s, clip.rendu, m.affichage ?? null, l) : null, c = mo.cible(nom, l, h), cle = img.version && `${clip.id}|${img.version}|${x.k}|${x.v}|${vives?.uMatiere}`;
+  if (!cle || c.cle !== cle) { mo.meler(false); mo.passe(vives ? VIVE : VIF, c, { ...vives, uTex: img, uPetit: reduite(mo, `${nom}-p`, img), uTable: t.tex, uBandes: x.B, uLum: img.basse ? [0, ...x.lum.slice(1)] : x.lum, uCoul: img.basse ? [0, ...x.coul.slice(1)] : x.coul, uDoux: img.basse ? 1 : 0 }); c.cle = cle; }
   return { tex: c.tex, l, h, masque: img.masque, version: img.version };
 }
