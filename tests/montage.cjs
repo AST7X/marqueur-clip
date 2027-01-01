@@ -154,6 +154,9 @@ require('./commun.cjs')({
     await verifier(r, '120 images par seconde sur une puce qui n’en annonce que 60');
     r = await export2s('const p = FileSystemFileHandle.prototype, v = p.createWritable; delete p.createWritable; return () => { p.createWritable = v; };'); await verifier(r, 'écriture sans createWritable (anciens iPhone)');
     r = await export2s('const p = StorageManager.prototype, v = p.getDirectory; p.getDirectory = () => Promise.reject(new DOMException("non", "SecurityError")); return () => { p.getDirectory = v; };'); await verifier(r, 'export en mémoire (navigation privée)');
+    // Le fichier est perdu au dernier moment, ou l'appareil n'a plus de place en route : la copie en mémoire sauve l'export
+    r = await export2s('const p = FileSystemFileHandle.prototype, v = p.getFile; p.getFile = function () { return this.name.startsWith("export-") ? Promise.reject(new DOMException("perdu", "NotFoundError")) : v.call(this); }; return () => { p.getFile = v; };'); await verifier(r, 'fichier perdu à la fin : la copie est donnée'); assert.equal(await app(() => app.dernierExport.stock), null);
+    r = await export2s('const p = FileSystemWritableFileStream.prototype, v = p.close; p.close = function () { return this.abort().then(() => { throw new DOMException("plein", "QuotaExceededError"); }); }; return () => { p.close = v; };'); await verifier(r, 'plus de place sur l’appareil : la copie est donnée');
   },
 
   async fond({ page, app, outil, importer, ouvrir, essai, analyser, rouge, bleu }) {

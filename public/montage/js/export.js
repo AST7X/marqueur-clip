@@ -161,6 +161,15 @@ async function codecSon() {
 export const gardes = new Set(), PRETE = 'braise-prete';
 /** Les mêmes, notées sur l'appareil : elles peuvent venir d'un autre onglet. */
 export const pretes = () => { try { return [JSON.parse(localStorage.getItem(PRETE) ?? '[]')].flat(); } catch { return []; } };
+/** La vidéo en mémoire, en morceaux : un seul bloc de plusieurs centaines de Mo ferait fermer la page sur un téléphone. */
+class Memoire { constructor() { this.vue = new Blob([]); } poser({ data, position }) { const c = data.slice(), v = this.vue; this.vue = position >= v.size ? new Blob([v, c]) : new Blob([v.slice(0, position), c, v.slice(position + c.byteLength)]); } get fichier() { return new Blob([this.vue], { type: 'video/mp4' }); } }
+/** Écrit sur l'appareil en gardant une copie tant que la vidéo reste légère : si l'appareil perd le fichier ou n'a plus de place, l'export n'est pas perdu. */
+function avecCopie(flux, relire, nom) {
+  const w = flux.getWriter(), d = { nom, panne: false }; let copie = new Memoire();
+  const tenter = async (f) => { if (!d.panne) try { return await f(); } catch (e) { if (!copie) throw e; console.warn('Écriture perdue, on garde la copie en mémoire', e); d.panne = true; } };
+  w.closed.catch(() => {}); d.flux = new WritableStream({ write: (m) => { copie?.poser(m); if (copie?.vue.size > (TACTILE ? 64e6 : 256e6) && !d.panne) copie = null; return tenter(() => w.write(m)); }, close: () => tenter(() => w.close()), abort: (r) => w.abort(r).catch(() => {}) });
+  d.fichier = async () => (await tenter(async () => { const f = await relire(); if (!f.size) throw new Error('Fichier vide'); return f; })) ?? copie.fichier; return d;
+}
 /** Fichier de sortie écrit au fur et à mesure sur l'appareil, ou en mémoire si ce n'est pas possible. */
 async function destination() {
   const nom = `export-${Date.now()}.mp4`, options = { chunked: true, chunkSize: 8 << 20 };
@@ -169,17 +178,14 @@ async function destination() {
     const ailleurs = new Set(pretes().map((x) => x.stock)); for await (const n of d.keys()) if (n.startsWith('export-') && !gardes.has(n) && !ailleurs.has(n)) await d.removeEntry(n).catch(() => {});
     if ('createWritable' in FileSystemFileHandle.prototype) {
       const f = await d.getFileHandle(nom, { create: true });
-      return { cible: new MB.StreamTarget(await f.createWritable(), options), fichier: () => f.getFile(), nom };
+      const s = avecCopie(await f.createWritable(), () => f.getFile(), nom); s.cible = new MB.StreamTarget(s.flux, options); return s;
     }
     const w = new Worker(new URL('ecriture.js', import.meta.url)), envoi = (m, transfert = []) => new Promise((ok, non) => { w.onmessage = ({ data: r }) => (r.ok ? ok() : non(new DOMException(r.message, r.nom))); w.onerror = () => non(new Error('Écriture impossible')); w.postMessage(m, transfert); });
     await envoi({ ouvrir: nom });
     const flux = new WritableStream({ write: ({ data, position }) => { const c = data.slice(); return envoi({ data: c, position }, [c.buffer]); }, close: async () => { await envoi({ fermer: true }); w.terminate(); }, abort: async () => { await envoi({ fermer: true }).catch(() => {}); w.terminate(); } });
-    return { cible: new MB.StreamTarget(flux, options), fichier: async () => (await d.getFileHandle(nom)).getFile(), nom };
+    const s = avecCopie(flux, async () => (await d.getFileHandle(nom)).getFile(), nom); s.cible = new MB.StreamTarget(s.flux, options); return s;
   } catch (e) { console.warn('Écriture directe impossible, on garde la vidéo en mémoire', e); }
-  // En morceaux : un seul bloc de plusieurs centaines de Mo ferait fermer la page sur un téléphone
-  let vue = new Blob([]);
-  const flux = new WritableStream({ write: ({ data, position }) => { const c = data.slice(); vue = position >= vue.size ? new Blob([vue, c]) : new Blob([vue.slice(0, position), c, vue.slice(position + c.byteLength)]); } });
-  return { cible: new MB.StreamTarget(flux, options), fichier: async () => new Blob([vue], { type: 'video/mp4' }) };
+  const m = new Memoire(); return { cible: new MB.StreamTarget(new WritableStream({ write: (x) => m.poser(x) }), options), fichier: async () => m.fichier };
 }
 /** Attend que le montage ne joue plus et que l'écran ne soit plus touché. Renvoie le temps passé à attendre. */
 const ceder = async (signal, dire) => { let t0 = 0; while (occupe() && !signal?.aborted) { t0 ||= performance.now(); if (occupe() === 'lecture' && performance.now() - t0 > 900) dire('lecture'); await pause(120); } return t0 ? performance.now() - t0 : 0; };
@@ -208,7 +214,7 @@ async function creer(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true,
   try { for (const c of plats) { const d = Math.max(0.5, c.a - c.de); await mesurerRelief(medias.get(c.media), c.de, c.a, (v) => dire((vus + v * d) / aVoir), signal); vus += d; } }
   catch (e) { verifier(); console.warn(e); throw new Error('L’analyse du relief n’a pas marché. Vérifie ta connexion et réessaie, ou coupe le Style DLSS 5.'); }
   verifier(); fermerRelief(); if (!TACTILE) retenir(false); // le réseau pèse lourd : on rend sa mémoire avant l'encodage. Sur téléphone, les autres analyses attendent la fin
-  const { cible, fichier, nom: stock } = await destination(); if (stock) gardes.add(stock);
+  const depot = await destination(), { cible, fichier, nom: stock } = depot; if (stock) gardes.add(stock);
   const sortie = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: cible });
   const piste = new MB.EncodedVideoPacketSource(enc.codec), tranches = new Tranches(enc, piste);
   sortie.addVideoTrack(piste, { frameRate: ips });
@@ -287,7 +293,8 @@ async function creer(p, { l, h, ips, qualite = 1, codec = 'auto', fluide = true,
     for (const id of [...lecteurs.keys()]) await fermer(id);
     suivi({ etape: 'Finalisation du fichier', avance: 1 });
     await sortie.finalize();
-    return { fichier: await fichier(), stock, codec: enc.codec, l, h, ips, images: n, creees };
+    const f = await fichier(); if (depot.panne) gardes.delete(stock);
+    return { fichier: f, stock: depot.panne ? null : stock, codec: enc.codec, l, h, ips, images: n, creees };
   } catch (e) {
     if (stock) gardes.delete(stock); for (const id of [...lecteurs.keys()]) await fermer(id);
     await tranches.abandonner();
