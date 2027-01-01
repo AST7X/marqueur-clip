@@ -4,7 +4,7 @@ import { REDUIRE, TETE } from './shaders.js';
 import { rendreIA, veutRelief } from './rendu.js';
 import { reliefA } from './relief.js';
 import { matieres } from './matieres.js';
-import { lumiereDe, auLoin } from './ambiance.js';
+import { lumiereDe, heure, auLoin } from './ambiance.js';
 import { estimer, tailleEstimee } from './relief-vite.js';
 import { POSER, vivesPretes, suivreMatieres } from './matieres-vives.js';
 
@@ -45,7 +45,7 @@ export function apprendre(mo, clip, m, bornes = [[clip.de, clip.a]]) {
 /** Instant qui tombe à la fraction q des passages donnés. */
 const placer = (bornes) => { const total = bornes.reduce((s, [a, b]) => s + b - a, 0); return (q) => { let d = q * total; for (const [a, b] of bornes) { if (d <= b - a) return a + d; d -= b - a; } return bornes.at(-1)[1]; }; };
 function regarder(mo, clip, m, z, bornes) {
-  const v = m.vignettes, x = v?.liste?.length && mo.flottant ? modele(clip, m, z) : null, clarte = clip.rendu.ambiance > 0 ? lumiereDe(m) : null, pose = `${veutRelief(clip.rendu) && !!matieres}|${clarte}`; if (x && x.pose !== pose) { x.pose = pose; x.soir = clarte === null || (clarte[0] > 0.4 && clarte[1] < 0.08); x.vus.clear(); x.P = []; x.fini = false; } // les matières ou la clarté du clip viennent d'arriver : on réapprend, sans perdre la table en attendant
+  const v = m.vignettes, x = v?.liste?.length && mo.flottant ? modele(clip, m, z) : null, clarte = clip.rendu.ambiance > 0 ? lumiereDe(m) : null, pose = `${veutRelief(clip.rendu) && !!matieres}|${clarte}`; if (x && x.pose !== pose) { x.pose = pose; x.soir = clarte === null || (clarte[0] > 0.4 && clarte[1] < 0.08); x.jour = clarte ? heure(clarte)[0] : 1; x.vus.clear(); x.P = []; x.fini = false; } // les matières ou la clarté du clip viennent d'arriver : on réapprend, sans perdre la table en attendant
   if (!x || x.vus.size >= IMAGES || x.fini) return false;
   const n = v.liste.length, au = placer(bornes); let i; for (const q of PLACES) { const j = Math.max(0, Math.min(n - 1, Math.floor(au(q) / v.pas))); if (!x.vus.has(j) && v.liste[j]) { i = j; break; } } if (i === undefined) { x.fini = !!m.apercusFaits; return false; }
   x.vus.add(i); const gl = mo.gl, avant = [mo.finesse, mo.zone], s = z ? Math.min(z.a, Math.max(z.de, (i + 0.5) * v.pas)) : (i + 0.5) * v.pas; mo.finesse = 0.99; mo.zone = null; mo.meler(false);
@@ -99,7 +99,7 @@ export function styleVif(mo, nom, img, clip, m, agrandi, s) {
     t.v = x.v; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, t.tex); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, N, N, N * x.B, 0, gl.RGBA, gl.UNSIGNED_BYTE, x.table);
     for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, f, gl.LINEAR); for (const f of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, f, gl.CLAMP_TO_EDGE);
   }
-  const k = Math.min(img.basse ? 4 : 1, agrandi, 1920 / Math.max(img.l, img.h)), l = Math.max(2, Math.round((img.l * k) / 2) * 2), h = Math.max(2, Math.round((img.h * k) / 2) * 2), vives = !img.basse && mo.direct && veutRelief(clip.rendu) && vivesPretes(mo, clip.rendu) ? suivreMatieres(mo, nom, img, clip.media, s, clip.rendu, m.affichage ?? null, l) : null, c = mo.cible(nom, l, h), cle = img.version && `${clip.id}|${img.version}|${x.k}|${x.v}|${vives?.uMatiere}`;
+  const k = Math.min(img.basse ? 4 : 1, agrandi, 1920 / Math.max(img.l, img.h)), l = Math.max(2, Math.round((img.l * k) / 2) * 2), h = Math.max(2, Math.round((img.h * k) / 2) * 2), vives = !img.basse && mo.direct && veutRelief(clip.rendu) && vivesPretes(mo, clip.rendu) ? suivreMatieres(mo, nom, img, clip.media, s, clip.rendu, m.affichage ?? null, l, x.soir ? [clip.rendu.ambiance ?? 0, x.jour] : [0, 1]) : null, c = mo.cible(nom, l, h), cle = img.version && `${clip.id}|${img.version}|${x.k}|${x.v}|${vives?.uMatiere}`;
   if (!cle || c.cle !== cle) { mo.meler(false); mo.passe(vives ? VIVE : VIF, c, { ...vives, uTex: img, uPetit: reduite(mo, `${nom}-p`, img), uTable: t.tex, uBandes: x.B, uLum: img.basse ? [0, ...x.lum.slice(1)] : x.lum, uCoul: img.basse ? [0, ...x.coul.slice(1)] : x.coul, uDoux: img.basse ? 1 : 0 }); c.cle = cle; }
   return { tex: c.tex, l, h, masque: img.masque, version: img.version };
 }
