@@ -32,7 +32,7 @@ test('accès retiré chez Google : la page demande de se reconnecter ; déconnex
   assert.match(cookies(await aller('sortie', { methode: 'POST', origine: O }))[0], /^__Secure-braise-google=; .*Max-Age=0/);
 });
 test('sauvegarde : jamais une version récente écrasée', async () => {
-  const { decider, empreinte, integre } = await import('../public/montage/js/compte.js'); assert.equal(decider('a', undefined, undefined), 'envoyer'); assert.equal(decider('a', 'a', undefined), 'rien'); assert.equal(decider('b', 'a', 'a'), 'envoyer'); assert.equal(decider('a', 'b', 'a'), 'prendre'); assert.equal(decider('b', 'c', 'a'), 'deux'); assert.equal(decider('b', 'c', undefined), 'deux');
+  const { decider, empreinte } = await import('../public/montage/js/compte.js'), { integre } = await import('../public/montage/js/ui.js'); assert.equal(decider('a', undefined, undefined), 'envoyer'); assert.equal(decider('a', 'a', undefined), 'rien'); assert.equal(decider('b', 'a', 'a'), 'envoyer'); assert.equal(decider('a', 'b', 'a'), 'prendre'); assert.equal(decider('b', 'c', 'a'), 'deux'); assert.equal(decider('b', 'c', undefined), 'deux');
   const p = { id: 'x', nom: 'Essai', principale: [], modifie: 1, apercu: 'data:1', duree: 2 }; assert.equal(await empreinte(p), await empreinte({ ...p, modifie: 9, apercu: null, fiches: [] })); assert.notEqual(await empreinte(p), await empreinte({ ...p, nom: 'Autre' }));
   assert.ok(integre('Mozilla/5.0 (iPhone) AppleWebKit BytedanceWebview/d8a21c6 musical_ly_35')); assert.ok(!integre('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'));
 });

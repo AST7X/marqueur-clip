@@ -67,6 +67,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `favoris.js`, `panneau-recherche.js` | Favoris (étoiles) et recherche dans tout l'éditeur |
 | `version.txt` | Numéro de version, à augmenter à chaque mise en ligne avec `VERSION` dans `app.js` : les pages restées ouvertes proposent alors la mise à jour |
 | `camera.js`, `panneau-facecam.js` | Facecam : trouve la caméra du joueur (un visage qui reste en place, puis le bord de son cadre), la met au-dessus du jeu en vertical. Tout vient de la même image : rien n'est décodé en plus, et le style ne touche pas le visage |
+| `mes-modeles.js`, `panneau-modeles.js` | « Mes modèles » : prend le style d’un montage sans ses vidéos, le remet sur un autre en un geste annulable. Gardé sur l’appareil. Le lien à envoyer (`#modele=…`, compressé) ne contient ni vidéo, ni texte, ni pseudo ; tout ce qui vient d’un lien est contrôlé champ par champ. |
 | `cadrage.js` | Repère et coupe les bandes noires d'une vidéo quand on change de format |
 | `texte.js`, `polices.js` | Textes, effets, bulles, modèles animés, 161 polices chargées à la demande |
 | `stickers.js` | 241 stickers animés : 110 dessinés en direct (texte et couleurs modifiables) et 131 emojis 3D en planches d'images (`vendor/stickers/`) |

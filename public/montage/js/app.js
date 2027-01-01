@@ -51,6 +51,8 @@ const app = {
     if (!this.clip) this.sel = this.mode === 'couper' ? this.sousLigne()?.id ?? null : null; if (!this.p.principale.length) this.mode = null;
     majForme(); frise.glisser = !lecteur.joue; frise.dessiner(); frise.placer(); majOutils(); majTransport(); this.rendreBientot(); sauver();
   },
+  /** Met le montage q à la place de celui qui est ouvert, en un seul pas annulable. */
+  remplacer(q) { this.pause(); this.p = q; lecteur.p = q; this.change(); },
   voyager(d) {
     if (!this.histoire[this.rang + d]) return;
     this.pause(); this.rang += d; this.p = JSON.parse(this.histoire[this.rang]); lecteur.p = this.p;
@@ -183,7 +185,7 @@ const app = {
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null, get lecture() { return lecteur.joue; },
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
-const SANS_CLIP = new Set(['recherche', 'facecam', 'kills', 'marque', 'voixoff', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher']), SEL = { has: (k) => !SANS_CLIP.has(k) };
+const SANS_CLIP = new Set(['recherche', 'mesmodeles', 'facecam', 'kills', 'marque', 'voixoff', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher']), SEL = { has: (k) => !SANS_CLIP.has(k) };
 // Les panneaux arrivent juste après l'accueil : ils ne servent que dans un montage
 let outils, ongletsDe, PANNEAUX, panneauxPrets;
 const chargerPanneaux = () => (panneauxPrets ??= import('./panneaux.js').then((m) => { ({ outils, ongletsDe, PANNEAUX } = m); }).catch((e) => { panneauxPrets = null; throw e; }));
@@ -552,7 +554,12 @@ await Promise.all([document.fonts.load('500 16px "Mona Sans"').catch(() => {}), 
 document.documentElement.dataset.pret = '';
 // Un grand bouton touché pendant le chargement (voir index.html) : ses vidéos sont déjà choisies, ou vont l'être
 const { avance } = window; avance?.choix.then((f) => { avance.fini(); if (app.p || document.querySelector('dialog[open]')) return; if (avance.id === 'auto') app.montageAuto(); else if (f.length) avance.id === 'convertir' ? conversionDirecte(f[0]) : commencer(f); });
-demanderSuite(); chargerPanneaux().catch(() => {});
+// Le modèle d'un ami est dans l'adresse, après le dièse : cette partie ne part jamais au serveur
+async function modeleRecu() {
+  const l = location.hash; if (!l.startsWith('#modele=')) return; history.replaceState(null, '', location.pathname + location.search);
+  try { await (await import('./panneau-modeles.js')).recevoir(app, l, { choisir: () => choisirFichiers(MEDIA, true), commencer }); } catch (e) { console.warn('Modèle reçu', e); message('La connexion a coupé. Ouvre le lien encore une fois.', { erreur: true }); }
+}
+addEventListener('hashchange', modeleRecu); demanderSuite(); chargerPanneaux().catch(() => {}); modeleRecu();
 // L'appli d'abord ; ensuite seulement, sa copie sur l'appareil et la recherche d'une nouvelle version
 if (GOOGLE_ID) import('./compte.js').then((c) => { compte = c; c.installer({ ouvert: () => app.p?.id ?? null, occupe: exportEnCours, liste: () => app.p || lister(), reprendre, demander }); }).catch((e) => console.warn('Compte', e));
 if (SECOURS) setTimeout(() => navigator.serviceWorker.register('sw.js').then((r) => r.waiting?.postMessage(VERSION)).catch(() => {}), 1200); setTimeout(nouveaute, 2500);

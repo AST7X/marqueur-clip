@@ -30,7 +30,7 @@ export const vignetteModele = (v) => vignetteTexte(ID.get(v).calques.map(([t, s,
 export const poserModele = (app, v) => ajouterModele(app, ID.get(v));
 export const texte = {
   titre: 'Ajouter un texte', corps: (app) => [
-    bouton('Texte simple', () => app.ajouterTexte(), { ic: 'texte', classe: 'plein' }),
+    app.p.styles?.texte && bouton('Texte dans mon style', () => app.ajouterTexte(app.p.styles.texte), { ic: 'rouleau', classe: 'plein' }), bouton('Texte simple', () => app.ajouterTexte(), { ic: 'texte', classe: 'plein' }),
     h('h3', {}, 'Modèles animés'), parFamille('modeles', LISTE_MODELES, undefined, (v) => poserModele(app, v), vignetteModele, { classe: 'larges' }),
     h('h3', {}, 'Styles'), stylesTexte((s) => app.ajouterTexte(s))],
 };

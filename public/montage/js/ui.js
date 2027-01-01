@@ -109,6 +109,8 @@ export function choisirFichiers(accept, multiple = false) {
   });
 }
 export const reste = (s) => (s === null || s === undefined ? '' : s < 60 ? `encore ${Math.max(1, Math.round(s))} s` : s < 3600 ? `encore ${Math.round(s / 60)} min` : `encore ${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+/** Vrai dans le navigateur intégré à une autre appli (TikTok, Instagram…) : ce qu'on y garde n'est pas retrouvé dans Safari ou Chrome. */
+export const integre = (ua) => /musical_ly|BytedanceWebview|TikTok|Instagram|FBAN|FBAV|Snapchat|Twitter|; wv\)/i.test(ua);
 export const poids = (o) => (o > 1e9 ? `${(o / 1e9).toFixed(1).replace('.', ',')} Go` : `${Math.max(1, Math.round(o / 1e6))} Mo`);
 export function enregistrerFichier(f, nom) {
   const u = URL.createObjectURL(f); h('a', { href: u, download: nom.replace(/[\\/:*?"<>|]+/g, ' ').trim() }).click(); setTimeout(() => URL.revokeObjectURL(u), 600000);

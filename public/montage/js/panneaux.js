@@ -21,6 +21,7 @@ import { renduia, styletiktok } from './panneau-rendu.js';
 import { recherche } from './panneau-recherche.js';
 import { kills } from './panneau-kills.js';
 import { facecam } from './panneau-facecam.js';
+import { mesmodeles } from './panneau-modeles.js';
 import { panneauMarque } from './marque.js';
 import { voixoff } from './voix-off.js';
 import { dialogueMiniature } from './miniature.js';
@@ -42,6 +43,7 @@ export function outils(app) {
     o('renduia', 'Style DLSS 5', 'renduia', () => { const x = P.principaleA(app.p, app.t)?.a ?? app.p.principale[0]; if (!x) return message('Ajoute d’abord une vidéo.'); app.selectionner(x.id); app.panneau('renduia'); }, { titre: 'Refait la lumière et les détails, dans l’esprit du DLSS 5' }),
     o('kills', 'Kills', 'kills', null, { titre: 'Trouve tes kills et pose des effets dessus' }),
     o('facecam', 'Facecam', 'facecam', null, { titre: 'Ta caméra en haut, le jeu en bas' }),
+    o('mesmodeles', 'Mes modèles', 'rouleau', null, { titre: 'Garde ton style et remets-le sur un autre montage' }),
     o('auto', 'Montage auto', 'baguette', () => app.montageAuto(), { titre: 'Refait un montage complet à partir de tes clips et d’une musique' }),
     o('miniature', 'Miniature', 'miniature', () => dialogueMiniature(app), { titre: 'Fabrique la couverture de ta vidéo' }),
     o('marque', 'Intro et fin', 'marque', null, { titre: 'Ton pseudo au début et à la fin, en un geste' }),
@@ -178,19 +180,19 @@ export const ongletsDe = (app, id) => { const c = app.clip, g = GROUPES.find((l)
 const reglagesOutil = { langue: 'french', precis: false, style: 'contour', mots: 4 };
 
 // ---------- Panneaux ----------
-export const PANNEAUX = { renduia, styletiktok, kills, facecam, marque: panneauMarque, voixoff, recherche: recherche(outils),
+export const PANNEAUX = { renduia, styletiktok, kills, facecam, mesmodeles, marque: panneauMarque, voixoff, recherche: recherche(outils),
   texte: T.texte, ecrire: T.ecrire, polices: T.polices, style: T.style, effetstexte: T.effetstexte, bulles: T.bulles, autocollants: T.autocollants, sticker: T.sticker, forme: T.forme,
   reglagesclip: C.reglagesclip, roues: C.roues, courbes: C.courbes, hsl: C.hsl, isoler: C.isoler, lut: C.lut, filtres: C.filtres, filtreclip: C.filtreclip,
   position: I.position, recadrer: I.recadrer, masque: I.masque, disposition: I.disposition, bords: I.bords, animations: I.animations, floumouv: I.floumouv, zooms: I.zooms, stabiliser: I.stabiliser, suivre: I.suivre, cacher: I.cacher, suivrepersonne: I.suivrepersonne, detourer, decouperfond, fondvert,
   audio: S.audio, volume: S.volume, voix: S.voix, egaliseur: S.egaliseur,
   soustitres: {
     titre: 'Sous-titres', corps: (app) => {
-      const o = reglagesOutil; if (app.p.calques.some((c) => c.auto)) return T.listeSousTitres(app);
+      const o = reglagesOutil, mien = app.p.styles?.auto; if (app.p.calques.some((c) => c.auto)) return T.listeSousTitres(app); if (mien ? !o.choisi : o.style === 'modele') o.style = mien ? 'modele' : 'contour';
       return [h('p.aide', {}, 'L’appli écoute ta vidéo et écrit ce qui est dit, mot par mot. La première fois, elle télécharge un outil d’écoute.'),
         h('h3', {}, 'Langue parlée'), choix([['french', 'Français'], ['english', 'Anglais'], ['spanish', 'Espagnol'], ['arabic', 'Arabe'], ['german', 'Allemand'], ['italian', 'Italien'], ['portuguese', 'Portugais']], o.langue, (v) => { o.langue = v; }, { classe: 'large' }),
         h('h3', {}, 'Précision'), choix([[false, 'Rapide', 'environ 80 Mo'], [true, 'Précise', 'environ 250 Mo']], o.precis, (v) => { o.precis = v; }),
         h('h3', {}, 'Mots par ligne'), choix([[1, '1'], [2, '2'], [3, '3'], [4, '4'], [6, '6'], [9, '9']], o.mots, (v) => { o.mots = v; }),
-        h('h3', {}, 'Style'), grille(Object.entries(STYLES_SOUSTITRES).map(([k, x]) => [k, x.nom]), o.style, (v) => { o.style = v; if (v === 'un') o.mots = 1; }, (k) => { const { s } = STYLES_SOUSTITRES[k]; return vignetteTexte([[s.modeMots === 'un' ? 'Mot' : 'Mot à mot', s]], { l: 200, h: 100, remplir: true }); }, 'larges'),
+        h('h3', {}, 'Style'), grille([...(mien ? [['modele', 'Mon modèle']] : []), ...Object.entries(STYLES_SOUSTITRES).map(([k, x]) => [k, x.nom])], o.style, (v) => { o.style = v; o.choisi = true; if (v === 'un') o.mots = 1; }, (k) => { const s = k === 'modele' ? mien : STYLES_SOUSTITRES[k].s; return vignetteTexte([[s.modeMots === 'un' ? 'Mot' : 'Mot à mot', s]], { l: 200, h: 100, remplir: true }); }, 'larges'),
         bouton('Créer les sous-titres', () => sousTitrer(app, o), { ic: 'soustitres', classe: 'plein' }), bouton('Importer un fichier SRT', () => T.importerSrt(app), { ic: 'importer', classe: 'plein' })];
     },
   },
@@ -242,7 +244,7 @@ async function sousTitrer(app, o) {
     });
     if (!mots.length) return message('Aucune parole trouvée. Vérifie la langue choisie.');
     app.p.calques = app.p.calques.filter((c) => !c.auto);
-    for (const g of P.grouperMots(mots, o.mots, o.mots < 3 ? 1.6 : 1.2 + o.mots * 0.35)) app.p.calques.push(P.nouveauClip('texte', { ...TEXTE_BASE, modeMots: 'couleur', surligne: '#ffc247', ...STYLES_SOUSTITRES[o.style].s, taille: o.mots < 3 ? 0.13 : 0.085, auto: true, y: 0.28, debut: g.t0, a: g.t1 - g.t0, texte: g.mots.map((m) => m.m).join(' '), mots: g.mots.map((m) => ({ ...m, t0: m.t0 - g.t0, t1: m.t1 - g.t0 })) }));
+    for (const g of P.grouperMots(mots, o.mots, o.mots < 3 ? 1.6 : 1.2 + o.mots * 0.35)) app.p.calques.push(P.nouveauClip('texte', { ...TEXTE_BASE, modeMots: 'couleur', surligne: '#ffc247', taille: o.mots < 3 ? 0.13 : 0.085, y: 0.28, ...(o.style === 'modele' ? structuredClone(app.p.styles?.auto) : { ...STYLES_SOUSTITRES[o.style].s, taille: o.mots < 3 ? 0.13 : 0.085 }), auto: true, debut: g.t0, a: g.t1 - g.t0, texte: g.mots.map((m) => m.m).join(' '), mots: g.mots.map((m) => ({ ...m, t0: m.t0 - g.t0, t1: m.t1 - g.t0 })) }));
     app.change(); app.panneau('soustitres'); message('Sous-titres ajoutés. Tu peux les corriger ici.');
   } catch (e) { if (e) { console.error(e); message(`Les sous-titres n’ont pas pu être créés. Vérifie ta connexion et réessaie. (${e.message})`, { erreur: true }); } } finally { pr.fermer(); }
 }

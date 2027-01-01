@@ -12,12 +12,15 @@ async function chercher(app) {
   const l = passages(app.p); if (!l.length) return message('Ajoute d’abord une vidéo.'); app.pause(); const total = l.reduce((s, x) => s + x.a - x.de, 0), pr = progression('Recherche de tes kills'); let fait = 0;
   try { for (const { m, de, a } of l) { await trouverKills(m, de, a, { signal: pr.signal, suivi: (v) => pr.avance((fait + v * (a - de)) / total, 'Braise lit ce que le jeu écrit à l’écran.') }); fait += a - de; } }
   catch (e) { if (!pr.signal.aborted) { console.error(e); message(e.message, { erreur: true }); } return; } finally { pr.fermer(); fermerLecture(); }
-  const n = killsDuMontage(app.p, donnees).length; app.change({ histoire: false }); app.panneau('kills'); message(n ? `${n > 1 ? `${n} kills trouvés` : '1 kill trouvé'}. Choisis une ambiance pour les effets.` : 'Aucun kill écrit à l’écran. Place la ligne blanche sur le tien, puis « Ajouter un kill ici ».', { duree: 6000 });
+  const n = killsDuMontage(app.p, donnees).length, k = !app.p.kills && app.p.styles?.kills; app.change({ histoire: false }); app.panneau('kills'); if (n && AMBIANCES[k?.ambiance]) { o.compteur = !!k.compteur; await poserAmbiance(app, k.ambiance); return message(`${n > 1 ? `${n} kills trouvés` : '1 kill trouvé'}, avec les effets « ${AMBIANCES[k.ambiance].nom} » de ton modèle.`, { duree: 6000 }); } message(n ? `${n > 1 ? `${n} kills trouvés` : '1 kill trouvé'}. Choisis une ambiance pour les effets.` : 'Aucun kill écrit à l’écran. Place la ligne blanche sur le tien, puis « Ajouter un kill ici ».', { duree: 6000 });
 }
 let numero = 0;
+/** Pose une ambiance sur les kills connus du montage p, à la place de la précédente. taille : [largeur, hauteur] de l'image. */
+export async function mettreAmbiance(p, nom, taille, compteur) {
+  retirer(p); const r = AMBIANCES[nom].ralenti; if (r) ralentir(p, donnees, r); await poserElements(p, elements(killsDuMontage(p, donnees).map((x) => x.t), nom, { compteur, fin: Math.max(...p.principale.map(P.finClip)) }), taille, { kill: true }); p.kills = { ambiance: nom, compteur };
+}
 export async function poserAmbiance(app, nom) {
-  const p = app.p, avant = killsDuMontage(p, donnees), n = ++numero; if (!avant.length) return message('Trouve d’abord tes kills, ou ajoute-les à la main.'); await preparerSons(elements(avant.map((x) => x.t), nom)); if (n !== numero || app.p !== p) return; retirer(p); const A = AMBIANCES[nom], premier = () => killsDuMontage(p, donnees)[0].t;
-  if (A.ralenti) ralentir(p, donnees, A.ralenti); const k = killsDuMontage(p, donnees).map((x) => x.t); await poserElements(p, elements(k, nom, { compteur: o.compteur, fin: Math.max(...p.principale.map(P.finClip)) }), app.dimensionsApercu(), { kill: true }); p.kills = { ambiance: nom, compteur: o.compteur };
+  const p = app.p, avant = killsDuMontage(p, donnees), n = ++numero, premier = () => killsDuMontage(p, donnees)[0].t; if (!avant.length) return message('Trouve d’abord tes kills, ou ajoute-les à la main.'); await preparerSons(elements(avant.map((x) => x.t), nom)); if (n !== numero || app.p !== p) return; await mettreAmbiance(p, nom, app.dimensionsApercu(), o.compteur);
   app.change(); app.panneau('kills'); app.jouerDe(Math.max(0, premier() - 0.8), 2.4);
 }
 export const kills = {
