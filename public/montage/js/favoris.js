@@ -1,5 +1,6 @@
 // Favoris et recherche : la même étoile et la même loupe pour tous les choix (filtres, effets, polices, stickers, sons…).
 import { h, icone, message } from './ui.js';
+import { verser, lancer, suivreCases, REBOND } from './elan.js';
 
 const CLE = 'braise-favoris'; let tous = {}; try { tous = JSON.parse(localStorage.getItem(CLE)) ?? {}; } catch {}
 export const favorisDe = (groupe) => tous[groupe] ?? [];
@@ -15,7 +16,7 @@ export const favorisParmi = (groupe, liste) => favorisDe(groupe).map((k) => list
 /** Étoile posée sur un choix. */
 export function etoile(groupe, id, nom) {
   const dire = (oui) => { b.setAttribute('aria-pressed', String(oui)); b.setAttribute('aria-label', oui ? `Enlever ${nom} des favoris` : `Mettre ${nom} en favori`); b.replaceChildren(icone(oui ? 'etoilepleine' : 'etoile')); };
-  const b = h('button.etoile', { type: 'button', onclick: (e) => { e.stopPropagation(); const oui = basculerFavori(groupe, id); dire(oui); if (oui) b.animate?.([{ scale: 0.6 }, { scale: 1.35 }, { scale: 1 }], { duration: 260, easing: 'ease-out' }); } }); dire(estFavori(groupe, id)); return b;
+  const b = h('button.etoile', { type: 'button', onclick: (e) => { e.stopPropagation(); const oui = basculerFavori(groupe, id); dire(oui); if (oui) verser(b, b.firstElementChild, icone('etoile')); else lancer(b, [{ scale: 0.7 }, { scale: 1 }], REBOND); } }); dire(estFavori(groupe, id)); return b;
 }
 /** Un choix et son étoile, côte à côte dans la même case. */
 export const tuile = (bouton, groupe, id, nom) => (groupe && id !== null ? h('div.tuile', {}, bouton, etoile(groupe, id, nom)) : bouton);
@@ -48,11 +49,13 @@ export function chercher(q, liste) {
 
 /** Rangée de familles qui défile, avec une loupe et les favoris quand `chercher` est donné : chercher(texte) montre les résultats. */
 export function familles(noms, choisie, change, trouver = null) {
-  let ici = choisie; const d = h('div.familles', { role: 'tablist' }), onglet = (n, dedans = n) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(n === ici), onclick: (e) => { ici = n; for (const b of d.children) b.setAttribute('aria-selected', String(b === e.currentTarget)); change(n); } }, dedans);
+  let ici = choisie, z = null; const suite = () => { const p = (z ?? d).closest('#panneau, dialog'); if (p) suivreCases(p); }, d = h('div.familles', { role: 'tablist' }), onglet = (n, dedans = n) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(n === ici), onclick: (e) => { ici = n; for (const b of d.children) b.setAttribute('aria-selected', String(b === e.currentTarget)); change(n); suite(); } }, dedans);
   const l = noms.map((n) => onglet(n)); if (trouver) l.splice(noms[0] === 'Tout' ? 1 : 0, 0, onglet('Favoris', [icone('etoile'), h('span', {}, 'Favoris')])); d.append(...l);
   requestAnimationFrame(() => { const b = d.querySelector('[aria-selected=true]'); if (b) d.scrollLeft = b.offsetLeft - 40; }); if (!trouver) return d;
-  const champ = h('input', { type: 'search', placeholder: 'Rechercher', 'aria-label': 'Rechercher', enterkeyhint: 'search', oninput: () => (champ.value.trim() ? trouver(champ.value) : change(ici)), onkeydown: (e) => { if (e.key === 'Enter') champ.blur(); if (e.key === 'Escape') { e.stopPropagation(); ouvrir(false); } } });
-  const loupe = h('button.chercheur', { type: 'button', 'aria-label': 'Rechercher', onclick: () => ouvrir(true) }, icone('chercher')), fermer = h('button.chercheur', { type: 'button', 'aria-label': 'Fermer la recherche', onclick: () => ouvrir(false) }, icone('fermer')), z = h('div.rangee-familles', {}, loupe, d);
-  const ouvrir = (oui) => { z.replaceChildren(...(oui ? [champ, fermer] : [loupe, d])); if (oui) champ.focus(); else { if (champ.value) { champ.value = ''; change(ici); } } }; return z;
+  const champ = h('input', { type: 'search', placeholder: 'Rechercher', 'aria-label': 'Rechercher', enterkeyhint: 'search', oninput: () => { if (champ.value.trim()) trouver(champ.value); else change(ici); suite(); }, onkeydown: (e) => { if (e.key === 'Enter') champ.blur(); if (e.key === 'Escape') { e.stopPropagation(); ouvrir(false); } } });
+  const loupe = h('button.chercheur', { type: 'button', 'aria-label': 'Rechercher', onclick: () => ouvrir(true) }, icone('chercher')), fermer = h('button.chercheur', { type: 'button', 'aria-label': 'Fermer la recherche', onclick: () => ouvrir(false) }, icone('fermer')); z = h('div.rangee-familles', {}, loupe, d);
+  const ouvrir = (oui) => {
+    z.replaceChildren(...(oui ? [champ, fermer] : [loupe, d])); if (oui) { champ.focus({ preventScroll: true }); lancer(champ, [{ clipPath: 'inset(0 calc(100% - 42px) 0 0 round 21px)' }, { clipPath: 'inset(0 0 0 0 round 6px)' }]); lancer(fermer, [{ opacity: 0, rotate: '-90deg', scale: 0.5 }, { opacity: 1, rotate: '0deg', scale: 1 }]); } else { lancer(d, [{ transform: 'translateX(46px)', opacity: 0 }, { transform: 'none', opacity: 1 }]); lancer(loupe, [{ scale: 0.6 }, { scale: 1 }], REBOND); if (champ.value) { champ.value = ''; change(ici); } }
+  }; return z;
 }
 export const RIEN = 'Rien trouvé. Essaie un mot plus court.', VIDE = 'Pas encore de favori ici. Touche l’étoile d’un choix pour le garder.';

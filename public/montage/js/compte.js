@@ -1,6 +1,7 @@
 // Compte Google, facultatif : les montages sont sauvegardés dans le Drive de la personne, et retrouvés sur ses autres appareils.
 // Sur l'appareil, rien ne change : tout marche sans compte et sans réseau. Le Drive n'est qu'une copie.
 import { h, icone, bouton, interrupteur, message, progression, poids, reste, integre } from './ui.js';
+import { naitre } from './elan.js';
 import { lireProjets, ecrireProjet, fichesDe, fichierDe, annexeDe } from './medias.js';
 import { tousLesClips, nouvelId, duree } from './projet.js';
 import * as D from './drive.js';
@@ -147,7 +148,7 @@ const phrase = () => {
 function voir() {
   fenetre?.d.close(); const etatDit = h('p', { role: 'status' }), barre = h('progress', { max: 1 }), detail = h('p.aide', {}), actions = h('div.actions'), choix = h('div');
   const d = h('dialog.fenetre.petite.compte', { onclose: () => { d.remove(); if (fenetre?.d === d) fenetre = null; } }, h('div.identite', {}, h('div.avatar', {}, visage()), h('div', {}, h('strong', {}, etat.nom || 'Ton compte Google'), h('span', {}, etat.email))), etatDit, choix, barre, detail, actions);
-  fenetre = { d, etatDit, barre, detail, actions, choix, cle: '' }; document.body.append(d); remplir(); d.showModal();
+  fenetre = { d, etatDit, barre, detail, actions, choix, cle: '' }; document.body.append(d); remplir(); naitre(d);
 }
 async function remplir() {
   const f = fenetre; if (!etat) return; f.etatDit.textContent = phrase(); f.barre.hidden = f.detail.hidden = !envoi;

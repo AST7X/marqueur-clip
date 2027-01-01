@@ -3,6 +3,7 @@ import * as P from './projet.js';
 import * as M from './mes-modeles.js';
 import { lienBraise } from './adresse.js';
 import { h, icone, bouton, message, progression, integre } from './ui.js';
+import { naitre } from './elan.js';
 import { medias, chargerMedias } from './medias.js';
 import { EFFETS, FILTRES, TRANSITIONS } from './shaders.js';
 import { FUSIONS } from './moteur.js';
@@ -73,7 +74,7 @@ export async function recevoir(app, texte, { choisir, commencer }) {
   const garder = () => { const pris = M.lire(), meme = pris.find((x) => x.nom === m.nom); if (meme && JSON.stringify(meme.s) !== JSON.stringify(m.s)) m.nom = M.nomLibre(m.nom); if (M.garder({ nom: m.nom, s: m.s, le: Date.now() })) return true; message('Ce navigateur ne garde rien (navigation privée ?). Ouvre le lien dans Safari ou Chrome.', { erreur: true }); return false; };
   const essayer = async () => { d.close(); if (app.p) return void remettre(app, m); const f = await choisir(); if (!f.length) return; await commencer(f); if (app.p) await remettre(app, m); };
   const d = h('dialog.fenetre.petite.modele-recu', { onclose: () => d.remove() }, h('div.apercu-modele', {}, vignette(m.s)), h('h2', { tabindex: '-1', autofocus: '' }, `Modèle « ${m.nom} »`), h('p', {}, dire(m.s)), integre(navigator.userAgent) ? h('p.aide', {}, 'Pour le garder, ouvre ce lien dans Safari ou Chrome.') : '',
-    h('div.actions', {}, bouton('Garder', () => { if (garder()) { d.close(); message(app.p ? 'Gardé dans « Mes modèles ».' : 'Gardé. Tu le retrouveras dans « Mes modèles » de tes montages.', { duree: 5000 }); if (app.ouvert === 'mesmodeles') app.panneau('mesmodeles'); } }), bouton(app.p ? 'L’utiliser ici' : 'Choisir une vidéo', () => { garder(); essayer(); }, { classe: 'principal' })), bouton('Non merci', () => d.close(), { classe: 'discret' })); document.body.append(d); d.showModal();
+    h('div.actions', {}, bouton('Garder', () => { if (garder()) { d.close(); message(app.p ? 'Gardé dans « Mes modèles ».' : 'Gardé. Tu le retrouveras dans « Mes modèles » de tes montages.', { duree: 5000 }); if (app.ouvert === 'mesmodeles') app.panneau('mesmodeles'); } }), bouton(app.p ? 'L’utiliser ici' : 'Choisir une vidéo', () => { garder(); essayer(); }, { classe: 'principal' })), bouton('Non merci', () => d.close(), { classe: 'discret' })); document.body.append(d); naitre(d);
 }
 
 // ---------- Panneau ----------

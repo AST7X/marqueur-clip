@@ -1,5 +1,6 @@
 // Un montage dont des fichiers ne sont pas sur cet appareil : on les reprend dans le Drive, ou on les rechoisit. Rien n'est retiré du montage sans le demander.
 import { h, bouton, message, progression, choisirFichiers, poids } from './ui.js';
+import { naitre } from './elan.js';
 import { importer, oublier, poserAnnexe } from './medias.js';
 
 const TOUT = 'video/*,image/*,audio/*,.mov,.mp4,.mkv,.webm,.mp3,.wav,.m4a';
@@ -44,7 +45,7 @@ export async function retrouver(nom, fiches, drive) {
       const d = h('dialog.fenetre.petite.absents', { onclose: () => { ok(d.returnValue); d.remove(); } }, h('h2', {}, l.length > 1 ? `Il manque ${l.length} fichiers` : 'Il manque un fichier'), h('p', {}, `« ${nom} » utilise ${l.length > 1 ? 'des fichiers qui ne sont pas' : 'un fichier qui n’est pas'} sur cet appareil.`),
         noms.length ? h('ul', {}, noms.slice(0, 5).map((n) => h('li', {}, n)), noms.length > 5 && h('li', {}, `et ${noms.length - 5} de plus`)) : '',
         h('div.pile', {}, la.length > 0 && bouton(`${la.length < l.length ? `En télécharger ${la.length}` : 'Télécharger'} depuis Google Drive (${poids(total)})`, () => d.close('drive'), { classe: 'principal' }), bouton('Choisir sur cet appareil', () => d.close('choisir'), { classe: la.length ? '' : 'principal' }), bouton('Ouvrir une copie sans', () => d.close('sans')), bouton('Annuler', () => d.close(''), { classe: 'discret' })));
-      document.body.append(d); d.showModal();
+      document.body.append(d); naitre(d);
     });
     if (r === 'sans') return { trouves, ouvrir: true, sans: true }; if (r !== 'drive' && r !== 'choisir') return { trouves, ouvrir: false };
     const t = r === 'drive' ? await prendre(la, drive) : await choisir(l); for (const id of t) { const a = await drive?.annexe(id).catch(() => null); if (a) await poserAnnexe(id, a); } trouves.push(...t); l = l.filter((f) => !t.includes(f.id));

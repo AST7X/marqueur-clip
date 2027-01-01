@@ -1,6 +1,7 @@
 // Montage auto : des clips, une musique, un modèle, et le montage est fait. Tout reste modifiable ensuite.
 import * as P from './projet.js';
 import { h, icone, bouton, choix, interrupteur, message, choisirFichiers } from './ui.js';
+import { naitre } from './elan.js';
 import { medias, importer } from './medias.js';
 import { ecran, preparerMedias } from './preparation.js';
 import { cadrer } from './cadrage.js';
@@ -115,6 +116,6 @@ export function dialogueAuto({ deja = [], lireTout, ouvrir }) {
     } catch (x) { console.error(x); e.fermer(); message(x.message || 'Le montage n’a pas pu être fait.', { erreur: true }); }
   };
   const creer = bouton('Créer mon montage', lancer, { classe: 'principal', ic: 'baguette' }), d = h('dialog.fenetre.auto', { onclose: () => d.remove() }, h('h2', {}, 'Montage auto'), cartes, h('h3', {}, 'Tes clips'), zClips, h('h3', {}, 'Ta musique'), zMusique, titre, zReglages, h('div.actions', {}, bouton('Annuler', () => d.close(), { classe: 'discret' }), creer));
-  document.body.append(d); majClips(); majMusique(); majReglages(); d.showModal(); cartes.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  document.body.append(d); majClips(); majMusique(); majReglages(); naitre(d); cartes.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 export { killsDe };

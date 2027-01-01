@@ -1,6 +1,6 @@
 /* Braise. Noir de plaque photographique ; ivoire pour ce qui est à toi ; ambre pour ce que l'appli crée ou règle. */
 @font-face { font-family: "Mona Sans"; src: url(polices/mona-sans-2.woff2); font-weight: 400 900; font-stretch: 100% 125%; font-display: swap; }
-:root { color-scheme: dark; --noir: #000; --g1: #141210; --g2: #211e1b; --g3: #342f2a; --g4: #5d554c; --ivoire: #fffaf4; --gris: #a79d92; --ambre: #ffb26b; --bord: max(20px, env(safe-area-inset-left)); }
+:root { color-scheme: dark; --noir: #000; --g1: #141210; --g2: #211e1b; --g3: #342f2a; --g4: #5d554c; --ivoire: #fffaf4; --gris: #a79d92; --ambre: #ffb26b; --ressort: linear(0, .012, .046, .096, .158, .228, .303, .379, .455, .529, .599, .665, .726, .781, .83, .873, .91, .942, .968, .99, 1.008, 1.021, 1.032, 1.039, 1.043, 1.046, 1.046, 1.045, 1.043, 1.037, 1.029, 1.022, 1.015, 1.009, 1.004, 1); --bord: max(20px, env(safe-area-inset-left)); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -95,7 +95,7 @@ h1 { font-size: clamp(1.72rem, 7.4vw, 2.5rem); font-weight: 520; font-stretch: 1
 /* Frise : le fond d'un clip est tiré de sa teinte --c */
 #zone-frise { grid-area: frise; position: relative; min-width: 0; background: var(--noir); display: flex; flex-direction: column; }
 #regle { width: 100%; height: 22px; flex: none; pointer-events: none; }
-button { transition: scale .12s; } button:active:not(:disabled) { scale: .965; } .jonction:active, .poignee { scale: none !important; }
+button { transition: scale .42s var(--ressort); } button:active:not(:disabled) { scale: .95; transition: scale .09s ease-out; } .jonction:active, .poignee { scale: none !important; }
 #frise { -webkit-overflow-scrolling: touch; flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none; overscroll-behavior: contain; }
 #frise::-webkit-scrollbar, #outils::-webkit-scrollbar { display: none; }
 #pistes { min-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 4px 0; }
@@ -138,7 +138,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px;
 input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--ivoire); border: 0; box-shadow: 0 0 0 3px var(--g1); }
 .interrupteur { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; cursor: pointer; } .interrupteur small { display: block; }
 .interrupteur input { appearance: none; -webkit-appearance: none; flex: none; width: 44px; height: 26px; margin: 0; border-radius: 26px; background: var(--g4); position: relative; cursor: pointer; transition: background .15s; }
-.interrupteur input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--ivoire); transition: translate .15s; } .interrupteur input:checked { background: var(--ambre); } .interrupteur input:checked::after { translate: 18px; background: #000; }
+.interrupteur input::after { content: ""; position: absolute; left: 3px; right: 21px; top: 3px; height: 20px; border-radius: 10px; background: var(--ivoire); transition: left .2s, right .2s; } .interrupteur:active input::after { right: 15px; } .interrupteur input:checked { background: var(--ambre); } .interrupteur input:checked::after { left: 21px; right: 3px; background: #000; } .interrupteur:active input:checked::after { left: 15px; }
 .choix { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 8px; background: var(--g2); } .choix button { flex: 1 1 auto; flex-direction: column; gap: 0; min-height: 36px; padding: 6px 8px; border-radius: 5px; background: none; } .choix button small { font-size: .77rem; }
 [aria-pressed=true]:not(.clip) { background: var(--ivoire); color: #000; } [aria-pressed=true]:not(.clip) small { color: #0009; }
 .cadrage .choix { flex-wrap: nowrap; } .cadrage .choix button { flex: 1 1 0; padding-inline: 4px; } .cadrage small { line-height: 1.2; }
@@ -281,7 +281,7 @@ progress { appearance: none; -webkit-appearance: none; width: 100%; height: 3px;
 /* Accueil d'un téléphone couché : les boutons tiennent sur le premier écran */
 @media (max-height: 520px) and (min-width: 560px) { #accueil header { height: 52px; } .plaque, .connu .plaque { min-height: 96px; height: 27dvh; } .intro, .connu .intro { padding-top: 10px; gap: 14px; grid-template-columns: minmax(0, 1fr); } h1 { font-size: 1.45rem; } .departs button { min-height: 60px; padding: 10px 16px; } }
 @media (max-width: 350px) { #transport { padding: 4px 2px 4px 10px; } #jouer { margin: 0; } }
-.departs button { transition: scale .12s, opacity .25s; } .departs [aria-busy] { opacity: .6; } /* touché pendant que l'éditeur se charge encore */
+.departs button { transition: scale .42s var(--ressort), translate .42s var(--ressort), opacity .25s; } .departs [aria-busy] { opacity: .6; } /* touché pendant que l'éditeur se charge encore */
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* Kills et montage auto : en ivoire ce que tu as filmé, en ambre ce que Braise pose dessus */
@@ -308,3 +308,21 @@ progress { appearance: none; -webkit-appearance: none; width: 100%; height: 3px;
 .miniature > .actions { flex-wrap: nowrap; } .miniature > .actions button { padding-inline: 12px; min-height: 48px; } .miniature > .actions .ic { display: none; }
 .marques-choix { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px 8px; } .marques-choix button { flex-direction: column; gap: 5px; padding: 0; background: none; font-size: .84rem; font-weight: 500; min-width: 0; } .marques-choix canvas { width: 100%; border-radius: 6px; display: block; } #panneau .marques-choix button[aria-pressed=true] { background: none; color: var(--ambre); } .marques-choix button[aria-pressed=true] canvas { outline: 2px solid var(--ambre); outline-offset: 2px; }
 .choix.quatre { display: grid; grid-template-columns: repeat(4, 1fr); } .choix.quatre button { padding-inline: 4px; min-width: 0; } #panneau .aide a { color: var(--ivoire); }
+
+/* Élan : les gestes ont du ressort (js/elan.js) */
+.choix, .onglets, .familles, .formats { position: relative; isolation: isolate; }
+.pastille { position: absolute; left: 0; top: 0; z-index: -1; flex: none !important; margin: 0 !important; padding: 0; border: 0 !important; background: var(--ivoire); pointer-events: none; }
+.glisse > [aria-pressed=true]:not(.clip), .glisse > [aria-selected=true] { background: none; box-shadow: none; } .cadence .glisse button[aria-pressed=true] span { border-color: #0000; }
+.case { position: absolute; z-index: -2; border: 0 !important; margin: 0 !important; border-radius: 6px !important; background: var(--g2); } .formats > .nue { background: none; } .glisse.glisse > button small { color: inherit; opacity: .62; }
+.bulle { position: fixed; left: 0; top: 0; z-index: 60; translate: -50% -100%; transform-origin: 50% 100%; min-width: 46px; padding: 5px 12px 6px; border-radius: 16px; background: var(--ivoire); color: #000; font-size: .95rem; font-weight: 620; line-height: 1.35; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 4px 14px #0008; will-change: transform; }
+.bulle::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 12px; height: 12px; translate: -50%; rotate: 45deg; border-radius: 0 0 3px; background: inherit; z-index: -1; }
+input[type=range]::-webkit-slider-thumb { transition: scale .36s var(--ressort); } input[type=range]:active::-webkit-slider-thumb { scale: 1.3; }
+.aimant { transition: scale .42s var(--ressort), translate .5s var(--ressort); }
+.forme { position: fixed; z-index: 3; pointer-events: none; } .fenetre[open]::backdrop { animation: voile .22s ease-out; } @keyframes voile { from { opacity: 0; } }
+.etoile .creuse { position: absolute; } .tuile > .etoile[aria-pressed=true] > svg.creuse { opacity: .5; }
+.rangee-familles input { padding-left: 38px; background: #000 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a79d92' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 5 5'/%3E%3C/svg%3E") 11px 50% / 19px no-repeat; }
+/* Ce qui entre dans une rangée qui défile grandit en arrivant, et s'efface en sortant. C'est le défilement lui-même qui anime : rien à calculer */
+@supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) {
+  #outils > .outil, .onglets > button, .familles > button, .formats > button, .idees > button, .nuances > button { animation: entre linear backwards, sort linear forwards; animation-timeline: view(inline), view(inline); animation-range: entry 10% entry 110%, exit -10% exit 90%; }
+  @keyframes entre { from { opacity: .1; scale: .72; } } @keyframes sort { to { opacity: .1; scale: .72; } }
+} }

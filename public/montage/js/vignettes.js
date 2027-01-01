@@ -4,6 +4,7 @@ import { h, icone, TACTILE } from './ui.js';
 import { tuile, familles, favorisParmi, chercher, RIEN, VIDE } from './favoris.js';
 import { enMain } from './allure.js';
 import { Moteur } from './moteur.js';
+import { reveler } from './elan.js';
 import { TEXTE_BASE, dessinerTexte, etatTexte } from './texte.js';
 import { chargerPolice } from './polices.js';
 import { RENDUS, reglagesRendu } from './rendu.js';
@@ -26,7 +27,7 @@ export const photo = (nom) => { if (!photos.has(nom)) photos.set(nom, (async () 
 function illustration(cle, nom, clip, transition, vers, bouge, relief) {
   let c = rendus.get(cle); if (c) return c;
   c = h('canvas', { width: 180, height: 180 }); rendus.set(cle, c);
-  return quandVu(c, () => Promise.all([photo(nom), vers && photo(vers), relief && relief()]).then(([a, b, r]) => plusTard(() => { try { c.getContext('2d').drawImage(exemple(a, clip, transition, b, bouge ? meilleurInstant(a, clip) : undefined, r), 0, 0, 180, 180); } catch (e) { console.warn('Illustration', cle, e); } })).catch((e) => { rendus.delete(cle); console.warn('Illustration', nom, e); }));
+  return quandVu(c, () => Promise.all([photo(nom), vers && photo(vers), relief && relief()]).then(([a, b, r]) => plusTard(() => { try { c.getContext('2d').drawImage(exemple(a, clip, transition, b, bouge ? meilleurInstant(a, clip) : undefined, r), 0, 0, 180, 180); reveler(c); } catch (e) { console.warn('Illustration', cle, e); } })).catch((e) => { rendus.delete(cle); console.warn('Illustration', nom, e); }));
 }
 export const vignetteFiltre = (v) => v && illustration(`f-${v}`, PHOTO_FILTRE[v] ?? 'cote', { filtre: { nom: v, force: 1 } });
 export const vignetteEffet = (v) => v && illustration(`e-${v}`, PHOTO_EFFET[v] ?? 'perroquets', { effets: [{ nom: v, force: 0.8 }] }, undefined, undefined, QUI_BOUGENT.has(v));
@@ -67,6 +68,7 @@ export function vignetteTexte(calques, { l = 200, h: H = 120, remplir = false } 
       // Tout le groupe de textes remplit la vignette, en gardant ses proportions
       const bord = (f, k, i, s) => f(...l0.map((q) => q[k] + (s * (q.t.visible ?? q.t.utile)[i]) / 2)), g = bord(Math.min, 'x', 0, -1), d = bord(Math.max, 'x', 0, 1), h0 = bord(Math.min, 'y', 1, -1), b = bord(Math.max, 'y', 1, 1), k = Math.min((l * 0.88) / (d - g), (H * 0.82) / (b - h0), 1.6);
       for (const { t, x: tx, y: ty } of l0) { x.drawImage(t, l / 2 + (tx - (g + d) / 2) * k - (t.width * k) / 2, H / 2 + (ty - (h0 + b) / 2) * k - (t.height * k) / 2, t.width * k, t.height * k); t.width = 1; }
+      reveler(c);
     });
   });
 }
@@ -108,7 +110,7 @@ const derniere = new Map();
 /** Grille rangée par familles, avec recherche et favoris. liste : [id, nom, famille]. */
 export function parFamille(cle, liste, choisi, change, dessin, { aucun, classe, groupe = cle } = {}) {
   const noms = [...new Set(liste.map((x) => x[2]).filter(Boolean))], z = h('div'), rien = aucun ? [[null, aucun]] : [];
-  const poser = (l, vide) => z.replaceChildren(l.length ? grille(l, choisi, (v) => { choisi = v; change(v); }, dessin, classe, groupe) : h('p.aide', {}, vide));
+  const poser = (l, vide) => { z.replaceChildren(l.length ? grille(l, choisi, (v) => { choisi = v; change(v); }, dessin, classe, groupe) : h('p.aide', {}, vide)); };
   const montrer = (f) => { derniere.set(cle, f); poser(f === 'Tout' ? [...rien, ...liste] : f === 'Favoris' ? favorisParmi(groupe, liste) : [...rien, ...liste.filter((x) => x[2] === f)], VIDE); };
   const f0 = derniere.get(cle), f = f0 === 'Favoris' || noms.includes(f0) ? f0 : 'Tout'; montrer(f);
   return h('div.par-famille', {}, familles(['Tout', ...noms], f, montrer, (q) => poser(chercher(q, liste), RIEN)), z);

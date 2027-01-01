@@ -1,5 +1,6 @@
 // Petites briques d'interface.
 import { ICONES } from './icones.js';
+import { naitre, lancer } from './elan.js';
 
 export const TACTILE = matchMedia('(pointer: coarse)').matches;
 export const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -81,7 +82,7 @@ let minuteur;
 export function message(texte, { erreur = false, action, duree } = {}) {
   const m = document.querySelector('#message');
   m.replaceChildren(h('span', {}, insecable(texte)), action ? h('button', { type: 'button', onclick: () => { action[1](); m.hidden = true; } }, action[0]) : '');
-  m.classList.toggle('erreur', erreur); if (m.hidden) { m.hidden = false; bouger(m, [{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], 200); }
+  m.classList.toggle('erreur', erreur); if (m.hidden) { m.hidden = false; lancer(m, [{ opacity: 0, transform: 'translateY(-26px) scale(.9)' }, { opacity: 1, offset: 0.3 }, { opacity: 1, transform: 'none' }]); }
   clearTimeout(minuteur); minuteur = setTimeout(() => { const x = bouger(m, [{ opacity: 1 }, { opacity: 0 }], 160); if (x) x.onfinish = () => { m.hidden = true; }; else m.hidden = true; }, duree ?? (erreur ? 9000 : 3500));
 }
 const TRAITS = [['M256 438L196 265L263 103', 'a'], ['M256 438L265 258L292 72', 'a'], ['M256 438L334 265L321 103', 'a'], ['M256 438L127 272L234 134', 'i'], ['M256 438L403 272L350 134', 'i']];
@@ -96,7 +97,7 @@ export function logoTournant(classe = '') {
 export function progression(titre, { annulable = true } = {}) {
   const ctl = new AbortController(), barre = h('progress', { max: 1, value: 0 }), detail = h('p', { 'aria-live': 'polite' }), logo = logoTournant('petit');
   const d = h('dialog.fenetre.petite.attente', { oncancel: (e) => { e.preventDefault(); } }, logo, h('h2', {}, titre), barre, detail, annulable && bouton('Annuler', () => ctl.abort(), { classe: 'discret' }));
-  document.body.append(d); d.showModal();
+  document.body.append(d); naitre(d);
   return { signal: ctl.signal, avance: (v, t) => { logo.niveau(v); if (v === null) barre.removeAttribute('value'); else barre.value = v; if (t) detail.textContent = t; }, fermer: () => { d.close(); d.remove(); } };
 }
 let ouvertA = -1e9;

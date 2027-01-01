@@ -1,6 +1,7 @@
 // Miniature (couverture TikTok ou YouTube) : la bonne image, le personnage détaché, un gros titre.
 import * as P from './projet.js';
 import { h, bouton, choix, interrupteur, message, progression, enregistrerFichier } from './ui.js';
+import { naitre } from './elan.js';
 import { medias, importer } from './medias.js';
 import { TEXTE_BASE, dessinerTexte } from './texte.js';
 import { chargerPolice } from './polices.js';
@@ -96,7 +97,7 @@ export function dialogueMiniature(app) {
   const fermer = () => { tour++; d.close(); app.aller(retour); };
   const garder = async (quoi) => { const c = dessiner(); if (!c) return; try { if (quoi === 'fichier') return enregistrerFichier(await enFichier(c, 'image/jpeg', 0.93), `${p.nom || 'Miniature'} miniature.jpg`); const m = await importer(new File([await enFichier(c, 'image/jpeg', 0.95)], 'Miniature.jpg', { type: 'image/jpeg' })); fermer(); poserCouverture(app, m); } catch (e) { console.error(e); message(e.message, { erreur: true }); } };
   const d = h('dialog.fenetre.miniature', { onclose: () => { tour++; d.remove(); }, oncancel: () => app.aller(retour) }, h('h2', {}, 'Miniature'), vue, bande, zone, h('div.actions', {}, bouton('Fermer', fermer, { classe: 'discret' }), bouton('Mettre au début', () => garder('debut'), { title: 'TikTok te laisse choisir la couverture dans la vidéo' }), bouton('Enregistrer', () => garder('fichier'), { classe: 'principal', ic: 'telecharger' })));
-  document.body.append(d); reglages(); d.showModal();
+  document.body.append(d); reglages(); naitre(d);
   (async () => { // les images à choisir arrivent une par une, puis la première est mise en grand
     for (const [i, t] of instants.entries()) { if (!d.open) return; const petite = [Math.round(base[0] / 8), Math.round(base[1] / 8)]; let c = await photo(app, t, petite, null); if (i) { const t2 = Math.min(total - 0.05, t + 0.17), c2 = await photo(app, t2, petite, null); if (nettete(c2) > nettete(c) * 1.08) { c = c2; instants[i] = t2; } } bande.append(h('button', { type: 'button', 'aria-pressed': String(i === choisi), 'aria-label': `Image à ${P.duree(t)}`, onclick: (e) => { choisi = i; for (const b of bande.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); refaire('autre'); } }, c)); if (!i) await refaire('autre'); }
   })();
