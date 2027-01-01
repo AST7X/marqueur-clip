@@ -9,7 +9,7 @@ import { FUSIONS } from './moteur.js';
 import { TEXTE_BASE, BULLES, EFFETS_TEXTE, FORMES_LIBRES, dessinerTexte } from './texte.js';
 import { CATEGORIES, chargerPolice, nomPolice } from './polices.js';
 import { STICKERS } from './stickers.js';
-import { RENDUS } from './rendu.js';
+import { RENDUS, rajeunirRendu } from './rendu.js';
 import { cadrer } from './cadrage.js';
 import { AMBIANCES, killsDuMontage, retirer } from './effets-kills.js';
 import { INTROS, FINS, marque, poserMarque, enleverMarque } from './marque.js';
@@ -48,7 +48,7 @@ export async function remettre(app, { nom, s }) {
     // Une police importée par la personne : elle n'existe que tant qu'un de ses montages s'en sert
     const perso = [...new Set([s.texte, s.auto, ...(s.fixes ?? []).map((x) => x.style)].map((x) => x?.police).filter((x) => x?.startsWith('perso-')).map((x) => x.slice(6)))]; if (perso.length) { const perdues = new Set(await chargerMedias(perso)); q.medias = [...new Set([...(q.medias ?? []), ...perso.filter((id) => !perdues.has(id))])]; if (perdues.size) { s = structuredClone(s); for (const x of [s.texte, s.auto, ...(s.fixes ?? []).map((y) => y.style)]) if (perdues.has(x?.police?.slice(6))) delete x.police; avis.push('Une police importée n’est plus sur cet appareil.'); } }
     const anciens = q.kills; if (s.kills && anciens) { retirer(q); delete q.kills; } if (s.marque) { for (const k of ['intro', 'fin']) enleverMarque(q, k); delete q.marque; }
-    M.appliquer(q, s, TEXTE_BASE); if (q.format !== 'original') await cadrer(q);
+    M.appliquer(q, s, TEXTE_BASE); for (const c of q.principale) rajeunirRendu(c.rendu); if (q.format !== 'original') await cadrer(q);
     if (s.facecam && !stop) {
       const deja = q.principale.find((c) => c.camera), sans = [...new Set(q.principale.filter((c) => !c.camera && c.genre === 'video' && medias.get(c.media)?.largeur).map((c) => c.media))]; if (deja) placerCamera(q, s.facecam);
       if (sans.length && !deja) { const ou = []; pr?.avance(null, 'Recherche de ta caméra'); for (const id of sans) { const k = await trouverCamera(medias.get(id), { signal: pr?.signal }).catch((e) => { if (!stop) console.warn('Caméra', e); return null; }); if (k) ou.push([id, k]); } if (ou.length) { await poserFacecam(q, ou); placerCamera(q, s.facecam); } else avis.push('Je n’ai pas trouvé ta caméra : ouvre « Facecam » pour me la montrer.'); }

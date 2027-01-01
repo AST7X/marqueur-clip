@@ -4,12 +4,14 @@
 import { realiser } from './realisme.js';
 import { matieres } from './matieres.js';
 import { ambiancer } from './ambiance.js';
+import { fideliser } from './fidele.js';
 
-const SANS_REEL = { hdr: 0, reel: 0, photo: 0, matiere: 0, brume: 0, ambiance: 0 }, SANS_STYLE = { peinture: 0, couleurs: 0, eclat: 0, contours: 0, ...SANS_REEL };
+const SANS_REEL = { hdr: 0, reel: 0, photo: 0, matiere: 0, brume: 0, ambiance: 0, fidele: 0 }, SANS_STYLE = { peinture: 0, couleurs: 0, eclat: 0, contours: 0, ...SANS_REEL };
 export const RENDUS = {
-  ultra: { nom: 'Ultra réaliste', details: 0.75, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, hdr: 0.15, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.3, ambiance: 1 },
-  soleil: { nom: 'Plein soleil', details: 0.75, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, hdr: 0.35, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.3, ambiance: 0 },
-  hdr: { nom: '4K HDR', details: 0, lumiere: 0, peinture: 0.6, couleurs: 0, eclat: 0, contours: 1, hdr: 1, reel: 0.5, photo: 0, matiere: 1, brume: 0.3, ambiance: 0 },
+  ultra: { nom: 'Ultra réaliste', details: 0.75, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, hdr: 0, reel: 0.9, photo: 0.5, matiere: 1, brume: 0, ambiance: 0, fidele: 1 },
+  soir: { nom: 'Coucher de soleil', details: 0.75, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, hdr: 0.15, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.3, ambiance: 1, fidele: 0 },
+  soleil: { nom: 'Plein soleil', details: 0.75, lumiere: 0, peinture: 0, couleurs: 0, eclat: 0, contours: 1, hdr: 0.35, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.3, ambiance: 0, fidele: 0 },
+  hdr: { nom: '4K HDR', details: 0, lumiere: 0, peinture: 0.6, couleurs: 0, eclat: 0, contours: 1, hdr: 1, reel: 0.5, photo: 0, matiere: 1, brume: 0.3, ambiance: 0, fidele: 0 },
   dlss5: { nom: 'Lumineux', details: 0.8, lumiere: 0.8, peinture: 0.8, couleurs: 1, eclat: 1, contours: 1, ...SANS_REEL },
   naturel: { nom: 'Naturel', details: 0.35, lumiere: 0.3, ...SANS_STYLE }, realiste: { nom: 'Réaliste', details: 0.6, lumiere: 0.65, ...SANS_STYLE },
   jeu: { nom: 'Jeu vidéo', details: 0.75, lumiere: 0.5, ...SANS_STYLE }, extreme: { nom: 'Extrême', details: 1, lumiere: 1, ...SANS_STYLE },
@@ -17,10 +19,10 @@ export const RENDUS = {
 /** Réglages d'un rendu tout prêt, sans son nom. */
 export const reglagesRendu = (nom) => { const { nom: _, ...r } = RENDUS[nom]; return r; };
 // Réglages des styles tels qu'ils étaient dans les versions d'avant : un clip fait à ce moment-là passe tout seul au style d'aujourd'hui
-const ANCIENS = [[{ details: 0.6, lumiere: 0.65 }, 'ultra', true], [{ details: 0.35, contours: 1, reel: 1, photo: 1, matiere: 0.8, brume: 0.5 }, 'ultra'], [{ details: 0.35, contours: 1, hdr: 0.2, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.4 }, 'ultra'], [{ details: 0.75, contours: 1, hdr: 0.35, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.3 }, 'ultra']], NOMS = ['details', 'lumiere', 'peinture', 'couleurs', 'eclat', 'contours', 'hdr', 'reel', 'photo', 'matiere', 'brume'];
+const ANCIENS = [[{ details: 0.6, lumiere: 0.65 }, 'ultra', true], [{ details: 0.35, contours: 1, reel: 1, photo: 1, matiere: 0.8, brume: 0.5 }, 'ultra'], [{ details: 0.35, contours: 1, hdr: 0.2, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.4 }, 'ultra'], [{ details: 0.75, contours: 1, hdr: 0.35, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.3 }, 'ultra'], [{ details: 0.75, contours: 1, hdr: 0.15, reel: 0.9, photo: 0.8, matiere: 1, brume: 0.3, ambiance: 1 }, 'ultra']], NOMS = ['details', 'lumiere', 'peinture', 'couleurs', 'eclat', 'contours', 'hdr', 'reel', 'photo', 'matiere', 'brume'];
 /** Remet un rendu au goût du jour s'il n'a pas été réglé à la main. Renvoie vrai s'il a changé. */
 export function rajeunirRendu(r) {
-  if (!r || r.ambiance !== undefined) return false; const a = ANCIENS.find(([v, , sansReel]) => NOMS.every((k) => (r[k] ?? 0) === (v[k] ?? 0)) && (!sansReel || r.reel === undefined)); if (!a) return false;
+  if (!r || r.fidele !== undefined) return false; const a = ANCIENS.find(([v, , sansReel]) => r.ambiance === v.ambiance && NOMS.every((k) => (r[k] ?? 0) === (v[k] ?? 0)) && (!sansReel || r.reel === undefined)); if (!a) return false;
   Object.assign(r, reglagesRendu(a[1])); return true;
 }
 export const RENDU_NEUTRE = () => ({ ...reglagesRendu('ultra'), agrandir: true, cadres: true });
@@ -268,6 +270,7 @@ export function rendreIA(mo, nom, img, r, agrandi, fixe = null, relief = null, o
   if (relief && mo.flottant && veutRelief(r)) { im = realiser(mo, nom, im, img, relief, r, mo.cible(`${nom}-re`, im.l, im.h, 'RGBA8', true)); mo.mip(im.tex); }
   if (r.hdr > 0 && mo.flottant) im = pousser(mo, `${nom}-hd`, im, r.hdr, relief && veutRelief(r) ? mo.cibles.get('rl-dose') : null);
   if (r.ambiance > 0 && mo.flottant) { im = ambiancer(mo, im, img, r.ambiance, { relief: relief && veutRelief(r) ? { hud: mo.reel?.etats.get(nom)?.hud } : null, cadres: r.cadres !== false, clarte }, travail(mo, `${nom}-am`, im.l, im.h)); mo.mip(im.tex); }
+  if (r.fidele > 0 && mo.flottant) { im = fideliser(mo, im, img, r.fidele, { relief: relief && veutRelief(r) ? { hud: mo.reel?.etats.get(nom)?.hud } : null, cadres: r.cadres !== false, clarte, contours: r.contours ?? 0 }, travail(mo, `${nom}-fi`, im.l, im.h)); mo.mip(im.tex); }
   // Agrandissement : d'abord avec les vrais détails de la vidéo s'il en reste, puis avec le réseau de neurones
   if (plein) {
     const zone = mo.zone, a = (l, h) => { if (!zone) return null; const [x, y, w, H] = zone.r, kx = l / zone.l, ky = h / zone.h, X = Math.floor(x * kx), Y = Math.floor(y * ky); return [X, Y, Math.min(l, Math.ceil((x + w) * kx)) - X, Math.min(h, Math.ceil((y + H) * ky)) - Y]; }; mo.zone = null; const grand = Math.min(Math.max(orig.l, orig.h), Math.ceil(besoin / 64) * 64), cote = () => Math.max(im.l, im.h), plafond = Math.min(3.8e6, (mo.maxTexture / 2) ** 2);
