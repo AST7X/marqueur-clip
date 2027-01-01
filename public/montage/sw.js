@@ -11,7 +11,7 @@ const FICHIERS = ['./', 'style.css', 'manifest.webmanifest', 'icones/icone.svg',
 const FIXES = ['vendor/mediabunny-1.66.8.js', 'vendor/reconstruction/x2.bin',
   // Les autres polices sont gardées dès qu'elles ont servi une fois
   ...['mona-sans-2', 'gabarito', 'anton', 'bangers', 'bebas-neue', 'pacifico', 'permanent-marker', 'press-start-2p', 'poppins', 'playfair'].map((n) => `polices/${n}.woff2`),
-  ...['avion', 'casquettes', 'cote', 'epave', 'fenetre', 'ferme', 'ile', 'maisons', 'motos', 'perroquets', 'phare', 'pierre', 'plage', 'porsche-1', 'regates', 'riviere', 'riviere-relief', 'statue', 'voiles', 'voilier'].map((n) => `exemples/${n}.webp`)];
+  ...['avion', 'casquettes', 'cote', 'epave', 'fenetre', 'ferme', 'ile', 'maisons', 'motos', 'perroquets', 'phare', 'pierre', 'plage', 'porsche-1', 'regates', 'riviere', 'riviere-relief', 'statue', 'voiles', 'voilier'].map((n) => `exemples/${n}.webp`), 'exemples/porsche-1.mp4'];
 const sha = async (x) => new Uint8Array(await crypto.subtle.digest('SHA-256', x));
 /** Télécharge tous les fichiers de cette version. Ne garde rien s'il en manque un, ou si un seul vient d'une autre version. */
 async function telecharger() {
