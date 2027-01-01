@@ -81,7 +81,7 @@ export function suivreCases(zone) { if (!oeil || calme()) return; for (const g o
 /** Ouvre une fenêtre : elle grandit depuis le bouton touché. */
 export function naitre(d) {
   d.showModal(); if (calme() || performance.now() - doigt.a > 900) return lancer(d, [{ opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1 }]); const r = d.getBoundingClientRect(), o = `${borner(doigt.x - r.left, -40, r.width + 40).toFixed()}px ${borner(doigt.y - r.top, -40, r.height + 40).toFixed()}px`;
-  d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' }); return lancer(d, [{ scale: 0.55, transformOrigin: o }, { scale: 1, transformOrigin: o }]);
+  d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' }); return lancer(d, [{ scale: 0.8, transformOrigin: o }, { scale: 1, transformOrigin: o }]);
 }
 /** e prend la place d'un élément qui vient de disparaître (rect), puis rejoint la sienne. */
 export function venirDe(e, rect) { const b = e.getBoundingClientRect(); if (!rect?.width || !b.width) return null; return lancer(e, [{ opacity: 0.2, transform: `translate(${rect.left + rect.width / 2 - b.left - b.width / 2}px,${rect.top + rect.height / 2 - b.top - b.height / 2}px) scale(${borner(rect.width / b.width, 0.3, 1.4)})` }, { opacity: 1, offset: 0.25 }, { opacity: 1, transform: 'none' }]); }
