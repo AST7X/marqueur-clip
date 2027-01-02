@@ -47,15 +47,17 @@ async function instants(v, de, a, pas) {
   const T = [], debut = Math.max(de, await v.getFirstTimestamp()) + 0.02, cles = []; if (pas > PAS) { const s = new MB.EncodedPacketSink(v), o = { metadataOnly: true }; for (let p = (await s.getKeyPacket(debut, o)) ?? (await s.getFirstPacket(o)); p && p.timestamp < a; p = await s.getNextKeyPacket(p, o)) cles.push(p.timestamp); }
   for (let t = debut, i = 0; t < a;) { T.push(t); let c = null; while (i < cles.length && cles[i] < t + pas * 1.3) { if (cles[i] > t + pas * 0.5) c = cles[i]; i++; } t = c === null ? t + pas : c + 0.05; } return T;
 }
-let arrete = new Set();
-onmessage = async ({ data: { n, arret, source, de, a, pas = PAS, repos = 0 } }) => {
-  if (arret) return void arrete.add(n); let e;
+const arrete = new Set(); let suite = Promise.resolve();
+// Une recherche à la fois : elles partagent les mêmes toiles
+onmessage = ({ data }) => { if (data.arret) arrete.add(data.n); else suite = suite.then(() => chercher(data)); };
+async function chercher({ n, source, de, a, pas = PAS, repos = 0 }) {
+  let e;
   try {
-    e = ouvrirEntree(source, true); const v = await e.getPrimaryVideoTrack(), l = await v.getDisplayWidth(), h = await v.getDisplayHeight(), puits = new MB.VideoSampleSink(v), zone = zoneDe(l, h), vus = [], T = await instants(v, de, a, pas);
-    const kill = async (s) => { const k = killDansLignes(await lignes(s, zone, l, h)); s.close(); return k; }; await ouvrir(); lues = []; let i = 0;
+    if (arrete.has(n)) throw new Error('Arrêté'); await ouvrir(); postMessage({ n, part: 0 }); e = ouvrirEntree(source, true); const v = await e.getPrimaryVideoTrack(), l = await v.getDisplayWidth(), h = await v.getDisplayHeight(), puits = new MB.VideoSampleSink(v), zone = zoneDe(l, h), vus = [], T = await instants(v, de, a, pas);
+    const kill = async (s) => { const k = killDansLignes(await lignes(s, zone, l, h)); s.close(); return k; }; lues = []; let i = 0;
     for await (const s of imagesA(puits, T)) { if (arrete.has(n)) { s?.close(); throw new Error('Arrêté'); } const t = T[i++], t0 = performance.now(); vus.push({ t, kill: s ? await kill(s) : null }); postMessage({ n, part: i / T.length }); if (repos) await new Promise((ok) => setTimeout(ok, (performance.now() - t0) * repos)); }
     // L'instant exact : on coupe en deux plusieurs fois entre la dernière image sans le texte et la première avec
-    const r = regrouperKills(vus, pas); for (const k of r) { let b = k.t, x = vus[vus.findIndex((u) => u.t === k.t) - 1]?.t ?? Math.max(de, k.t - 0.02); while (b - x > 0.07) { const m = (x + b) / 2, s = await imageA(puits, m); if (s && await kill(s)) b = m; else x = m; } k.t = Math.max(de, b - 0.05); }
+    const r = regrouperKills(vus, pas); for (const k of r) { let b = k.t, x = vus[vus.findIndex((u) => u.t === k.t) - 1]?.t ?? Math.max(de, k.t - 0.02); while (b - x > 0.07) { const m = (x + b) / 2, s = await imageA(puits, m); postMessage({ n, part: 1 }); if (s && await kill(s)) b = m; else x = m; } k.t = Math.max(de, b - 0.05); }
     postMessage({ n, fini: true, r });
   } catch (x) { postMessage({ n, erreur: String(x?.message ?? x) }); } finally { arrete.delete(n); try { e?.dispose(); } catch {} }
-};
+}
