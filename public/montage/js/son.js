@@ -213,7 +213,7 @@ export async function baisserSousLaVoix(p, c, force = 0.75) {
 }
 
 // ---------- Repérage du rythme ----------
-/** Attaques nettes d'un son (coups de batterie, basses), en secondes à partir de zero. */
+/** Attaques nettes d'un son (coups de batterie, basses) : [{ t, f }], t en secondes à partir de zero, f la force de la basse. */
 function attaquesDe(d, cadence, zero) {
   const H = Math.round(cadence / 100), e = [];
   let bas = 0;
@@ -221,20 +221,20 @@ function attaquesDe(d, cadence, zero) {
   const flux = e.map((v, i) => Math.max(0, v - (e[i - 2] ?? v))), temps = [];
   for (let i = 3; i < flux.length - 3; i++) {
     const autour = flux.slice(Math.max(0, i - 40), i + 40), moy = autour.reduce((s, v) => s + v, 0) / autour.length;
-    if (flux[i] > moy * 2.2 + 0.25 && flux[i] === Math.max(...flux.slice(i - 3, i + 4)) && (!temps.length || i / 100 + zero - temps.at(-1) > 0.22)) temps.push(i / 100 + zero);
+    if (flux[i] > moy * 2.2 + 0.25 && flux[i] === Math.max(...flux.slice(i - 3, i + 4)) && (!temps.length || i / 100 + zero - temps.at(-1).t > 0.22)) temps.push({ t: i / 100 + zero, f: Math.sqrt(Math.exp(Math.max(...e.slice(i, i + 6)))) });
   }
   return temps;
 }
-export async function trouverRythme(m, de, a) { const { voies: [d], cadence } = await lirePassage(m, de, a); return attaquesDe(d, cadence, de); }
-/** Écoute tout un fichier, par morceaux pour ne pas remplir la mémoire : { niveaux (un par pas), attaques }. null s'il n'a pas de son. */
+export async function trouverRythme(m, de, a) { const { voies: [d], cadence } = await lirePassage(m, de, a); return attaquesDe(d, cadence, de).map((x) => x.t); }
+/** Écoute tout un fichier, par morceaux pour ne pas remplir la mémoire : { niveaux (un par pas), attaques, frappes (avec leur force) }. null s'il n'a pas de son. */
 export async function ecouterTout(m, pas = 0.1, { suivi, signal, max = 600 } = {}) {
-  const niveaux = [], attaques = [], fin = Math.min(m.duree, max);
+  const niveaux = [], frappes = [], fin = Math.min(m.duree, max);
   for (let t = 0; t < fin - 0.02; t += 20) {
     const lu = await lirePassage(m, t, Math.min(fin, t + 20)); if (!lu) return null; if (signal?.aborted) break; const { voies: [g, d], cadence } = lu, n = Math.round(cadence * pas);
     for (let i = 0; i + n / 2 < g.length; i += n) { let s = 0, k = 0; for (let j = i; j < Math.min(g.length, i + n); j += 3, k++) s += g[j] ** 2 + d[j] ** 2; niveaux.push(Math.sqrt(s / (2 * k || 1))); }
-    attaques.push(...attaquesDe(g, cadence, t)); suivi?.(Math.min(1, (t + 20) / fin)); await new Promise((r) => setTimeout(r));
+    frappes.push(...attaquesDe(g, cadence, t)); suivi?.(Math.min(1, (t + 20) / fin)); await new Promise((r) => setTimeout(r));
   }
-  return { niveaux, attaques, pas };
+  return { niveaux, frappes, attaques: frappes.map((x) => x.t), pas };
 }
 
 // ---------- Bruitages fabriqués sur place ----------

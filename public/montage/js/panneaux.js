@@ -6,7 +6,7 @@ import { EFFETS, TRANSITIONS } from './shaders.js';
 import { TEXTE_BASE, STYLES_SOUSTITRES } from './texte.js';
 import { medias, importer, garder } from './medias.js';
 import { reliefA } from './relief.js';
-import { trouverRythme, lirePassage, melanger } from './son.js';
+import { lirePassage, melanger } from './son.js';
 import { inverser } from './export.js';
 import { cadrer } from './cadrage.js';
 import { trouverPlans, Arret } from './analyse.js';
@@ -20,6 +20,7 @@ import * as S from './panneau-son.js';
 import { renduia, styletiktok } from './panneau-rendu.js';
 import { recherche } from './panneau-recherche.js';
 import { kills } from './panneau-kills.js';
+import { rythme, ouvrirRythme } from './panneau-rythme.js';
 import { facecam } from './panneau-facecam.js';
 import { mesmodeles } from './panneau-modeles.js';
 import { panneauMarque } from './marque.js';
@@ -52,6 +53,7 @@ export function outils(app) {
     o('texte', 'Texte', 'texte'),
     o('soustitres', 'Sous-titres', 'soustitres'),
     o('audio', 'Son', 'musique'),
+    o('rythme', 'Rythme', 'rythme', () => ouvrirRythme(app), { titre: 'Cale tes coupes et tes kills sur la musique' }),
     o('voixoff', 'Voix off', 'voixoff', null, { titre: 'Écris ton texte, une voix le lit sur la vidéo' }),
     o('autocollants', 'Stickers', 'autocollant'),
     o('effets', 'Effets', 'effets'),
@@ -86,7 +88,7 @@ export function outils(app) {
     video && o('inverser', 'À l’envers', 'inverser', () => mettreAEnvers(app, c, m), { ...k, titre: 'Lit le clip à l’envers (jusqu’en 1080p)' }),
     video && piste === 'principale' && o('figer', 'Geler', 'figer', () => figer(app, c, m), { ...k, titre: 'Effet de gel : l’image s’arrête deux secondes, puis la vidéo reprend' }),
     video && m?.son && o('extraire', 'Séparer le son', 'ondes', () => { const s = P.nouveauClip('son', { media: c.media, de: c.de, a: c.a, debut: c.debut, vitesse: c.vitesse, courbe: c.courbe && structuredClone(c.courbe), volume: c.volume, parole: true }); c.volume = 0; app.p.sons.push(s); app.change(); app.selectionner(s.id); }, k),
-    g === 'son' && o('rythme', 'Trouver le rythme', 'rythme', async () => { const pr = progression('Recherche du rythme', { annulable: false }); pr.avance(null); try { c.rythme = await trouverRythme(m, c.de, c.a); } finally { pr.fermer(); } app.change(); message(c.rythme.length ? `${c.rythme.length} temps marqués. Les autres clips s’y accrochent quand tu les déplaces.` : 'Aucun rythme net dans ce son.'); }, k),
+    g === 'son' && !c.parole && !c.dit && o('rythme', 'Rythme', 'rythme', () => ouvrirRythme(app), { ...k, titre: 'Cale tes coupes et tes kills sur la musique' }),
     visuel && o('remplacer', 'Remplacer', 'remplacer', () => remplacer(app, c), k),
     visuel && o('changerpiste', piste === 'principale' ? 'Mettre par-dessus' : 'Vers la piste principale', 'calque', () => { app.p[piste] = app.p[piste].filter((x) => x !== c); if (piste === 'principale') { c.transition = c.camera = null; app.p.calques.push(c); } else { const i = app.p.principale.findIndex((x) => x.debut + P.dureeClip(x) / 2 > c.debut); app.p.principale.splice(i < 0 ? app.p.principale.length : i, 0, c); Object.assign(c, { x: 0, y: 0, echelle: 1 }); } app.change(); app.selectionner(c.id); }, k),
     piste === 'calques' && !effet && o('devant', 'Devant', 'devant', () => { app.p.calques = [...app.p.calques.filter((x) => x !== c), c]; app.change(); }, k),
@@ -180,7 +182,7 @@ export const ongletsDe = (app, id) => { const c = app.clip, g = GROUPES.find((l)
 const reglagesOutil = { langue: 'french', precis: false, style: 'contour', mots: 4 };
 
 // ---------- Panneaux ----------
-export const PANNEAUX = { renduia, styletiktok, kills, facecam, mesmodeles, marque: panneauMarque, voixoff, recherche: recherche(outils),
+export const PANNEAUX = { renduia, styletiktok, kills, rythme, facecam, mesmodeles, marque: panneauMarque, voixoff, recherche: recherche(outils),
   texte: T.texte, ecrire: T.ecrire, polices: T.polices, style: T.style, effetstexte: T.effetstexte, bulles: T.bulles, autocollants: T.autocollants, sticker: T.sticker, forme: T.forme,
   reglagesclip: C.reglagesclip, roues: C.roues, courbes: C.courbes, hsl: C.hsl, isoler: C.isoler, lut: C.lut, filtres: C.filtres, filtreclip: C.filtreclip,
   position: I.position, recadrer: I.recadrer, masque: I.masque, disposition: I.disposition, bords: I.bords, animations: I.animations, floumouv: I.floumouv, zooms: I.zooms, stabiliser: I.stabiliser, suivre: I.suivre, cacher: I.cacher, suivrepersonne: I.suivrepersonne, detourer, decouperfond, fondvert,

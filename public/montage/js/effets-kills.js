@@ -42,10 +42,10 @@ export function retirer(p) {
   if (change) { P.enchainer(p); recaler(p, avant); } return p;
 }
 // Quand un ralenti allonge un clip, ce qui était posé dessus reste sur la même image
-const reperes = (p) => { const l = p.principale.map((c) => ({ c, debut: c.debut, fin: P.finClip(c), s: (t) => P.tempsSource(c, t - c.debut) })); return [...p.calques, ...p.sons].map((x) => { const o = l.find((q) => x.debut >= q.debut - 1e-6 && x.debut < q.fin); return o && { x, c: o.c, s: o.s(x.debut) }; }).filter(Boolean); };
-const recaler = (p, l) => { for (const { x, c, s } of l) if (p.principale.includes(c)) x.debut = Math.max(0, c.debut + P.tempsFrise(c, s)); };
+export const reperes = (p) => { const l = p.principale.map((c) => ({ c, debut: c.debut, fin: P.finClip(c), s: (t) => P.tempsSource(c, t - c.debut) })); return [...p.calques, ...p.sons].map((x) => { const o = l.find((q) => x.debut >= q.debut - 1e-6 && x.debut < q.fin); return o && { x, c: o.c, s: o.s(x.debut) }; }).filter(Boolean); };
+export const recaler = (p, l) => { for (const { x, c, s } of l) if (p.principale.includes(c)) x.debut = Math.max(0, c.debut + P.tempsFrise(c, s)); };
 /** Ralentit chaque kill, dans les clips dont la vitesse n'a pas été changée à la main. */
 export function ralentir(p, donnees, r) {
-  const avant = reperes(p); let n = 0; for (const c of p.principale) { if (c.genre !== 'video' || c.courbe || c.vitesse !== 1) continue; const k = killsDe(donnees(c.media), c.de, c.a).map((x) => x.t).filter((t) => t > c.de + 0.12 && t < c.a - 0.15); if (!k.length) continue; c.courbe = courbeRalenti(c.de, c.a, k, r); c.courbeKill = true; n++; }
+  const avant = reperes(p); let n = 0; for (const c of p.principale) { if (c.genre !== 'video' || (c.courbe && !c.courbeRythme) || c.vitesse !== 1) continue; const k = killsDe(donnees(c.media), c.de, c.a).map((x) => x.t).filter((t) => t > c.de + 0.12 && t < c.a - 0.15); if (!k.length) continue; c.courbe = courbeRalenti(c.de, c.a, k, r); c.courbeKill = true; delete c.courbeRythme; n++; }
   if (n) { P.enchainer(p); recaler(p, avant); } return n;
 }

@@ -8,7 +8,7 @@ export function mesure(attaques) {
   const note = (T) => { let c = 0, s = 0; for (const a of attaques) { const w = (2 * Math.PI * a) / T; c += Math.cos(w); s += Math.sin(w); } return { n: Math.hypot(c, s) / attaques.length, phase: (((Math.atan2(s, c) / (2 * Math.PI)) * T) % T + T) % T }; };
   // Plus le morceau est long, plus un petit écart de tempo décale la fin : le pas de recherche en tient compte
   for (let T = 0.33; T < 0.86; T *= 1 + Math.min(0.004, (0.06 * T) / fin)) { const x = note(T), pres = Math.exp(-((Math.log2(T / 0.5) / 0.9) ** 2)), v = x.n * (0.7 + 0.3 * pres); if (!mieux || v > mieux.v) mieux = { v, n: x.n, periode: T, phase: x.phase }; }
-  return mieux.n > 0.3 ? { periode: mieux.periode, phase: mieux.phase } : null;
+  return mieux.n > 0.3 ? { periode: mieux.periode, phase: mieux.phase, nette: mieux.n } : null;
 }
 /** Où commencer la musique : sur un temps, là où elle est la plus forte. energie : niveau moyen par seconde. */
 export function departMusique(energie, duree, total, m) {
@@ -32,11 +32,11 @@ export function momentsDe(clip, pas) {
   const n = Math.max(1, Math.round(clip.duree / (pas * 1.8))); return Array.from({ length: n }, (_, i) => ({ t: ((i + 0.5) * clip.duree) / n, note: 0.5, kill: false }));
 }
 /** Prolonge ou raccourcit le bord « de » ou « a » pour que f(clip) vaille exactement voulu, sans sortir du fichier. */
-function caler(c, bord, bas, haut, voulu, f) { for (let i = 0; i < 40; i++) { const m = (bas + haut) / 2; c[bord] = m; if ((f(c) > voulu) === (bord === 'a')) haut = m; else bas = m; } c[bord] = (bas + haut) / 2; return c; }
+export function ajuster(c, bord, bas, haut, voulu, f) { for (let i = 0; i < 40; i++) { const m = (bas + haut) / 2; c[bord] = m; if ((f(c) > voulu) === (bord === 'a')) haut = m; else bas = m; } c[bord] = (bas + haut) / 2; return c; }
 
 /**
  * clips : [{ media, duree, genre, kills: [t], forts: [{ t, f }] }], periode : un temps de la musique (0,5 s sans musique), vise : durée voulue (0 = tout garder).
- * modele : { avant, apres (en temps), ralenti, ordre: 'fil' | 'crescendo', un }. Renvoie { morceaux: [{ media, de, a, courbe, kills, note, rang }], duree }.
+ * modele : { avant, apres (en temps), ralenti, ordre: 'fil' | 'crescendo', un, pas: les morceaux durent un multiple de tant de temps }. Renvoie { morceaux: [{ media, de, a, courbe, kills, note, rang }], duree }.
  */
 export function planifier(q) {
   // Peu de moments forts : on garde plus de temps autour, pour approcher la durée voulue sans dépasser les fichiers
@@ -49,7 +49,7 @@ function plan({ clips, periode: T = 0.5, vise = 0, modele }) {
     if (clip.genre === 'image') return groupes.push({ i, clip, image: true, t: [0], note: 0.8, kills: [] });
     let g = null; for (const m of momentsDe(clip, (avant + apres) * T)) { if (g && m.t - g.t.at(-1) < (avant + apres) * T * 0.85) { g.t.push(m.t); g.note += m.note; if (m.kill) g.kills.push(m.t); } else groupes.push(g = { i, clip, t: [m.t], note: m.note, kills: m.kill ? [m.t] : [] }); }
   });
-  let faits = groupes.map((g) => ({ ...g, ...passage(g, T, avant, apres, ralenti) })).filter((g) => g.d > T * 0.9);
+  let faits = groupes.map((g) => ({ ...g, ...passage(g, T, avant, apres, ralenti, modele.pas) })).filter((g) => g.d > T * 0.9);
   if (modele.un && faits.length) faits = [faits.reduce((a, b) => (b.note > a.note ? b : a))];
   if (modele.max) faits = garder(faits, modele.max);
   if (vise) { let total = faits.reduce((s, g) => s + g.d, 0); for (const g of [...faits].sort((a, b) => a.note - b.note || b.d - a.d)) { if (total <= vise + T / 2 || faits.length < 2) break; if (total - g.d < vise * 0.55) continue; faits.splice(faits.indexOf(g), 1); total -= g.d; }
@@ -62,14 +62,14 @@ function plan({ clips, periode: T = 0.5, vise = 0, modele }) {
 const garder = (l, n) => { const top = new Set([...l].sort((a, b) => b.note - a.note).slice(0, n)); return l.filter((x) => top.has(x)); };
 const faux = (g, de, a, courbe) => nouveauClip('video', { de, a, courbe });
 /** Le passage autour d'un moment : le kill tombe sur un temps, le début et la fin aussi. */
-function passage(g, T, avant, apres, ralenti) {
+function passage(g, T, avant, apres, ralenti, pas = 1) {
   if (g.image) { const d = Math.max(2, Math.round((avant + apres) / 2)) * T; return { de: 0, a: d, courbe: null, d }; }
   const D = g.clip.duree, k0 = g.t[0], k1 = g.t.at(-1); if (D < T) return { de: 0, a: D, courbe: null, d: D };
   let n = avant; while (n > 0 && k0 - n * T < -0.02) n--; const essai = (de, a) => faux(g, de, a, courbeRalenti(de, a, g.kills, ralenti)), c = { de: Math.max(0, k0 - n * T), a: Math.min(D, k1 + apres * T) };
   // Un ralenti qui commence avant le kill décale un peu l'image : on recule le début jusqu'à retomber sur le temps
   const debut = (x) => { const q = essai(x.de, x.a); return tempsFrise(q, k0); };
-  if (ralenti && g.kills.length) while (n > 0 && debut({ de: 0, a: c.a }) < n * T) n--; if (ralenti && n > 0) caler(c, 'de', 0, k0, n * T, debut);
-  const long = (x) => dureeClip(essai(x.de, x.a)), total = long(c); let m = Math.round(total / T); if (m * T > total + 1e-6 && long({ de: c.de, a: D }) < m * T - 1e-6) m--; m = Math.max(1, m); if (long({ de: c.de, a: D }) >= m * T - 1e-6) caler(c, 'a', Math.min(k1, D), D, m * T, long);
+  if (ralenti && g.kills.length) while (n > 0 && debut({ de: 0, a: c.a }) < n * T) n--; if (ralenti && n > 0) ajuster(c, 'de', 0, k0, n * T, debut);
+  const long = (x) => dureeClip(essai(x.de, x.a)), total = long(c); let m = Math.round(total / T / pas) * pas; while (m > pas && long({ de: c.de, a: D }) < m * T - 1e-6) m -= pas; if (pas > 1 && (!m || long({ de: c.de, a: D }) < m * T - 1e-6)) m = Math.round(total / T); if (m * T > total + 1e-6 && long({ de: c.de, a: D }) < m * T - 1e-6) m--; m = Math.max(1, m); if (long({ de: c.de, a: D }) >= m * T - 1e-6) ajuster(c, 'a', Math.min(k1, D), D, m * T, long);
   const q = essai(c.de, c.a); return { de: c.de, a: c.a, courbe: q.courbe, d: dureeClip(q) };
 }
 /** Raccourcit un passage à d secondes en gardant le dernier kill près de la fin. */

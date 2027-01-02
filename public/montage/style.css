@@ -121,7 +121,8 @@ button { transition: scale .42s var(--ressort); } button:active:not(:disabled) {
 .poignee { position: absolute; top: 0; bottom: 0; width: 14px; background: var(--ivoire); cursor: ew-resize; touch-action: none; z-index: 1; } .poignee.gauche { left: 0; } .poignee.droite { right: 0; }
 .poignee::after { content: ""; position: absolute; inset: 32% 6px; background: #0009; }
 .clip .cle { position: absolute; bottom: 6px; width: 9px; height: 9px; margin-left: -4.5px; rotate: 45deg; background: var(--ambre); box-shadow: 0 0 0 1.5px #000; pointer-events: none; }
-.clip .temps { position: absolute; bottom: 3px; width: 2px; height: 9px; margin-left: -1px; background: var(--ivoire); pointer-events: none; }
+.tempo { display: grid; gap: 2px; margin: 0; } .tempo strong { font-size: 1.7rem; font-weight: 600; letter-spacing: -.02em; } .tempo span { color: var(--gris); font-size: .95rem; line-height: 1.35; }
+.clip .temps { position: absolute; bottom: 3px; width: 2px; height: 7px; margin-left: -1px; background: var(--ivoire); pointer-events: none; opacity: .6; } .clip .temps.fort { height: 15px; opacity: 1; }
 .jonction { position: absolute; z-index: 3; top: 50%; width: 22px; min-height: 22px; height: 22px; padding: 0; translate: -50% -50%; border-radius: 4px; background: var(--ivoire); color: #000; } .jonction::before { content: ""; position: absolute; inset: -8px; } .jonction .ic { width: 14px; } .jonction.pleine { background: var(--ambre); }
 .ajout { position: absolute; top: 0; bottom: 0; border-radius: 4px; white-space: nowrap; background: var(--g2); } .repere { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; background: var(--ambre); z-index: 7; }
 

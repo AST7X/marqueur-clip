@@ -68,6 +68,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `description.js` | La description à coller sous la vidéo après l'export : une phrase qui va avec le montage, cinq hashtags au plus, et ceux de la personne retenus d'une fois sur l'autre |
 | `mots-kills.js`, `lecture-ouvrier.js`, `kills.js`, `effets-kills.js`, `panneau-kills.js` | Kills : lit l'écran du jeu (PaddleOCR, `vendor/lecture`), comprend les annonces en plusieurs langues, puis pose zooms, sons, stickers, ralentis et compteur sur chaque kill |
 | `apercu-kill.js` | Les effets de kill montrés avant de choisir : quelques images du premier kill, rejouées en petit avec chaque effet |
+| `rythme-montage.js`, `panneau-rythme.js` | Rythme : trouve les temps et les temps forts de la musique, déplace un peu le bord des clips pour que les coupes et les kills tombent dessus, et pose un petit effet à chaque temps fort |
 | `plan-montage.js`, `montage-auto.js` | Montage auto : tempo de la musique, choix des passages, coupes et kills calés sur les temps, modèles |
 | `miniature.js` | Miniature TikTok ou YouTube : choix de l'image, personnage détaché, titre, enregistrée ou mise au début |
 | `marque.js` | Intro et fin au pseudo de la personne (gardé dans `localStorage`, clé `braise-marque`), posées en un geste ou par le montage auto |

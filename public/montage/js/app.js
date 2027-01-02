@@ -189,7 +189,7 @@ const app = {
   dimensionsApercu: () => [moteur.l, moteur.h], moteur: null, get lecture() { return lecteur.joue; },
 };
 // Panneaux qui règlent le clip choisi (tous, sauf ceux qui ajoutent quelque chose)
-const SANS_CLIP = new Set(['recherche', 'mesmodeles', 'facecam', 'kills', 'marque', 'voixoff', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher']), SEL = { has: (k) => !SANS_CLIP.has(k) };
+const SANS_CLIP = new Set(['recherche', 'mesmodeles', 'facecam', 'kills', 'rythme', 'marque', 'voixoff', 'texte', 'soustitres', 'audio', 'autocollants', 'effets', 'filtres', 'format', 'styletiktok', 'cacher']), SEL = { has: (k) => !SANS_CLIP.has(k) };
 // Les panneaux arrivent juste après l'accueil : ils ne servent que dans un montage
 let outils, ongletsDe, PANNEAUX, panneauxPrets;
 const chargerPanneaux = () => (panneauxPrets ??= import('./panneaux.js').then((m) => { ({ outils, ongletsDe, PANNEAUX } = m); }).catch((e) => { panneauxPrets = null; throw e; }));
@@ -547,7 +547,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => (lecteur?.joue ? 'lecture' : main.bas || enMain(600) ? 'main' : null)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin((m, panne) => { if (panne) pannes.add(m.id); if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); }, lectureSuit); surFinale({ suite: lectureSuivra, actif: () => enCours() || enPreparation() || lectureSuit(), lire: () => app.p && !lecteur.joue && lire() });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 39; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 40; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 // Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule si on ne fait rien. Dans un montage ouvert, il est enregistré puis rouvert au même endroit.
 const SECOURS = 'serviceWorker' in navigator && !/[?&]sanscache/.test(location.search); let vueLe = -1e9;
 const RETOUR = 'braise-retour', tranquille = () => app.p && !lecteur.joue && !enCours() && !enPreparation() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation') && !mediasDe(app.p).some((m) => m.temporaire || m.nonEnregistre);

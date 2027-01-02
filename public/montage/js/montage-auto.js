@@ -9,6 +9,7 @@ import { trouverKills, fermerLecture } from './kills.js';
 import { killsDe } from './kills-donnees.js';
 import { AMBIANCES, TEXTE_KILL, elements, killsDuMontage } from './effets-kills.js';
 import { mesure, departMusique, planifier } from './plan-montage.js';
+import { tempsDe, tempsFort } from './rythme-montage.js';
 import { ecouterTout, bruitage, BRUITAGES } from './son.js';
 import { TEXTE_BASE } from './texte.js';
 import { calqueSticker } from './stickers.js';
@@ -17,7 +18,7 @@ import { INTROS, FINS, marque, poserMarque } from './marque.js';
 
 /** avant et apres : temps de musique gardés autour de chaque moment fort. dessin : longueur des morceaux dans la petite image du modèle. */
 export const MODELES_AUTO = {
-  rythme: { nom: 'Kills en rythme', aide: 'Un impact à chaque kill, pile sur la musique', avant: 4, apres: 3, ambiance: 'nerveux', transitions: ['fouette', 'zoom', 'blanc'], passage: 0.32, filtre: ['blockbuster', 0.45], compteur: true, format: '9:16', vise: 30, dessin: [4, 3, 4, 3, 5] },
+  rythme: { nom: 'Kills en rythme', aide: 'Chaque kill tombe sur un temps fort de la musique', avant: 4, apres: 4, pas: 4, ambiance: 'nerveux', transitions: ['fouette', 'zoom', 'blanc'], passage: 0.32, filtre: ['blockbuster', 0.45], compteur: true, format: '9:16', vise: 30, dessin: [4, 4, 4, 4, 4] },
   top: { nom: 'Top 5', aide: 'Tes 5 meilleurs moments, du 5e au 1er', avant: 5, apres: 4, max: 5, ordre: 'crescendo', ambiance: 'discret', transitions: ['zoomtourne'], passage: 0.4, numeros: true, filtre: ['vif', 0.4], format: '9:16', vise: 0, dessin: [4, 4, 4, 4, 5] },
   clutch: { nom: 'Le clutch', aide: 'Un seul moment, avec la tension avant', avant: 10, apres: 6, un: true, ambiance: 'cinema', ralenti: true, attente: true, filtre: ['cinema', 0.5], format: '9:16', vise: 0, dessin: [14] },
   cinema: { nom: 'Bande-annonce', aide: 'Ralentis, bandes noires, fondus', avant: 5, apres: 5, ambiance: 'cinema', ralenti: true, bandes: true, transitions: ['noir'], passage: 0.7, filtre: ['blockbuster', 0.6], format: '16:9', vise: 45, dessin: [6, 7, 6] },
@@ -59,14 +60,14 @@ export async function construire({ modele, clips, musique, vise, format, titre =
   fermerLecture(); avance(0.82, 'Écoute de la musique'); let rythme = null, son = null;
   if (musique) {
     son = await ecouterTout(musique, 1).catch(() => null);
-    if (son) { const long = Math.min(musique.duree, vise || 60), d = departMusique(son.niveaux, musique.duree, long, null); rythme = mesure(son.attaques.filter((t) => t >= d - 1 && t <= d + long + 1)) ?? mesure(son.attaques); }
+    if (son) { const long = Math.min(musique.duree, vise || 60), d = departMusique(son.niveaux, musique.duree, long, null); rythme = mesure(son.attaques.filter((t) => t >= d - 1 && t <= d + long + 1)) ?? mesure(son.attaques); if (rythme) rythme.forte = rythme.phase + tempsFort(son.frappes, rythme) * rythme.periode; }
   }
   avance(0.9, 'Montage'); const T = rythme?.periode ?? 0.5, A = AMBIANCES[M.ambiance], plan = planifier({ clips: donnees, periode: T, vise, modele: { ...M, ralenti: M.ralenti ? A.ralenti : null } });
   if (!plan.morceaux.length) throw new Error('Tes clips sont trop courts pour en faire un montage.');
   const p = P.nouveauProjet(nom ?? M.nom); P.changerFormat(p, format);
   plan.morceaux.forEach((x, i) => { const c = P.nouveauClip(x.genre, { media: x.media, de: x.de, a: x.a, courbe: x.courbe, volume: musique ? 0.7 : 1 }); if (x.courbe) c.courbeKill = true; if (M.transitions && i < plan.morceaux.length - 1) c.transition = { nom: M.transitions[i % M.transitions.length], duree: M.passage }; if (x.genre === 'image') c.animB = { nom: 'zoomlent', duree: 4 }; p.principale.push(c); });
-  P.enchainer(p); await cadrer(p); const fin = P.dureeProjet(p), R = P.rapport(p, medias), taille = [Math.round(1080 * Math.max(1, R)), Math.round(1080 / Math.min(1, R))];
-  if (musique) for (let t = 0, de = son ? departMusique(son.niveaux, musique.duree, fin, rythme) : 0; t < fin - 0.3; de = rythme?.phase ?? 0) { const long = Math.min(fin - t, musique.duree - de); if (long < 0.3) break; p.sons.push(P.nouveauClip('son', { media: musique.id, debut: t, de, a: de + long, volume: 0.85, fonduE: t ? 0.05 : 0, fonduS: t + long > fin - 0.1 ? Math.min(1.2, fin / 6) : 0.05 })); t += long; }
+  P.enchainer(p); await cadrer(p); const fin = P.dureeProjet(p), air = rythme && M.pas ? { periode: rythme.periode * M.pas, phase: rythme.forte } : rythme, R = P.rapport(p, medias), taille = [Math.round(1080 * Math.max(1, R)), Math.round(1080 / Math.min(1, R))];
+  if (musique) for (let t = 0, de = son ? departMusique(son.niveaux, musique.duree, fin, air) : 0; t < fin - 0.3; de = air?.phase ?? 0) { const long = Math.min(fin - t, musique.duree - de); if (long < 0.3) break; const { temps, forts } = tempsDe(son?.frappes ?? [], de, de + long); p.sons.push(P.nouveauClip('son', { media: musique.id, debut: t, de, a: de + long, rythme: temps, forts, volume: 0.85, fonduE: t ? 0.05 : 0, fonduS: t + long > fin - 0.1 ? Math.min(1.2, fin / 6) : 0.05 })); t += long; }
   const kills = killsDuMontage(p, (id) => medias.get(id)), l = []; if (M.filtre) l.push({ filtre: M.filtre, nom: 'Couleurs du modèle', debut: 0, duree: fin }); if (M.bandes) l.push({ fx: { cinema: 0.75 }, nom: 'Bandes cinéma', debut: 0, duree: fin });
   if (titre.trim()) l.push({ texte: titre.trim(), debut: 0, duree: Math.min(fin, Math.max(1.6, 4 * T)), x: 0, y: M.numeros ? -0.12 : -0.26, anim: 'impact', sortie: 'zoom', style: { ...TEXTE_KILL, taille: titre.length > 16 ? 0.085 : 0.12, couleur: '#ffffff' } });
   if (M.attente) l.push({ sticker: 'attendsfin', debut: 0, duree: Math.max(1, (kills[0]?.t ?? fin * 0.6) - 0.05), bas: true });

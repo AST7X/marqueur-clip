@@ -89,7 +89,7 @@ export class Frise {
   clip(c, haut) {
     const m = medias.get(c.media), genre = c.genre === 'video' || c.genre === 'image' ? (P.pisteDe(this.p, c.id) === 'calques' ? 'calque' : 'video') : c.genre, choisi = this.app.sel === c.id;
     const nom = c.sticker ? c.texte?.replaceAll('\n', ' ') || STICKERS.get(c.sticker)?.nom || 'Sticker' : c.genre === 'texte' || c.genre === 'autocollant' ? c.texte : c.genre === 'effet' ? c.nom : m?.nom ?? '';
-    const marques = [c.vitesse !== 1 && `${String(+c.vitesse.toFixed(2)).replace('.', ',')}×`, c.courbe && 'courbe', c.detourage && 'détouré', c.stab > 0 && 'stable', c.flouMouv && 'flou de mouvement', c.filtre && 'filtre', c.effets.length && c.genre !== 'effet' && 'effet', c.volume === 0 && m?.son && 'muet'].filter(Boolean);
+    const marques = [c.vitesse !== 1 && `${String(+c.vitesse.toFixed(2)).replace('.', ',')}×`, c.courbe && (c.courbeRythme ? 'rythme' : 'courbe'), c.detourage && 'détouré', c.stab > 0 && 'stable', c.flouMouv && 'flou de mouvement', c.filtre && 'filtre', c.effets.length && c.genre !== 'effet' && 'effet', c.volume === 0 && m?.son && 'muet'].filter(Boolean);
     const ici = c.genre === 'video' && genre === 'video' ? killsDe(m, c.de, c.a) : [], cle = JSON.stringify([genre, nom, choisi, haut, marques, !!m, c.suivi || c.masque?.cles ? 1 : 0, c.suivi ? 0 : c.cles.map((k) => k.t), c.rythme ? [c.rythme, c.de, c.a, c.vitesse] : 0, c.cles.length || c.rythme ? this.zoom : 0, ici.map((k) => k.t), c.courbeKill ? c.courbe : 0]); this.vus.add(c.id);
     const connu = this.elements.get(c.id); if (connu?.cle === cle) { connu.c = c; connu.saut = 0; this.tailler(connu); return connu.e; }
     const x = { c, cle }, e = x.e = h(`div.clip${choisi ? '.choisi' : ''}`, { tabindex: '0', role: 'button', 'aria-pressed': String(choisi), 'data-id': c.id, style: `--c:${COULEURS[genre]}` });
@@ -97,7 +97,7 @@ export class Frise {
     if (genre !== 'video') e.append(h('span.titre', {}, c.suivi || c.masque?.cles ? icone('suivre') : null, nom));
     if (genre === 'video' && marques.length) e.append(h('span.marques', {}, marques.join(', ')));
     if (!c.suivi) for (const k of c.cles) e.append(h('i.cle', { style: `left:${k.t * this.zoom}px` }));
-    for (const s of c.rythme ?? []) { if (s < c.de || s > c.a) continue; e.append(h('i.temps', { style: `left:${((s - c.de) / c.vitesse) * this.zoom}px` })); }
+    for (const s of c.rythme ?? []) { if (s < c.de || s > c.a) continue; e.append(h(`i.temps${c.forts?.includes(s) ? '.fort' : ''}`, { style: `left:${((s - c.de) / c.vitesse) * this.zoom}px` })); }
     x.kills = ici.map((k) => { const i = h('i.kill', {}, icone('crane')); e.append(i); return { i, t: k.t }; });
     if (choisi) e.append(h('span.poignee.gauche', { 'data-bord': 'g' }), h('span.poignee.droite', { 'data-bord': 'd' }), x.duree = h('span.duree'));
     e.addEventListener('pointerdown', (ev) => this.saisir(ev, x.c, e));
