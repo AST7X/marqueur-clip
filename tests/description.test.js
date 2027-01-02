@@ -5,7 +5,7 @@ import { MAX_HASHTAGS, resumer, phrases, lireHashtags, hashtags, garderHashtags,
 
 test('la phrase parle de ce qui se passe dans le montage', () => {
   const r = resumer({ kills: [2, 5, 9, 30], duree: 40, ips: 120 }); assert.deepEqual([r.n, r.suite, r.temps, r.jeu], [4, 3, 28, true]); assert.equal(phrases(r)[0], '4 kills en 28 secondes, tu fais mieux ?'); assert.ok(phrases(r).includes('3 d’affilée, sans respirer.'));
-  assert.equal(phrases(resumer({ kills: [3], duree: 9 }))[0], 'Il ne m’a jamais vu.'); assert.ok(phrases(resumer({ kills: [1, 3], duree: 9 })).includes('Double kill, ils n’ont rien vu venir.'));
+  assert.equal(phrases(resumer({ kills: [1, 1.5, 2], duree: 3 }))[0], 'Ils étaient trois, il en reste zéro.'); assert.equal(phrases(resumer({ kills: [3], duree: 9 }))[0], 'Il ne m’a jamais vu.'); assert.ok(phrases(resumer({ kills: [1, 3], duree: 9 })).includes('Double kill, ils n’ont rien vu venir.'));
   const libre = resumer({ duree: 12 }); assert.ok(!phrases(libre).some((x) => /kill|Fortnite|duo|clip/.test(x))); assert.ok(!hashtags(libre, []).includes('#fortnite'));
 });
 test('jamais plus de cinq hashtags, et toujours les bons', () => {

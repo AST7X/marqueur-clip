@@ -10,7 +10,7 @@ export const resumer = ({ kills = [], duree = 0, ips = 60, reel = false, facecam
 /** Phrases qui vont avec ce montage, la plus précise d'abord. */
 export function phrases({ n = 0, suite = 0, temps = 0, reel = false, facecam = false, jeu = false } = {}) {
   const l = [], nombre = NOMBRES[n] ?? String(n);
-  if (n > 2) { if (temps < 60) l.push(`${n} kills en ${temps} secondes, tu fais mieux ?`); l.push(`Ils étaient ${nombre}, il en reste zéro.`, 'Regarde bien le dernier kill.'); }
+  if (n > 2) { if (temps > 4 && temps < 60) l.push(`${n} kills en ${temps} secondes, tu fais mieux ?`); l.push(`Ils étaient ${nombre}, il en reste zéro.`, 'Regarde bien le dernier kill.'); }
   if (suite === 2) l.push('Double kill, ils n’ont rien vu venir.'); if (suite > 2) l.push(`${suite} d’affilée, sans respirer.`);
   if (n === 1 || n === 2) l.push('Il ne m’a jamais vu.', 'Tu l’aurais mis, celui-là ?');
   if (reel) l.push(jeu ? 'Fortnite si c’était réel.' : 'On dirait que c’est réel, non ?', 'Jeu ou vraie vie ?');
