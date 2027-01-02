@@ -216,7 +216,7 @@ const styles = () => [...app.p.principale, ...app.p.calques].filter((c) => c.gen
 /** Sur un téléphone, la qualité finale se charge toute seule dès que la main s'arrête : ce qui manque au relief des clips est analysé, puis leur lecture complète est calculée. */
 const pannes = new Set(), aCharger = () => styles().filter((c) => { const m = medias.get(c.media); return estVoulu(m.id) && !pannes.has(m.id) && !tropLong(c, m, app.p) && reliefAFaire(m, c.de, c.a); });
 function completer() {
-  const l = aCharger(); if (l.length && !mesure && !exportEnCours() && !enMain(1200) && !document.querySelector('dialog[open]')) analyserEnFond(l.map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a }))); return l.length > 0;
+  const l = aCharger(); if (l.length && !exportEnCours() && !enMain(1200) && !document.querySelector('dialog[open]')) analyserEnFond(l.map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a }))); return l.length > 0;
 }
 /** Vrai si une lecture complète attend la fin de l'analyse. */
 const lectureSuivra = () => !!app.p && allure.direct && styles().some((c) => estVoulu(c.media) && !tropLong(c, medias.get(c.media), app.p) && !copiePour(c, medias.get(c.media), app.p));
