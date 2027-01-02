@@ -9,7 +9,7 @@ import { trouverKills, fermerLecture } from './kills.js';
 import { killsDe } from './kills-donnees.js';
 import { AMBIANCES, TEXTE_KILL, elements, killsDuMontage } from './effets-kills.js';
 import { mesure, departMusique, planifier } from './plan-montage.js';
-import { tempsDe, tempsFort } from './rythme-montage.js';
+import { tempsDe } from './rythme-montage.js';
 import { ecouterTout, bruitage, BRUITAGES } from './son.js';
 import { TEXTE_BASE } from './texte.js';
 import { calqueSticker } from './stickers.js';
@@ -47,15 +47,16 @@ export function passagesForts({ niveaux, pas }) {
   niveaux.forEach((v, i) => { if (v > moyen * 1.35 && v === Math.max(...niveaux.slice(Math.max(0, i - 6), i + 7))) l.push({ t: i * pas, f: (v - moyen) / (haut - moyen || 1) }); }); return l;
 }
 
-/** Écoute une musique : { son (niveaux et frappes), rythme (ou null) }. Le tempo est mesuré là où elle est la plus forte. */
+/** Écoute une musique : { son (niveaux et frappes), rythme (ou null), temps et forts de tout le morceau }. Le tempo est mesuré là où elle est la plus forte. */
 export async function ecouterMusique(musique, vise) {
-  const son = await ecouterTout(musique, 1).catch(() => null); if (!son) return { son: null, rythme: null };
-  const long = Math.min(musique.duree, vise || 60), d = departMusique(son.niveaux, musique.duree, long, null), rythme = mesure(son.attaques.filter((t) => t >= d - 1 && t <= d + long + 1)) ?? mesure(son.attaques); if (rythme) rythme.forte = rythme.phase + tempsFort(son.frappes, rythme) * rythme.periode; return { son, rythme };
+  const son = await ecouterTout(musique, 1).catch(() => null); if (!son) return { son: null, rythme: null, temps: [], forts: [] };
+  const long = Math.min(musique.duree, vise || 60), d = departMusique(son.niveaux, musique.duree, long, null), rythme = mesure(son.attaques.filter((t) => t >= d - 1 && t <= d + long + 1)) ?? mesure(son.attaques), { temps, forts } = tempsDe(son.frappes, 0, musique.duree);
+  if (rythme) { const T = rythme.periode, f = forts.find((t) => t >= d) ?? 0; rythme.forte = rythme.phase + Math.round((f - rythme.phase) / T) * T; } return { son, rythme, temps, forts };
 }
 /** Pose une musique sous tout le montage, à partir de son meilleur passage. mesure : elle part sur un temps fort, tous les tant de temps. */
-export function poserMusique(p, musique, { son, rythme }, fin, { mesure } = {}) {
+export function poserMusique(p, musique, { son, rythme, temps, forts }, fin, { mesure } = {}) {
   const air = rythme && mesure ? { periode: rythme.periode * mesure, phase: rythme.forte } : rythme;
-  for (let t = 0, de = son ? departMusique(son.niveaux, musique.duree, fin, air) : 0; t < fin - 0.3; de = air?.phase ?? 0) { const long = Math.min(fin - t, musique.duree - de); if (long < 0.3) break; const { temps, forts } = tempsDe(son?.frappes ?? [], de, de + long); p.sons.push(P.nouveauClip('son', { media: musique.id, debut: t, de, a: de + long, rythme: temps, forts, volume: 0.85, fonduE: t ? 0.05 : 0, fonduS: t + long > fin - 0.1 ? Math.min(1.2, fin / 6) : 0.05 })); t += long; }
+  for (let t = 0, de = son ? departMusique(son.niveaux, musique.duree, fin, air) : 0; t < fin - 0.3; de = air?.phase ?? 0) { const long = Math.min(fin - t, musique.duree - de); if (long < 0.3) break; p.sons.push(P.nouveauClip('son', { media: musique.id, debut: t, de, a: de + long, rythme: [...temps], forts: [...forts], volume: 0.85, fonduE: t ? 0.05 : 0, fonduS: t + long > fin - 0.1 ? Math.min(1.2, fin / 6) : 0.05 })); t += long; }
 }
 
 /** Fabrique le montage. clips et musique sont des fichiers déjà ouverts. Renvoie { p, kills, forts }. */
@@ -68,14 +69,13 @@ export async function construire({ modele, clips, musique, vise, format, titre =
     if (!kills.length && m.son) { const e = await ecouterTout(m, 0.1, { suivi: (v) => dire(M.sansKills ? v : 0.95 + v * 0.05), signal }).catch(() => null); if (e) forts = passagesForts(e); }
     donnees.push({ media: m.id, genre: 'video', duree: m.duree, kills: kills.map((k) => k.t), forts }); fait += m.duree;
   }
-  fermerLecture(); avance(0.82, 'Écoute de la musique'); let rythme = null, son = null;
-  if (musique) ({ son, rythme } = await ecouterMusique(musique, vise));
+  fermerLecture(); avance(0.82, 'Écoute de la musique'); const ecoute = musique ? await ecouterMusique(musique, vise) : null, rythme = ecoute?.rythme ?? null;
   avance(0.9, 'Montage'); const T = rythme?.periode ?? 0.5, A = AMBIANCES[M.ambiance], plan = planifier({ clips: donnees, periode: T, vise, modele: { ...M, ralenti: M.ralenti ? A.ralenti : null } });
   if (!plan.morceaux.length) throw new Error('Tes clips sont trop courts pour en faire un montage.');
   const p = P.nouveauProjet(nom ?? M.nom); P.changerFormat(p, format);
   plan.morceaux.forEach((x, i) => { const c = P.nouveauClip(x.genre, { media: x.media, de: x.de, a: x.a, courbe: x.courbe, volume: musique ? 0.7 : 1 }); if (x.courbe) c.courbeKill = true; if (M.transitions && i < plan.morceaux.length - 1) c.transition = { nom: M.transitions[i % M.transitions.length], duree: M.passage }; if (x.genre === 'image') c.animB = { nom: 'zoomlent', duree: 4 }; p.principale.push(c); });
   P.enchainer(p); await cadrer(p); const fin = P.dureeProjet(p), R = P.rapport(p, medias), taille = [Math.round(1080 * Math.max(1, R)), Math.round(1080 / Math.min(1, R))];
-  if (musique) poserMusique(p, musique, { son, rythme }, fin, { mesure: M.pas });
+  if (musique) poserMusique(p, musique, ecoute, fin, { mesure: M.pas });
   const kills = killsDuMontage(p, (id) => medias.get(id)), l = []; if (M.filtre) l.push({ filtre: M.filtre, nom: 'Couleurs du modèle', debut: 0, duree: fin }); if (M.bandes) l.push({ fx: { cinema: 0.75 }, nom: 'Bandes cinéma', debut: 0, duree: fin });
   if (titre.trim()) l.push({ texte: titre.trim(), debut: 0, duree: Math.min(fin, Math.max(1.6, 4 * T)), x: 0, y: M.numeros ? -0.12 : -0.26, anim: 'impact', sortie: 'zoom', style: { ...TEXTE_KILL, taille: titre.length > 16 ? 0.085 : 0.12, couleur: '#ffffff' } });
   if (M.attente) l.push({ sticker: 'attendsfin', debut: 0, duree: Math.max(1, (kills[0]?.t ?? fin * 0.6) - 0.05), bas: true });

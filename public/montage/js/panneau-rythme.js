@@ -9,7 +9,7 @@ const donnees = (id) => medias.get(id), o = { sur: 'temps' }, pl = (n, mot) => `
 /** Cherche les temps des musiques qui n'ont pas encore été écoutées. Renvoie faux si c'est arrêté. */
 async function trouver(app, l) {
   const pr = progression('Recherche du rythme'); pr.avance(0);
-  try { for (const [i, c] of l.entries()) { const e = await ecouterTout(medias.get(c.media), 0.1, { suivi: (v) => pr.avance((i + v) / l.length), signal: pr.signal }); if (pr.signal.aborted) return false; const r = tempsDe(e?.frappes ?? [], c.de, c.a); Object.assign(c, { rythme: r.temps, forts: r.forts, tempo: r.regulier ? Math.round(60 / r.periode) : 0 }); } return true; }
+  try { for (const [i, c] of l.entries()) { const m = medias.get(c.media), e = await ecouterTout(m, 0.1, { suivi: (v) => pr.avance((i + v) / l.length), signal: pr.signal }); if (pr.signal.aborted) return false; const r = tempsDe(e?.frappes ?? [], 0, m.duree); Object.assign(c, { rythme: r.temps, forts: r.forts, tempo: r.regulier ? Math.round(60 / r.periode) : 0 }); } return true; }
   catch (e) { if (pr.signal.aborted) return false; console.error(e); message('Cette musique n’a pas pu être écoutée.', { erreur: true }); return false; } finally { pr.fermer(); }
 }
 /** Ouvre le panneau, en écoutant d'abord la musique si besoin. */

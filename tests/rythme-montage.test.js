@@ -14,6 +14,7 @@ const projet = (l, plus = {}) => { const p = P.nouveauProjet(); p.principale.pus
 test('le tempo, les temps et les temps forts d’une musique', () => {
   const r = tempsDe(frappes(), 10, 30); assert.ok(r.regulier && Math.abs(r.periode - 0.5) < 0.002); assert.equal(r.temps.length, 40); assert.ok(r.temps.every((t) => Math.abs((t - 0.13) / 0.5 - Math.round((t - 0.13) / 0.5)) < 0.03)); assert.ok(r.forts.every((t) => Math.round((t - 0.13) / 0.5) % 4 === 2) && r.forts.length === 10);
   const libre = tempsDe([0.4, 1.3, 1.9, 3.4, 4.1, 5.9, 6.6, 8.2, 8.8, 10.9].map((t, i) => ({ t, f: i })), 0, 12); assert.ok(libre.temps.length === 10 && libre.forts.length < 5); assert.deepEqual(tempsDe([], 0, 5).temps, []);
+  const vrais = [], bouge = []; let t = 0.3; for (let i = 0; i < 220; i++) { vrais.push(t); bouge.push({ t, f: i % 4 ? 0.4 : 0.9 }); t += 0.5 / (1 + (0.025 * i) / 220); } const b = tempsDe(bouge, 0, 100), loin = b.temps.filter((x) => vrais.every((v) => Math.abs(v - x) > 0.05)); assert.ok(b.regulier && loin.length < b.temps.length * 0.03, `tempo qui bouge : ${loin.length} à côté sur ${b.temps.length}`);
 });
 test('coupes et kills tombent sur les temps, même entre deux kills du même morceau', () => {
   const p = projet([clip('a', 2.1, 9.4), clip('b', 1.2, 5.9), clip('a', 13.3, 17.1)]), texte = P.nouveauClip('texte', { texte: 'ici', debut: P.tempsFrise(p.principale[1], 3.33) + p.principale[1].debut, a: 1 }); p.calques.push(texte); const avant = justesse(p, donnees), musique = { ...p.sons[0] }; assert.ok(avant.kills < 2);

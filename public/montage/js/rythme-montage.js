@@ -7,12 +7,18 @@ import { AMBIANCES, reperes, recaler } from './effets-kills.js';
 /** Temps d'une musique entre de et a, et ses temps forts. frappes : [{ t, f }], f = force de la basse. regulier : vrai si elle a un tempo net. */
 export function tempsDe(frappes, de, a) {
   const l = frappes.filter((x) => x.t >= de - 0.05 && x.t <= a), m0 = mesure(l.map((x) => x.t)), m = m0?.nette > 2.6 / Math.sqrt(l.length) ? m0 : null; if (!l.length) return { temps: [], forts: [], regulier: false };
+  // Tempo qui bouge, ou passage sans batterie : trop de temps tombent dans le vide, chaque moitié est écoutée à part
+  if (a - de > 24 && (!m || tenue(l, m, Math.max(0, de), a) < 0.6)) {
+    const c = (de + a) / 2, [x, y] = [tempsDe(frappes, de, c), tempsDe(frappes, c, a)], fin = x.temps.at(-1) ?? -1, neuf = (s) => s > fin + 0.15; if (x.regulier || y.regulier) return { temps: [...x.temps, ...y.temps.filter(neuf)], forts: [...x.forts, ...y.forts.filter(neuf)], regulier: true, periode: (x.regulier ? x : y).periode };
+  }
   if (!m) { const haut = [...l].sort((x, y) => y.f - x.f).slice(0, Math.ceil(l.length * 0.3)); return { temps: l.map((x) => x.t), forts: l.filter((x) => haut.includes(x)).map((x) => x.t), regulier: false }; }
   const T = m.periode, n0 = Math.ceil((Math.max(0, de) - m.phase) / T - 0.1), n1 = Math.floor((a - m.phase) / T), fort = tempsFort(l, m), grille = [];
   // Chaque temps se recale sur la frappe la plus proche : un tempo qui bouge un peu ne finit pas à côté
   let j = 0; for (let n = n0; n <= n1; n++) { const b = m.phase + n * T; while (j < l.length - 1 && Math.abs(l[j + 1].t - b) <= Math.abs(l[j].t - b)) j++; grille.push({ t: Math.max(0, Math.abs(l[j].t - b) < 0.05 ? l[j].t : b), fort: (((n - fort) % 4) + 4) % 4 === 0 }); }
   return { temps: grille.map((x) => x.t), forts: grille.filter((x) => x.fort).map((x) => x.t), regulier: true, periode: T };
 }
+/** Part des temps de la grille où la musique frappe vraiment. */
+const tenue = (l, { periode: T, phase }, de, a) => { const n0 = Math.ceil((de - phase) / T), n1 = Math.floor((a - phase) / T), pris = new Set(); for (const { t } of l) { const n = Math.round((t - phase) / T); if (Math.abs(t - phase - n * T) < 0.05) pris.add(n); } return pris.size / Math.max(1, n1 - n0 + 1); };
 /** Numéro (0 à 3) du temps où la musique frappe le plus, en comptant par quatre. */
 export function tempsFort(frappes, { periode: T, phase }) { const s = [0, 0, 0, 0]; for (const { t, f } of frappes) { const n = Math.round((t - phase) / T); if (Math.abs(t - phase - n * T) < 0.07) s[((n % 4) + 4) % 4] += f; } return s.indexOf(Math.max(...s)); }
 
