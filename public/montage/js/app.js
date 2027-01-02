@@ -466,6 +466,8 @@ async function commencer(fichiers) {
 const CHOIX = 'braise-export';
 /** Réglages plus légers à proposer quand un export échoue. */
 const secours = ({ petit, ips }) => [ips > 60 && [petit, 60, `${petit === 2160 ? '4K' : `${petit}p`} 60`], petit > 1080 && [1080, ips, `1080p ${ips}`], petit <= 1080 && ips > 30 && ips <= 60 && [petit, 30, `${petit}p 30`]].filter(Boolean);
+/** Nom du fichier et réglages donnés à l'export. */
+const commande = (p, o) => { const [l, h] = P.dimensions(P.rapport(p, medias), o.petit); return { nom: `${(p.nom || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${o.petit === 2160 ? '4K' : `${o.petit}p`} ${o.ips}ips.mp4`, options: { l, h, ips: o.ips, qualite: o.qualite, codec: o.codec, fluide: o.fluide, prudent: p.finition > 0, nettete: o.rendu ? o.nettete / 3 : o.nettete, rendu: o.rendu ? RENDU_NEUTRE() : null } }; };
 function dialogueExport(p, { direct = false, choisi = null } = {}) {
   const o = { petit: 2160, ips: 120, qualite: 1, codec: 'auto', fluide: true, nettete: 0.35, rendu: false, ...(direct ? {} : JSON.parse(localStorage.getItem(CHOIX) ?? '{}')), ...choisi };
   const total = P.dureeProjet(p), r = P.rapport(p, medias), source = P.tousLesClips(p).map((c) => medias.get(c.media)).filter((m) => m?.genre === 'video'), ipsSource = Math.max(0, ...source.map((m) => m.ips));
@@ -488,8 +490,8 @@ function dialogueExport(p, { direct = false, choisi = null } = {}) {
     h('details', {}, h('summary', {}, 'Format vidéo'), choix([['auto', 'Automatique'], ['avc', 'H.264'], ['hevc', 'HEVC'], ['av1', 'AV1']], o.codec, regle('codec')), h('p.aide', {}, 'Laisse sur automatique, sauf si un site refuse ta vidéo : essaie alors H.264.')));
   const copie = structuredClone(p); // le montage peut changer pendant que la vidéo se crée
   const lancer = () => {
-    const [l, H] = P.dimensions(r, o.petit), nom = `${(p.nom || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${o.petit === 2160 ? '4K' : `${o.petit}p`} ${o.ips}ips.mp4`, rect = d.querySelector('.principal').getBoundingClientRect(); d.close();
-    creerVideo({ p: copie, nom, rect, options: { l, h: H, ips: o.ips, qualite: o.qualite, codec: o.codec, fluide: o.fluide, prudent: p.finition > 0, nettete: o.rendu ? o.nettete / 3 : o.nettete, rendu: o.rendu ? RENDU_NEUTRE() : null },
+    const rect = d.querySelector('.principal').getBoundingClientRect(); d.close();
+    creerVideo({ p: copie, rect, ...commande(p, o),
       secours: secours(o).map(([petit, ips, texte]) => [`Réessayer en ${texte}`, () => { Object.assign(o, { petit, ips }); lancer(); }]), regler: () => dialogueExport(copie, { direct }) });
   };
   const plus = !direct && h('details', {}, h('summary', {}, 'Autres exports'), h('div.actions', {},
@@ -504,6 +506,13 @@ async function conversionDirecte(fichier) {
   const pr = progression('Ouverture de ta vidéo', { annulable: false }); pr.avance(null);
   try { const m = await lireFichier(fichier, { temporaire: true }); pr.fermer(); if (m.genre !== 'video') throw new Error('Choisis une vidéo.'); const p = P.nouveauProjet(m.nom.replace(/\.\w+$/, '')); p.principale.push(P.nouveauClip('video', { media: m.id, a: m.duree })); P.enchainer(p); dialogueExport(p, { direct: true }); }
   catch (e) { pr.fermer(); message(e.message, { erreur: true }); }
+}
+
+/** Une longue partie devient plusieurs petits montages. Un message si la connexion coupe pendant le chargement. */
+async function meilleursMoments(fichier = null) {
+  let M; try { [M] = await Promise.all([import('./meilleurs-moments.js'), chargerPanneaux()]); } catch (e) { console.warn(e); return message('La connexion a coupé pendant le chargement. Réessaie.', { erreur: true }); }
+  const retour = () => { if (!app.p) { listeVue = ''; lister(); } };
+  M.dialogueMoments({ ouvrir: async (p) => { const x = (await lireProjets()).find((y) => y.id === p.id); if (x) reprendre(x); }, fini: retour, exporter: (l, q) => { for (const p of l) creerVideo({ p: structuredClone(p), ...commande(p, { qualite: 1, codec: 'auto', fluide: true, nettete: 0.35, rendu: false, ...q }), ouverte: false }); message(l.length > 1 ? `La création de tes ${l.length} vidéos commence, l’une après l’autre. Garde Braise ouverte.` : 'La création de ta vidéo commence. Garde Braise ouverte.', { duree: 6000 }); } }, fichier);
 }
 
 // ---------- Démarrage ----------
@@ -529,10 +538,10 @@ $('#nom').onchange = (e) => { app.p.nom = e.target.value.trim() || 'Mon montage'
 app.exporter = (choisi = null) => { app.pause(); if (!P.dureeProjet(app.p)) return message('Ajoute d’abord une vidéo ou une photo.'); dialogueExport(app.p, { choisi }); };
 $('#exporter').onclick = () => app.exporter();
 $('#nouveau').onclick = async () => commencer(await choisirFichiers(MEDIA, true));
-$('#convertir').onclick = () => conversionDirecte(); $('#auto').onclick = () => app.montageAuto();
+$('#convertir').onclick = () => conversionDirecte(); $('#auto').onclick = () => app.montageAuto(); $('#moments').onclick = () => meilleursMoments();
 $('#inviter').onclick = async () => { const url = lienBraise(), mot = { title: 'Braise', text: 'Monte tes clips en 4K 120, gratuitement et sans compte.', url }; try { if (navigator.share) return void await navigator.share(mot); await navigator.clipboard.writeText(url); message('Lien copié. Colle-le à tes amis.'); } catch (e) { if (e.name !== 'AbortError') message(url, { duree: 15000 }); } };
 addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', async (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files ?? [])]; if (!f.length || document.querySelector('dialog[open]')) return; if (app.p) app.importer('principale', f); else if (e.target.closest?.('#convertir')) conversionDirecte(f[0]); else commencer(f); });
+addEventListener('drop', async (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files ?? [])]; if (!f.length || document.querySelector('dialog[open]')) return; if (app.p) app.importer('principale', f); else if (e.target.closest?.('#convertir')) conversionDirecte(f[0]); else if (e.target.closest?.('#moments')) meilleursMoments(f[0]); else commencer(f); });
 addEventListener('keydown', (e) => {
   if (!app.p || document.querySelector('dialog[open]') || e.target.matches('input:not([type=range]),textarea,select')) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), clic = (id) => outils(app).find((o) => o.id === id)?.fait?.();
@@ -547,7 +556,7 @@ addEventListener('keydown', (e) => {
 laisserPasser(() => (lecteur?.joue ? 'lecture' : main.bas || enMain(600) ? 'main' : null)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin((m, panne) => { if (panne) pannes.add(m.id); if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); }, lectureSuit); surFinale({ suite: lectureSuivra, actif: () => enCours() || enPreparation() || lectureSuit(), lire: () => app.p && !lecteur.joue && lire() });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 40; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 41; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 // Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule si on ne fait rien. Dans un montage ouvert, il est enregistré puis rouvert au même endroit.
 const SECOURS = 'serviceWorker' in navigator && !/[?&]sanscache/.test(location.search); let vueLe = -1e9;
 const RETOUR = 'braise-retour', tranquille = () => app.p && !lecteur.joue && !enCours() && !enPreparation() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation') && !mediasDe(app.p).some((m) => m.temporaire || m.nonEnregistre);
@@ -579,7 +588,7 @@ app.outilsTests = { dialogueExport, exporter, P, medias, lireFichier, choisirEnc
 await Promise.all([document.fonts.load('500 16px "Mona Sans"').catch(() => {}), accueil().then(nettoyer).then(reprendreAnalyses).then(retrouverVideo).catch((e) => console.warn('Démarrage', e))]).then(() => app.rendreBientot());
 document.documentElement.dataset.pret = '';
 // Un grand bouton touché pendant le chargement (voir index.html) : ses vidéos sont déjà choisies, ou vont l'être
-const { avance } = window; avance?.choix.then((f) => { avance.fini(); if (app.p || document.querySelector('dialog[open]')) return; if (avance.id === 'auto') app.montageAuto(); else if (f.length) avance.id === 'convertir' ? conversionDirecte(f[0]) : commencer(f); });
+const { avance } = window; avance?.choix.then((f) => { avance.fini(); if (app.p || document.querySelector('dialog[open]')) return; if (avance.id === 'auto') app.montageAuto(); else if (avance.id === 'moments') meilleursMoments(); else if (f.length) avance.id === 'convertir' ? conversionDirecte(f[0]) : commencer(f); });
 // Le modèle d'un ami est dans l'adresse, après le dièse : cette partie ne part jamais au serveur
 async function modeleRecu() {
   const l = location.hash; if (!l.startsWith('#modele=')) return; history.replaceState(null, '', location.pathname + location.search);

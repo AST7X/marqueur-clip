@@ -31,7 +31,7 @@ module.exports = (parties) => (async () => {
   })));
   // Relit un fichier : durée, images, couleur moyenne à certains instants
   const analyser = (instants) => app(async (instants) => {
-    const MB = await import('./vendor/mediabunny-1.66.8.js'), x = app.dernierExport, i = new MB.Input({ source: new MB.BlobSource(x.fichier), formats: MB.ALL_FORMATS }), v = await i.getPrimaryVideoTrack(), s = new MB.VideoSampleSink(v), c = document.createElement('canvas'); c.width = 16; c.height = 9; const g = c.getContext('2d', { willReadFrequently: true });
+    const MB = await import('./vendor/mediabunny-1.66.8-2.js'), x = app.dernierExport, i = new MB.Input({ source: new MB.BlobSource(x.fichier), formats: MB.ALL_FORMATS }), v = await i.getPrimaryVideoTrack(), s = new MB.VideoSampleSink(v), c = document.createElement('canvas'); c.width = 16; c.height = 9; const g = c.getContext('2d', { willReadFrequently: true });
     const coul = []; for (const t of instants) { const f = await s.getSample(t); f.draw(g, 0, 0, 16, 9); f.close(); coul.push([...g.getImageData(2, 1, 1, 1).data.slice(0, 3)]); }
     const st = await v.computePacketStats(); return { l: await v.getDisplayWidth(), h: await v.getDisplayHeight(), images: st.packetCount, ips: st.averagePacketRate, duree: await v.computeDuration(), son: !!(await i.getPrimaryAudioTrack()), coul };
   }, instants);

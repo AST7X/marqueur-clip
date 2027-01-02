@@ -1,6 +1,6 @@
 // Aperçu réaliste : une fois le relief d'un clip mesuré, son Style DLSS 5 complet est calculé d'avance en arrière-plan, dans une copie légère.
 // La lecture n'a plus qu'à montrer cette vidéo : l'herbe et les feuilles sont là, sans rien calculer. La copie garde les instants du fichier d'origine : elle se lit comme lui.
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { Moteur } from './moteur.js';
 import { Images, choisirEncodeur } from './export.js';
 import { medias, garder, relireCopies } from './medias.js';

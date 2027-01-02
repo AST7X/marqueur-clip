@@ -1,5 +1,5 @@
 // Bandes noires déjà présentes dans une vidéo : on les repère et on les coupe, pour que « Remplir » remplisse vraiment l'écran.
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { medias, ouvrirEntree, garder } from './medias.js';
 import { rapport } from './projet.js';
 

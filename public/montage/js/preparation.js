@@ -1,5 +1,5 @@
 // Avant d'entrer dans le montage : tout ce qui rendrait le début lent est fait ici, avec un écran d'avancement.
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { medias, ouvrirEntree, apercus, vignettesAuPassage, garder } from './medias.js';
 import { choisirEncodeur } from './export.js';
 import { trouverBandes } from './cadrage.js';
@@ -42,9 +42,9 @@ export async function alleger(m, suivi = () => {}, signal, vue = () => {}, direc
 const telle = (s, l, h) => s.displayWidth === l && s.displayHeight === h && s.codedWidth >= l && s.codedHeight >= h && !s.rotation && !s.flip && !/P1[02]/.test(s.format ?? '') && !['pq', 'hlg'].includes(s.colorSpace?.transfer);
 
 /** Écran plein pendant la préparation. Reste affiché jusqu'à fermer() : l'atelier s'ouvre derrière. */
-export function ecran(titre) {
-  const ctl = new AbortController(), barre = h('progress', { max: 1, value: 0 }), pct = h('strong', {}, '0 %'), detail = h('p', { 'aria-live': 'polite' }), logo = logoTournant(), saut = bouton('Commencer sans attendre', () => { ctl.abort(); saut.disabled = true; }, { classe: 'discret' });
-  saut.hidden = true; const d = h('dialog.preparation', { oncancel: (e) => e.preventDefault() }, h('div', {}, logo, h('h2', {}, titre), pct, barre, detail, saut)); document.body.append(d); d.showModal(); let vu = 0;
+export function ecran(titre, { saut: mot = 'Commencer sans attendre', annuler } = {}) {
+  const ctl = new AbortController(), barre = h('progress', { max: 1, value: 0 }), pct = h('strong', {}, '0 %'), detail = h('p', { 'aria-live': 'polite' }), logo = logoTournant(), saut = bouton(mot, () => { ctl.abort(); saut.disabled = true; }, { classe: 'discret' });
+  saut.hidden = true; const d = h('dialog.preparation', { oncancel: (e) => e.preventDefault() }, h('div', {}, logo, h('h2', {}, titre), pct, barre, detail, saut, annuler && bouton('Annuler', annuler, { classe: 'discret' }))); document.body.append(d); d.showModal(); let vu = 0;
   return {
     signal: ctl.signal,
     avance(v, texte) { vu = Math.max(vu, Math.min(1, v)); barre.value = vu; logo.niveau(vu); pct.textContent = `${Math.floor(vu * 100)} %`; if (texte) detail.textContent = texte; },

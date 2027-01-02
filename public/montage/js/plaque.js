@@ -1,6 +1,6 @@
 // La vidéo de l'accueil : une voiture qui roule dans un tunnel, au ralenti. Faite à 120 images par seconde et montrée deux fois moins vite,
 // elle laisse voir ce que changent 30, 60 et 120 même sur un écran ordinaire : à 30, une image sur quatre est montrée, et ça saccade.
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { TACTILE } from './ui.js';
 
 const IPS = 60, TOURS = 12; // images montrées par seconde ; tours mis bout à bout : sur téléphone, la voiture s'arrête avant la fin

@@ -1,5 +1,5 @@
 // Export : rend chaque image à la taille finale puis l'encode sur l'appareil (WebCodecs).
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { Moteur } from './moteur.js';
 import { medias, ouvrirEntree } from './medias.js';
 import { melanger, lirePassage, CADENCE } from './son.js';
@@ -162,7 +162,7 @@ export const gardes = new Set(), PRETE = 'braise-prete';
 /** Les mêmes, notées sur l'appareil : elles peuvent venir d'un autre onglet. */
 export const pretes = () => { try { return [JSON.parse(localStorage.getItem(PRETE) ?? '[]')].flat(); } catch { return []; } };
 /** La vidéo en mémoire, en morceaux : un seul bloc de plusieurs centaines de Mo ferait fermer la page sur un téléphone. */
-class Memoire { constructor() { this.vue = new Blob([]); } poser({ data, position }) { const c = data.slice(), v = this.vue; this.vue = position >= v.size ? new Blob([v, c]) : new Blob([v.slice(0, position), c, v.slice(position + c.byteLength)]); } get fichier() { return new Blob([this.vue], { type: 'video/mp4' }); } }
+export class Memoire { constructor() { this.vue = new Blob([]); } poser({ data, position }) { const c = data.slice(), v = this.vue; this.vue = position >= v.size ? new Blob([v, c]) : new Blob([v.slice(0, position), c, v.slice(position + c.byteLength)]); } get fichier() { return new Blob([this.vue], { type: 'video/mp4' }); } }
 /** Écrit sur l'appareil en gardant une copie tant que la vidéo reste légère : si l'appareil perd le fichier ou n'a plus de place, l'export n'est pas perdu. */
 function avecCopie(flux, relire, nom) {
   const w = flux.getWriter(), d = { nom, panne: false }; let copie = new Memoire();

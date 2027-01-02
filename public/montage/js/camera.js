@@ -1,5 +1,5 @@
 // Retrouve la caméra du joueur (« facecam ») dans une vidéo de jeu : un visage qui reste au même endroit, puis le bord du cadre autour de lui.
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { ouvrirEntree, garder } from './medias.js';
 
 const L = 1280, PETIT = 480, VUES = 14;

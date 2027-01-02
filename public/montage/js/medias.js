@@ -1,5 +1,5 @@
 // Fichiers importés : lecture des informations, vignettes, forme d'onde, enregistrement sur l'appareil.
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { nouvelId } from './projet.js';
 
 export const medias = new Map(); // id -> { id, nom, genre, fichier, duree, largeur, hauteur, ips, son, url, vignettes, ondes }

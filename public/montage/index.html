@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icones/icone-192.png">
 <link rel="preload" href="polices/mona-sans-2.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script type="importmap">{ "imports": { "mediabunny": "./vendor/mediabunny-1.66.8.js" } }</script>
+<script type="importmap">{ "imports": { "mediabunny": "./vendor/mediabunny-1.66.8-2.js" } }</script>
 <script>
 // L'appli gardée sur l'appareil ne démarre pas (fichier perdu ou abîmé) : on jette cette copie et on recharge depuis le réseau, une seule fois
 addEventListener('error', function (e) {
@@ -21,7 +21,7 @@ addEventListener('error', function (e) {
 // Une fois la page affichée, tout ce qu'il faut pour démarrer est demandé d'un coup, au lieu d'être découvert fichier après fichier. Les panneaux du montage viennent ensuite, demandés par app.js
 function demanderTout(l) { l.split(' ').forEach(function (f) { var l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f + '.js'; document.head.append(l); }); }
 requestAnimationFrame(function () { setTimeout(function () {
-  demanderTout('vendor/mediabunny-1.66.8 js/projet js/adresse js/ui js/elan js/icones js/medias js/preparation js/export js/moteur js/shaders js/texte js/polices js/stickers js/etalonnage js/stabilisation js/rendu js/realisme js/ambiance js/fidele js/propre js/sol js/personnage js/affichage js/ciel js/matieres js/relief js/relief-vite js/parcours js/grilles js/releve js/chaleur js/apercu-vif js/matieres-vives js/son js/detourage js/decoupe js/modeles js/analyse js/fond js/finale js/description js/cadrage js/kills-donnees js/identifiant js/lecture js/nette js/prerendu js/frise js/allure js/tache-export js/dire js/plaque');
+  demanderTout('vendor/mediabunny-1.66.8-2 js/projet js/adresse js/ui js/elan js/icones js/medias js/preparation js/export js/moteur js/shaders js/texte js/polices js/stickers js/etalonnage js/stabilisation js/rendu js/realisme js/ambiance js/fidele js/propre js/sol js/personnage js/affichage js/ciel js/matieres js/relief js/relief-vite js/parcours js/grilles js/releve js/chaleur js/apercu-vif js/matieres-vives js/son js/detourage js/decoupe js/modeles js/analyse js/fond js/finale js/description js/cadrage js/kills-donnees js/identifiant js/lecture js/nette js/prerendu js/frise js/allure js/tache-export js/dire js/plaque');
 }); });
 function demanderSuite() {
   demanderTout('js/panneaux js/vignettes js/favoris js/panneau-texte js/panneau-couleur js/panneau-image js/panneau-fond js/panneau-son js/panneau-rendu js/panneau-recherche js/panneau-kills js/panneau-rythme js/rythme-montage js/panneau-facecam js/panneau-modeles js/mes-modeles js/camera js/marque js/voix-off js/miniature js/montage-auto js/kills js/effets-kills js/apercu-kill js/plan-montage');
@@ -42,6 +42,7 @@ function demanderSuite() {
     <div class="departs">
       <button type="button" id="nouveau"><strong>Nouveau montage</strong><span>Choisis tes vidéos et tes photos</span></button>
       <button type="button" id="auto"><strong>Montage auto</strong><span>Tes clips, une musique, et c’est monté</span></button>
+      <button type="button" id="moments"><strong>Meilleurs moments</strong><span>Une longue partie, plusieurs petits clips</span></button>
       <button type="button" id="convertir"><strong>Passer en 4K 120</strong><span>Une vidéo, sans montage</span></button>
     </div>
   </div>
@@ -74,12 +75,12 @@ function demanderSuite() {
 </main>
 <div id="message" role="status" hidden></div>
 <script>
-// Les trois grands boutons marchent dès que la page est affichée : on choisit ses vidéos pendant que l'éditeur arrive. app.js prend ensuite le relais avec window.avance
+// Les grands boutons marchent dès que la page est affichée : on choisit ses vidéos pendant que l'éditeur arrive. app.js prend ensuite le relais avec window.avance
 (function () {
   var l = [].slice.call(document.querySelectorAll('.departs button')), dit = function (b, t) { var s = b.querySelector('span'); b.dataset.dit = b.dataset.dit || s.textContent; s.textContent = t || b.dataset.dit; b.toggleAttribute('aria-busy', !!t); };
   l.forEach(function (b) { b.onclick = function () {
     var a = window.avance = { id: b.id, a: performance.now(), fini: function () { a.a = -1e9; l.forEach(function (x) { dit(x); }); } }; l.forEach(function (x) { dit(x); });
-    if (b.id === 'auto') { dit(b, 'L’éditeur arrive…'); a.choix = Promise.resolve([]); return; }
+    if (b.id === 'auto' || b.id === 'moments') { dit(b, 'L’éditeur arrive…'); a.choix = Promise.resolve([]); return; }
     a.choix = new Promise(function (ok) {
       var i = document.createElement('input'), fin = function () { a.a = -1e9; var f = [].slice.call(i.files); i.remove(); if (f.length && !('pret' in document.documentElement.dataset)) dit(b, 'L’éditeur arrive…'); ok(f); };
       i.type = 'file'; i.accept = (b.id === 'nouveau' ? 'video/*,image/*' : 'video/*') + ',.mov,.mp4,.mkv,.webm'; i.multiple = b.id === 'nouveau'; i.hidden = true; i.onchange = fin; i.oncancel = fin; document.body.append(i); i.click();

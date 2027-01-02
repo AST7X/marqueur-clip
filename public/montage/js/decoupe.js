@@ -1,5 +1,5 @@
 // Suppression personnalisée de l'arrière-plan : on peint l'objet à garder, l'IA trouve ses bords, puis le retrouve image après image.
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { medias, garder, ouvrirEntree } from './medias.js';
 import { parcourir } from './analyse.js';
 import { borner, nouvelId } from './projet.js';

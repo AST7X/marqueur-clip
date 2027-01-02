@@ -22,7 +22,7 @@ export function killDansLignes(lignes) {
   for (const l of lignes) { if (l.sur < 0.6) continue; const s = sensLigne(l.texte); if (!s) continue; const dessous = lignes.filter((x) => x !== l && x.y > l.y && x.y < l.y + l.h * 4.5 && Math.abs(x.x - l.x) < 0.2).sort((a, b) => a.y - b.y)[0]; if (dessous && PAR.test(dessous.texte)) continue; return { genre: s.genre, nom: s.nom || dessous?.texte || '', sur: l.sur }; }
   return null;
 }
-const memeNom = (a, b) => { const x = brut(a), y = brut(b); return !x || !y || ecart(x, y) <= Math.max(1, Math.min(x.length, y.length) * 0.35); };
+export const memeNom = (a, b) => { const x = brut(a), y = brut(b); return !x || !y || ecart(x, y) <= Math.max(1, Math.min(x.length, y.length) * 0.35); };
 /** Regroupe ce qui est lu image par image en kills : [{ t, genre, nom }]. vus : [{ t, kill }], pas : temps entre deux images. */
 export function regrouperKills(vus, pas = 0.5) {
   const l = []; let ici = null;

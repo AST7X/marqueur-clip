@@ -1,6 +1,6 @@
 // Lit ce qui est écrit dans une vidéo, à côté de la page (PaddleOCR PP-OCRv3, licence Apache 2.0). Sert à trouver les kills.
 import * as ort from '../vendor/ia/ort.js';
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { modele } from './modeles.js';
 import { ouvrirEntree } from './medias.js';
 import { pinceau } from './grilles.js';
@@ -41,15 +41,20 @@ async function lignes(image, zone, largeur, hauteur) {
 /** Le jeu écrit les kills au milieu, sous le personnage. Une vidéo déjà recadrée en vertical les montre sur toute sa largeur. */
 const zoneDe = (l, h) => (l / h > 1.2 ? [0.28, 0.56, 0.44, 0.32] : [0.02, 0.45, 0.96, 0.45]);
 const PAS = 0.5;
+/** Instants à regarder. Sur une longue partie (grand pas), on prend les images complètes du fichier : elles se lisent seules, c'est bien plus rapide. */
+async function instants(v, de, a, pas) {
+  const T = [], debut = Math.max(de, await v.getFirstTimestamp()) + 0.02, cles = []; if (pas > PAS) { const s = new MB.EncodedPacketSink(v), o = { metadataOnly: true }; for (let p = (await s.getKeyPacket(debut, o)) ?? (await s.getFirstPacket(o)); p && p.timestamp < a; p = await s.getNextKeyPacket(p, o)) cles.push(p.timestamp); }
+  for (let t = debut, i = 0; t < a;) { T.push(t); let c = null; while (i < cles.length && cles[i] < t + pas * 1.3) { if (cles[i] > t + pas * 0.5) c = cles[i]; i++; } t = c === null ? t + pas : c + 0.001; } return T;
+}
 let arrete = new Set();
-onmessage = async ({ data: { n, arret, source, de, a } }) => {
+onmessage = async ({ data: { n, arret, source, de, a, pas = PAS, repos = 0 } }) => {
   if (arret) return void arrete.add(n); let e;
   try {
-    e = ouvrirEntree(source, true); const v = await e.getPrimaryVideoTrack(), l = await v.getDisplayWidth(), h = await v.getDisplayHeight(), puits = new MB.VideoSampleSink(v), zone = zoneDe(l, h), t0 = await v.getFirstTimestamp(), vus = [], T = []; for (let t = Math.max(de, t0) + 0.02; t < a; t += PAS) T.push(t);
+    e = ouvrirEntree(source, true); const v = await e.getPrimaryVideoTrack(), l = await v.getDisplayWidth(), h = await v.getDisplayHeight(), puits = new MB.VideoSampleSink(v), zone = zoneDe(l, h), vus = [], T = await instants(v, de, a, pas);
     const kill = async (s) => { const k = killDansLignes(await lignes(s, zone, l, h)); s.close(); return k; }; await ouvrir(); lues = []; let i = 0;
-    for await (const s of puits.samplesAtTimestamps(T)) { if (arrete.has(n)) { s?.close(); throw new Error('Arrêté'); } const t = T[i++]; vus.push({ t, kill: s ? await kill(s) : null }); postMessage({ n, part: i / T.length }); }
-    // L'instant exact : on coupe en deux trois fois entre la dernière image sans le texte et la première avec
-    const r = regrouperKills(vus, PAS); for (const k of r) { let b = k.t, x = Math.max(de, k.t - PAS); for (let j = 0; j < 3; j++) { const m = (x + b) / 2, s = await puits.getSample(m); if (s && await kill(s)) b = m; else x = m; } k.t = Math.max(de, b - 0.05); }
+    for await (const s of puits.samplesAtTimestamps(T)) { if (arrete.has(n)) { s?.close(); throw new Error('Arrêté'); } const t = T[i++], t0 = performance.now(); vus.push({ t, kill: s ? await kill(s) : null }); postMessage({ n, part: i / T.length }); if (repos) await new Promise((ok) => setTimeout(ok, (performance.now() - t0) * repos)); }
+    // L'instant exact : on coupe en deux plusieurs fois entre la dernière image sans le texte et la première avec
+    const r = regrouperKills(vus, pas); for (const k of r) { let b = k.t, x = vus[vus.findIndex((u) => u.t === k.t) - 1]?.t ?? Math.max(de, k.t - 0.02); while (b - x > 0.07) { const m = (x + b) / 2, s = await puits.getSample(m); if (s && await kill(s)) b = m; else x = m; } k.t = Math.max(de, b - 0.05); }
     postMessage({ n, fini: true, r });
   } catch (x) { postMessage({ n, erreur: String(x?.message ?? x) }); } finally { arrete.delete(n); try { e?.dispose(); } catch {} }
 };

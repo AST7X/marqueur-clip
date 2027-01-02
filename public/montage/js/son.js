@@ -1,5 +1,5 @@
 // Son : un seul mélangeur, utilisé par la lecture et par l'export. Ce qu'on entend est ce qui est exporté.
-import * as MB from '../vendor/mediabunny-1.66.8.js';
+import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { medias, ouvrirEntree, pisteSon } from './medias.js';
 import { tempsSource, vitesseA, dureeClip, finClip, borner, volumeA } from './projet.js';
 

@@ -20,12 +20,12 @@ const noter = (l) => { try { l.length ? localStorage.setItem(PRETE, JSON.stringi
 
 /**
  * Ajoute une vidéo à créer. p : copie du montage ; options : réglages donnés à l'export ; nom : nom du fichier.
- * secours : [[nom du bouton, relancer]] à proposer en cas d'échec ; regler : rouvre les réglages.
+ * secours : [[nom du bouton, relancer]] à proposer en cas d'échec ; regler : rouvre les réglages ; ouverte : faux pour ne montrer que la pastille.
  */
-export function creerVideo({ p, options, nom, secours = [], regler, rect }) {
+export function creerVideo({ p, options, nom, secours = [], regler, rect, ouverte = true }) {
   if (rect) touche = { rect }; // place du bouton touché : il devient la barre d'avancement
   const t = { p, options, nom, secours, regler, etat: 'attente', s: { etape: 'Préparation', avance: 0 }, ctl: new AbortController(), mini: h('canvas.mini') };
-  for (const x of file.filter((x) => x.etat === 'erreur')) retirer(x); file.push(t); ouvrir(t); if (rect) setTimeout(suivante, 480); else suivante(); return t; // le gros calcul attend la fin du mouvement
+  for (const x of file.filter((x) => x.etat === 'erreur')) retirer(x); file.push(t); if (ouverte) ouvrir(t); else montrer(); if (rect) setTimeout(suivante, 480); else suivante(); return t; // le gros calcul attend la fin du mouvement
 }
 async function suivante() {
   if (cours) return; const t = cours = file.find((x) => x.etat === 'attente'); if (!t) return;
@@ -72,11 +72,13 @@ function remplir() {
       const r = t.x.r ?? resumer({}), tags = hashtags(r); let i = 0; const texte = h('textarea', { rows: 3, 'aria-label': 'Description de la vidéo', oninput: () => { t.description = texte.value; compter(); } }), trop = h('p.aide', { role: 'status' }), compter = () => { const n = lireHashtags(texte.value).length; trop.textContent = n > MAX_HASHTAGS ? `TikTok accepte ${MAX_HASHTAGS} hashtags au plus : enlèves-en ${n - MAX_HASHTAGS}.` : ''; trop.hidden = n <= MAX_HASHTAGS; };
       const copier = () => { garderHashtags(texte.value, tags); return navigator.clipboard?.writeText(texte.value) ?? Promise.reject(new Error('Copie impossible')); }; texte.value = t.description ?? composer(r, 0, tags); compter();
       const description = h('div.description', {}, h('h3', {}, 'Description'), texte, trop, h('div.actions', {}, bouton('Autre idée', () => { const l = lireHashtags(texte.value); texte.value = t.description = composer(r, ++i, l.length ? l : tags); compter(); }, { ic: 'baguette' }), bouton('Copier', () => copier().then(() => message('Description copiée. Colle-la sous ta vidéo.'), () => { texte.select(); message('Copie le texte sélectionné.'); }), { ic: 'dupliquer' })));
+      const pretesIci = file.filter((x) => x.etat === 'finie'), toutes = pretesIci.map((x) => x.fichier), ensemble = TACTILE && navigator.canShare?.({ files: toutes }), finir = () => { for (const x of pretesIci) { x.vue = true; if (x !== t) retirer(x); } d.close(); };
+      const tout = () => (ensemble ? navigator.share({ files: toutes }).then(finir).catch((e) => { if (e.name !== 'AbortError') { console.warn('Partage', e); message('Ton appareil refuse de toutes les partager d’un coup : fais-le une par une.', { erreur: true }); } }) : (toutes.forEach((x, i) => setTimeout(() => enregistrerFichier(x, pretesIci[i].nom), i * 700)), finir()));
       const envoyer = () => { copier().catch(() => {}); partager(); }, versTikTok = () => { copier().then(() => message('Description copiée. Dépose ta vidéo sur TikTok, puis colle-la.', { duree: 8000 }), () => {}); open('https://www.tiktok.com/upload', '_blank', 'noopener'); };
       const partager = () => navigator.share({ files: [f] }).then(() => { t.vue = true; }).catch((e) => { if (e.name === 'AbortError') return; console.warn('Partage', e); message('Le partage n’a pas marché : la vidéo va dans tes téléchargements.', { erreur: true }); enregistrer(); });
       d.replaceChildren(h('h2', {}, 'Ta vidéo est prête'), t.mini, h('p', {}, `${t.x.l} × ${t.x.h}, ${t.x.ips} images par seconde, ${NOMS_CODECS[t.x.codec]}, ${poids(f.size)}.`), description,
         h('div.actions', {}, IOS && partage && bouton('Partager ou mettre dans Photos', envoyer, { ic: 'partager', classe: 'principal' }), bouton(IOS ? 'Mettre dans Fichiers' : 'Enregistrer la vidéo', enregistrer, { ic: 'telecharger', classe: IOS && partage ? '' : 'principal' }), !IOS && partage && bouton('Partager', envoyer, { ic: 'partager' }), !TACTILE && bouton('Ouvrir TikTok', versTikTok, { ic: 'partager' })),
-        partage && TACTILE ? h('p.aide', {}, `La description est copiée en même temps : il te reste à la coller. ${IOS ? 'Si TikTok n’est pas dans la liste, choisis « Enregistrer la vidéo », puis ouvre TikTok.' : ''}`) : '', bouton('Fermer', () => d.close(), { classe: 'discret' })); if (suivie) devenir(d.querySelector('.principal'), suivie, ['var(--ambre)', 'var(--ivoire)']);
+        partage && TACTILE ? h('p.aide', {}, `La description est copiée en même temps : il te reste à la coller. ${IOS ? 'Si TikTok n’est pas dans la liste, choisis « Enregistrer la vidéo », puis ouvre TikTok.' : ''}`) : '', pretesIci.length > 1 ? bouton(ensemble ? `Partager les ${pretesIci.length} vidéos d’un coup` : `Enregistrer les ${pretesIci.length} vidéos d’un coup`, tout, { ic: ensemble ? 'partager' : 'telecharger' }) : '', bouton('Fermer', () => d.close(), { classe: 'discret' })); if (suivie) devenir(d.querySelector('.principal'), suivie, ['var(--ambre)', 'var(--ivoire)']);
     } else {
       const { l, h: H, ips } = t.options, e = t.erreur, refaire = (f) => () => { retirer(t); d.close(); f(); };
       d.replaceChildren(h('h2', {}, 'La vidéo n’a pas pu être créée'), h('p', {}, e.message), h('p.aide', {}, `Détail technique : ${[e.detail ?? e.name, `${l} × ${H} à ${ips}`].filter(Boolean).join(', ')}.`),

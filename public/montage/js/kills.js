@@ -20,13 +20,15 @@ const couvre = (m, de, a) => m.kills?.v === VERSION && m.kills.vus.some(([x, y])
 /** Vrai si ce passage a déjà été regardé. */
 export const killsConnus = (m, de = 0, a = m.duree) => couvre(m, de, a);
 /** Cherche les kills d'un passage. Ce qui a été corrigé à la main est gardé. */
-export async function trouverKills(m, de = 0, a = m.duree, { suivi, signal } = {}) {
+export async function trouverKills(m, de = 0, a = m.duree, { suivi, signal, pas, repos } = {}) {
   if (!couvre(m, de, a)) {
-    const l = await demander({ source: { fichier: m.fichier, legere: m.legere, duree: m.duree }, de, a }, suivi, signal), k = m.kills?.v === VERSION ? m.kills : { v: VERSION, vus: [], l: (m.kills?.l ?? []).filter((x) => x.main), non: m.kills?.non ?? [] };
+    const l = await demander({ source: { fichier: m.fichier, legere: m.legere, duree: m.duree }, de, a, pas, repos }, suivi, signal), k = m.kills?.v === VERSION ? m.kills : { v: VERSION, vus: [], l: (m.kills?.l ?? []).filter((x) => x.main), non: m.kills?.non ?? [] };
     k.l = [...k.l.filter((x) => x.main || x.t < de || x.t > a), ...l.filter((x) => !k.non.some((t) => Math.abs(t - x.t) < 0.8) && !k.l.some((y) => y.main && Math.abs(y.t - x.t) < 0.8))].sort((x, y) => x.t - y.t); k.vus.push([de, a]); m.kills = k; await garder(m);
   }
   return killsDe(m, de, a);
 }
+/** Note des kills déjà connus sur un fichier qui vient d'être découpé dans un autre. */
+export function poserKills(m, l) { m.kills = { v: VERSION, vus: [[0, m.duree]], l, non: [] }; return garder(m); }
 const ouvrir = (m) => (m.kills ??= { v: VERSION, vus: [], l: [], non: [] });
 /** Ajoute un kill à la main. */
 export function ajouterKill(m, t) { const k = ouvrir(m); if (k.l.some((x) => Math.abs(x.t - t) < 0.25)) return false; k.l.push({ t, genre: 'elim', nom: '', main: true }); k.l.sort((a, b) => a.t - b.t); garder(m); return true; }

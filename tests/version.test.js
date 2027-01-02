@@ -4,7 +4,7 @@ const R = path.join(import.meta.dirname, '../public/montage'), lire = (f) => fs.
 const { FICHIERS, FIXES } = outil.fichiersDe(sw);
 /** Fichiers dont app.js a besoin pour démarrer, de proche en proche. */
 const demarrage = (depart = 'js/app.js') => {
-  const vus = new Set(), suivre = (f) => { if (vus.has(f)) return; vus.add(f); for (const [, m] of lire(f).matchAll(/^(?:import|export)\s(?:[^'"\n]*?from\s*)?['"]([^'"]+)['"]/gm)) suivre(m === 'mediabunny' ? 'vendor/mediabunny-1.66.8.js' : path.posix.join(path.posix.dirname(f), m)); };
+  const vus = new Set(), suivre = (f) => { if (vus.has(f)) return; vus.add(f); for (const [, m] of lire(f).matchAll(/^(?:import|export)\s(?:[^'"\n]*?from\s*)?['"]([^'"]+)['"]/gm)) suivre(m === 'mediabunny' ? 'vendor/mediabunny-1.66.8-2.js' : path.posix.join(path.posix.dirname(f), m)); };
   suivre(depart); return [...vus];
 };
 

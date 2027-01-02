@@ -69,6 +69,7 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `mots-kills.js`, `lecture-ouvrier.js`, `kills.js`, `effets-kills.js`, `panneau-kills.js` | Kills : lit l'écran du jeu (PaddleOCR, `vendor/lecture`), comprend les annonces en plusieurs langues, puis pose zooms, sons, stickers, ralentis et compteur sur chaque kill |
 | `apercu-kill.js` | Les effets de kill montrés avant de choisir : quelques images du premier kill, rejouées en petit avec chaque effet |
 | `rythme-montage.js`, `panneau-rythme.js` | Rythme : trouve les temps et les temps forts de la musique, déplace un peu le bord des clips pour que les coupes et les kills tombent dessus, et pose un petit effet à chaque temps fort |
+| `meilleurs-moments.js`, `moments.js`, `extraire.js` | Meilleurs moments : cherche les kills d'une longue partie par tranches d'une minute (la recherche reprend où elle s'est arrêtée), choisit les passages, les recopie sans perte dans de petits fichiers et en fait un montage chacun. La partie entière n'est pas gardée |
 | `plan-montage.js`, `montage-auto.js` | Montage auto : tempo de la musique, choix des passages, coupes et kills calés sur les temps, modèles |
 | `miniature.js` | Miniature TikTok ou YouTube : choix de l'image, personnage détaché, titre, enregistrée ou mise au début |
 | `marque.js` | Intro et fin au pseudo de la personne (gardé dans `localStorage`, clé `braise-marque`), posées en un geste ou par le montage auto |
