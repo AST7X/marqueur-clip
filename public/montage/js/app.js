@@ -218,8 +218,8 @@ const pannes = new Set(), aCharger = () => styles().filter((c) => { const m = me
 function completer() {
   const l = aCharger(); if (l.length && !exportEnCours() && !enMain(1200) && !document.querySelector('dialog[open]')) analyserEnFond(l.map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a }))); return l.length > 0;
 }
-/** Vrai si une lecture complète attend la fin de l'analyse. */
-const lectureSuivra = () => !!app.p && allure.direct && styles().some((c) => estVoulu(c.media) && !tropLong(c, medias.get(c.media), app.p) && !copiePour(c, medias.get(c.media), app.p));
+/** Vrai si une lecture complète attend la fin de l'analyse. Sur l'accueil d'un téléphone aussi : le pourcentage ne recule pas quand on rentre dans le montage. */
+const lectureSuivra = () => !app.p ? SOBRE : allure.direct && styles().some((c) => estVoulu(c.media) && !tropLong(c, medias.get(c.media), app.p) && !copiePour(c, medias.get(c.media), app.p));
 const lectureSuit = () => !!app.p && allure.direct && !exportEnCours() && aPreparer(app.p, estVoulu);
 const POSE = 2500; let mesure = null, panneMesure = -1e9;
 /** Le style réaliste se voit tout de suite, d'après un relief estimé ; une image qui reste à l'écran sans qu'on y touche est ensuite mesurée pour de bon, même pendant une analyse. */
