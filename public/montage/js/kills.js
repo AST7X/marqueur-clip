@@ -19,9 +19,9 @@ export function fermerLecture() { clearTimeout(repos); ouvrier?.terminate(); ouv
 const couvre = (m, de, a) => m.kills?.v === VERSION && m.kills.vus.some(([x, y]) => x <= de + 0.3 && y >= a - 0.3);
 /** Vrai si ce passage a déjà été regardé. */
 export const killsConnus = (m, de = 0, a = m.duree) => couvre(m, de, a);
-/** Cherche les kills d'un passage. Ce qui a été corrigé à la main est gardé. */
-export async function trouverKills(m, de = 0, a = m.duree, { suivi, signal, pas, repos } = {}) {
-  if (!couvre(m, de, a)) {
+/** Cherche les kills d'un passage. Ce qui a été corrigé à la main est gardé. refaire : même s'il a déjà été regardé, plus vite. */
+export async function trouverKills(m, de = 0, a = m.duree, { suivi, signal, pas, repos, refaire } = {}) {
+  if (refaire || !couvre(m, de, a)) {
     const l = await demander({ source: { fichier: m.fichier, legere: m.legere, duree: m.duree }, de, a, pas, repos }, suivi, signal), k = m.kills?.v === VERSION ? m.kills : { v: VERSION, vus: [], l: (m.kills?.l ?? []).filter((x) => x.main), non: m.kills?.non ?? [] };
     k.l = [...k.l.filter((x) => x.main || x.t < de || x.t > a), ...l.filter((x) => !k.non.some((t) => Math.abs(t - x.t) < 0.8) && !k.l.some((y) => y.main && Math.abs(y.t - x.t) < 0.8))].sort((x, y) => x.t - y.t); k.vus.push([de, a]); m.kills = k; await garder(m);
   }

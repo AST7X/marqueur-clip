@@ -31,6 +31,12 @@ export async function chercherKills(m, avance, signal) {
   }
   fermerLecture(); return n.kills;
 }
+/** Relit finement les passages choisis : deux kills très rapprochés ont pu passer entre deux images. Change kills sur place ; renvoie vrai s'il y en a de nouveaux. */
+async function affiner(m, l, kills, avance, signal) {
+  const avant = kills.length, pris = l.filter((x) => x.kills.length); if (m.duree <= 180) return false;
+  for (const [i, x] of pris.entries()) { if (signal?.aborted) break; try { const hors = kills.filter((k) => k.t < x.de || k.t > x.a), neufs = sansDoublon(hors.filter((k) => k.t < x.de), await trouverKills(m, x.de, x.a, { signal, refaire: true, repos: TACTILE ? 0.25 : 0, suivi: (v) => avance((i + v) / pris.length) }), x.de); if (neufs.length >= x.kills.length) kills.splice(0, Infinity, ...[...hors, ...neufs].sort((a, b) => a.t - b.t)); } catch (e) { if (signal?.aborted) break; console.warn('Relecture', e); } }
+  fermerLecture(); return kills.length !== avant;
+}
 /** Une image du clip à l'instant t, recadrée au format du montage. */
 async function affiche(m, t, R) {
   const c = h('canvas', { width: R < 1 ? 270 : 360, height: Math.round(R < 1 ? 270 / R : 360 / R) }), b = m.bandes ?? { g: 0, d: 0, h: 0, b: 0 };
@@ -71,8 +77,9 @@ async function lancer(fichier, musique, o, outils) {
   try {
     e.avance(0, 'Ouverture de ta partie'); m = await importer(fichier, { temporaire: true }); if (m.genre !== 'video') throw new Error('Choisis une vidéo.'); navigator.storage?.persist?.(); e.sauter(true); let t0 = 0, p0 = 0;
     const kills = await chercherKills(m, (v, n) => { if (!t0) { t0 = performance.now(); p0 = v; } const s = (performance.now() - t0) / 1000, r = s > 4 && v - p0 > 0.004 ? (s * (1 - v)) / (v - p0) : null; e.avance(0.02 + v * 0.8, [n ? `${n > 1 ? `${n} kills trouvés` : '1 kill trouvé'}` : 'Braise lit ce que le jeu écrit à l’écran', r !== null && reste(r)].filter(Boolean).join(', ')); }, arret.signal);
-    if (annule) return; e.sauter(false); const regle = { nombre: o.nombre, long: o.long }, instants = kills.map((k) => k.t); let l = choisirMoments({ duree: m.duree, kills: instants }, regle);
-    if (l.length < Math.min(3, o.nombre || 3) && m.son) { e.avance(0.83, 'Écoute des passages les plus forts'); const s = await ecouterTout(m, 0.1, { signal: arret.signal.aborted ? undefined : arret.signal, max: Infinity, suivi: (v) => e.avance(0.83 + v * 0.03) }).catch(() => null); if (annule) return; if (s) l = choisirMoments({ duree: m.duree, kills: instants, forts: passagesForts(s) }, regle); }
+    if (annule) return; const regle = { nombre: o.nombre, long: o.long }, choisir = (forts) => choisirMoments({ duree: m.duree, kills: kills.map((k) => k.t), forts }, regle); let l = choisir();
+    await affiner(m, l, kills, (v) => e.avance(0.82 + v * 0.04, 'Je relis tes meilleurs moments image par image'), arret.signal); if (annule) return; e.sauter(false); l = choisir();
+    if (l.length < Math.min(3, o.nombre || 3) && m.son) { e.avance(0.86, 'Écoute des passages les plus forts'); const s = await ecouterTout(m, 0.1, { signal: arret.signal.aborted ? undefined : arret.signal, max: Infinity, suivi: (v) => e.avance(0.86 + v * 0.01) }).catch(() => null); if (annule) return; if (s) l = choisir(passagesForts(s)); }
     if (!l.length) throw new Error('Je n’ai trouvé ni kill ni passage fort dans cette vidéo.');
     const son = musique ? await importer(musique).catch(() => null) : null, op = { ...o, kills, musique: son?.son ? son : null, ecoute: null, entier: null }; if (op.musique) { e.avance(0.87, 'Écoute de la musique'); op.ecoute = await ecouterMusique(op.musique, o.long); }
     for (const [i, x] of l.entries()) { if (annule) return; e.avance(0.88 + (0.12 * i) / l.length, `Création de tes clips, ${i + 1} sur ${l.length}`); r.push(await fabriquer(m, x, op)); }
