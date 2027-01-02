@@ -87,9 +87,11 @@ export function message(texte, { erreur = false, action, duree } = {}) {
 }
 const TRAITS = [['M256 438L196 265L263 103', 'a'], ['M256 438L265 258L292 72', 'a'], ['M256 438L334 265L321 103', 'a'], ['M256 438L127 272L234 134', 'i'], ['M256 438L403 272L350 134', 'i']];
 const COEUR = [TRAITS[0], TRAITS[2]]; // flammes placées en travers : vu de côté, le logo reste plein
+const dessin = (etat, l = TRAITS) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '96 56 330 400'); s.setAttribute('class', etat); s.innerHTML = l.map(([d, t]) => `<path class="${t}" d="${d}"/>`).join(''); return s; };
+/** Le même, tout petit et plat : une seule couche à faire tourner, pour une pastille qui reste longtemps à l'écran. */
+export function logoPlat() { const e = h('div.logo-plat', { 'aria-hidden': 'true' }, dessin('eteint'), dessin('allume')); e.niveau = (v) => e.style.setProperty('--v', v); return e; }
 /** Logo en relief qui tourne sur lui-même. Il s'allume du bas vers le haut : niveau(0 à 1), ou niveau(null) quand on ne sait pas où on en est. */
 export function logoTournant(classe = '') {
-  const dessin = (etat, l = TRAITS) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '96 56 330 400'); s.setAttribute('class', etat); s.innerHTML = l.map(([d, t]) => `<path class="${t}" d="${d}"/>`).join(''); return s; };
   const n = 6, e = h(`div.logo-tournant${classe ? `.${classe}` : ''}`, { 'aria-hidden': 'true' }, h('div', {}, Array.from({ length: n }, (_, i) => h(`i${i % (n - 1) ? '.tranche' : ''}`, { style: `--z:${(i / (n - 1) - 0.5).toFixed(2)}` }, dessin('eteint'), dessin('allume'))), [-0.5, 0, 0.5].map((z) => h(`i.travers${z ? '' : '.tranche'}`, { style: `--z:${z}` }, dessin('eteint', COEUR), dessin('allume', COEUR)))));
   e.niveau = (v) => { e.classList.toggle('sans-fin', v === null); e.style.setProperty('--v', v ?? 1); }; e.niveau(0); return e;
 }

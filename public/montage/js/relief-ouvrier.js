@@ -14,7 +14,8 @@ async function ouvrir() {
 }
 let g, petit;
 /** j : image du clip (JPEG ou bitmap). Donne la petite image de repère et, si mesure, les distances réduites et leur échelle. */
-onmessage = async ({ data: { n, fils, j, mesure, L, H, l, h, rl, rh } }) => {
+let file = Promise.resolve(); onmessage = (e) => { file = file.then(() => traiter(e)); }; // le réseau ne sait faire qu'une image à la fois : celle de l'écran passe entre deux images de l'analyse
+const traiter = async ({ data: { n, fils, j, mesure, L, H, l, h, rl, rh } }) => {
   try {
     const im = j instanceof ImageBitmap ? j : await createImageBitmap(new Blob([j], { type: 'image/jpeg' })); if (petit?.canvas.width !== rl || petit.canvas.height !== rh) petit = pinceau(rl, rh); petit.drawImage(im, 0, 0, rl, rh); const I = new Uint8Array(petit.getImageData(0, 0, rl, rh).data);
     if (!mesure) { im.close(); return postMessage({ n, r: { I } }, [I.buffer]); }

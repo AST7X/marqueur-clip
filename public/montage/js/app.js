@@ -15,7 +15,8 @@ import { Allure, DIRECT, enMain, main } from './allure.js';
 import { apprendre } from './apercu-vif.js';
 import { medias, importer as lireFichier, lireProjets, ecrireProjet, supprimerProjet, chargerMedias, nettoyer, manquants, fichesDe } from './medias.js';
 import { exporter, choisirEncodeur, laisserMonter } from './export.js';
-import { preparerApercus } from './prerendu.js';
+import { preparerApercus, aPreparer, enPreparation, tropLong, copiePour } from './prerendu.js';
+import { surFinale, enChargement } from './finale.js';
 import { creerVideo, exportEnCours, estExporte, surExport, retrouverVideo } from './tache-export.js';
 import { accorderVoix } from './dire.js';
 import { NOUVELLE, estAncienne, lienBraise } from './adresse.js';
@@ -208,14 +209,22 @@ function apprendreStyles() {
 let apprisVu = 0;
 /** Prépare ensuite, en arrière-plan, la copie des clips analysés où le style complet est déjà calculé : la lecture la montre dès qu'elle est prête. */
 function preparerStyles() {
-  const { p } = app, ok = () => app.p === p && allure.direct && !exportEnCours() && !enCours(), pret = (id) => { if (SOBRE) vouloir(id, false); if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); };
+  const { p } = app, ok = () => app.p === p && allure.direct && !exportEnCours() && !enCours(), pret = () => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); };
   if (ok() && !enMain(2500) && !document.querySelector('dialog[open]')) preparerApercus(p, ok, pret, estVoulu, (id) => vouloir(id, false));
 }
 const styles = () => [...app.p.principale, ...app.p.calques].filter((c) => c.genre === 'video' && veutRelief(c.rendu) && medias.has(c.media));
+/** Sur un téléphone, la qualité finale se charge toute seule dès que la main s'arrête : ce qui manque au relief des clips est analysé, puis leur lecture complète est calculée. */
+const pannes = new Set(), aCharger = () => styles().filter((c) => { const m = medias.get(c.media); return estVoulu(m.id) && !pannes.has(m.id) && !tropLong(c, m, app.p) && reliefAFaire(m, c.de, c.a); });
+function completer() {
+  const l = aCharger(); if (l.length && !mesure && !exportEnCours() && !enMain(1200) && !document.querySelector('dialog[open]')) analyserEnFond(l.map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a }))); return l.length > 0;
+}
+/** Vrai si une lecture complète attend la fin de l'analyse. */
+const lectureSuivra = () => !!app.p && allure.direct && styles().some((c) => estVoulu(c.media) && !tropLong(c, medias.get(c.media), app.p) && !copiePour(c, medias.get(c.media), app.p));
+const lectureSuit = () => !!app.p && allure.direct && !exportEnCours() && aPreparer(app.p, estVoulu);
 const POSE = 2500; let mesure = null, panneMesure = -1e9;
-/** Sur un téléphone, rien n'est analysé d'avance. Le style réaliste se voit tout de suite, d'après un relief estimé ; une image qui reste à l'écran sans qu'on y touche est ensuite mesurée pour de bon. */
+/** Le style réaliste se voit tout de suite, d'après un relief estimé ; une image qui reste à l'écran sans qu'on y touche est ensuite mesurée pour de bon, même pendant une analyse. */
 function affiner(ici) {
-  if (mesure || !moteur.manques || exportEnCours() || enCours() || ici - panneMesure < 30000) return; if (moteur.manques.length && enMain(POSE)) return 500;
+  if (mesure || !moteur.manques || exportEnCours() || ici - panneMesure < 30000) return; if (moteur.manques.length && enMain(POSE)) return 500;
   const { p } = app, x = moteur.manques.shift(), m = x && medias.get(x.media); if (!m) return;
   mesure = mesurerImage(m, x.s, moteur.photographier(x.img, ...tailleMesure(m))).then((z) => { if (app.p !== p) return; garderSeul(m, z); if (!lecteur.joue) app.rendreBientot(); }).catch((e) => { if (e?.message !== 'Arrêté') { panneMesure = performance.now(); console.warn('Relief d’une image', e); } }).finally(() => { mesure = null; if (app.p) reveiller(); });
 }
@@ -238,6 +247,11 @@ function majForme() {
   const k = Math.min(3, devicePixelRatio || 1), max = TACTILE ? 1600 : 1920, q = Math.min(k, max / Math.max(large, haut)), pair = (v) => Math.max(2, Math.round((v * q) / 2) * 2);
   moteur.taille(pair(large), pair(haut)); app.rendreBientot();
 }
+let rapideVu = 0;
+/** Pendant la lecture, dit quand l'image n'est qu'un aperçu : sans ça, on croit que le style est raté. La pastille du chargement le dit déjà. */
+function majRapide(ici = 0) {
+  if (ici && ici < rapideVu) return; rapideVu = ici + 400; const { t } = lecteur; $('#rapide').hidden = !(ici && allure.direct && !enChargement() && styles().some((c) => t >= c.debut && t < c.debut + P.dureeClip(c) && !copiePour(c, medias.get(c.media), app.p)));
+}
 let calme = 0, reste2 = false, prevu = 0, reveil = 0, prochain = 0;
 /** Relance la boucle de l'aperçu. À l'arrêt, elle dort : un écran où rien ne bouge ne doit rien coûter à la batterie. */
 function reveiller() { if (!prevu) { clearTimeout(reveil); prevu = requestAnimationFrame(boucle); } }
@@ -252,8 +266,9 @@ function tour(image) {
     // On ne redessine que si l'image a changé, et jamais plus de 60 fois par seconde sur un téléphone à écran rapide, sauf si la vidéo en montre davantage
     const pas = 1000 / Math.max(60, lecteur.cadence), fait = moteur.pret() && !(TACTILE && !sale && image < prochain - 2 && image > prochain - 100); if (fait) { prochain = Math.max(prochain, image - pas) + pas; moteur.finesse = Math.min(allure.finesse, 0.99); moteur.direct = allure.direct; moteur.vives = !allure.simple; if (lecteur.dessiner(!sale)) moteur.poserJalon(); sale = false; }
     if (lecteur.attente !== null) allure.debut(ici); else if (allure.tic(ici, fait, moteur.lourd, lecteur.cadence)) localStorage.setItem(ALLURE, allure.n);
-    if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); app.suivreCoupe(); if (!encore) sale = true; majCadre(); return 0;
+    if (lecteur.joue) lecteur.entretenir(); frise.placer(); majTransport(); app.suivreCoupe(); if (!encore) sale = true; majCadre(); majRapide(ici); return 0;
   }
+  if (!$('#rapide').hidden) majRapide();
   if (sale) {
     if (!moteur.pret()) return 0; // pendant un glissement, on dessine au rythme de la puce ; les détails reviennent dès que la main s'arrête
     const vite = main.bas && enMain(160); moteur.finesse = vite ? 0.7 : 1; moteur.direct = !!vite && allure.direct; if (SOBRE) moteur.manques = []; sale = false; calme = ici; lecteur.dessiner(); moteur.poserJalon(); lecteur.entretenir(); majCadre(); reste2 = vite && moteur.lourd; return reste2 ? 0 : 360;
@@ -263,7 +278,7 @@ function tour(image) {
   if (!(allure.direct || SOBRE) || document.hidden) return; if (enMain(400)) return 200;
   let attend; if (SOBRE) { if (lecteur.affineEncore()) return 250; for (const c of styles()) { const m = medias.get(c.media); if (!matieres) chargerMatieres().catch(() => {}); if (!m.cadres && m.apercusFaits) chercherAffichage(m).then((x) => { if (x) { app.rendreBientot(); reveiller(); } }); } attend = affiner(ici); if (!allure.direct) return attend; } // d'abord la vraie image, puis son relief : jamais les deux à la fois
   if (ici < apprisVu) return apprisVu - ici + 5; if (!moteur.pret()) return 0;
-  if (apprendreStyles()) { moteur.poserJalon(); return 0; } if (SOBRE && !styles().some((c) => estVoulu(c.media))) return attend; // plus rien à faire : la boucle dort jusqu'au prochain geste
+  if (apprendreStyles()) { moteur.poserJalon(); return 0; } if (SOBRE && (enCours() || !completer() && !aPreparer(app.p, estVoulu))) return attend; // plus rien à faire : la boucle dort jusqu'au prochain geste
   preparerStyles(); apprisVu = ici + 1000; return 1000;
 }
 /** Safari peut retirer la puce graphique à une page restée en arrière-plan : on refait le moteur, sur une toile neuve s'il le faut. */
@@ -392,8 +407,8 @@ async function ouvrirAtelier(p) {
   lecteur.toutOublier(); const change = rajeunir(p); Object.assign(app, { p, sel: null, ouvert: null, mode: null, histoire: [], rang: -1 }); lecteur.p = p; lecteur.t = 0; $('#nom').value = p.nom;
   app.fermerPanneau(); app.change(); frise.toutVoir(); if (frise.zoom > 120) frise.zoomer(120);
   if (p.format !== 'original' && await cadrer(p) && app.p === p) app.change();
-  // Un clip mesuré par une ancienne version : ce qui lui manque est ajouté en arrière-plan. Sur un téléphone, seulement les clips demandés, même si la page a été fermée avant de commencer
-  analyserEnFond([...p.principale, ...p.calques].filter((c) => { const m = medias.get(c.media); return m && veutRelief(c.rendu) && (SOBRE ? estVoulu(c.media) : !reliefManquant(m, c.de, c.a).length) && reliefAFaire(m, c.de, c.a); }).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
+  // Un clip mesuré par une ancienne version : ce qui lui manque est ajouté en arrière-plan. Sur un téléphone, tout ce qui manque l'est, dès que la main s'arrête
+  pannes.clear(); if (!SOBRE) analyserEnFond([...p.principale, ...p.calques].filter((c) => { const m = medias.get(c.media); return m && veutRelief(c.rendu) && !reliefManquant(m, c.de, c.a).length && reliefAFaire(m, c.de, c.a); }).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
   if (change) message('Le Style DLSS 5 de ce montage est passé à la dernière version.', { duree: 6000 });
   if (TACTILE) sonPret ??= setTimeout(() => navigator.serviceWorker?.controller && fetch('vendor/aac.js').catch(() => {}), 15000);
 }
@@ -529,13 +544,13 @@ addEventListener('keydown', (e) => {
   else if ((k === 'arrowleft' || k === 'arrowright') && e.target.type !== 'range') { app.pause(); app.aller(app.t + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } else return;
   e.preventDefault();
 });
-laisserPasser(() => (lecteur?.joue ? 'lecture' : main.bas || enMain(600) ? 'main' : null)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin(() => { if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); });
+laisserPasser(() => (lecteur?.joue ? 'lecture' : main.bas || enMain(600) ? 'main' : null)); laisserMonter(() => (app.p && lecteur?.joue ? 'lecture' : app.p && !document.querySelector('dialog[open]') && (main.bas || enMain(350)) ? 'main' : null)); surExport((x, nom) => { app.dernierExport = { ...x, nom }; app.rendreBientot(); }); surFin((m, panne) => { if (panne) pannes.add(m.id); if (!app.p) return; app.rendreBientot(); if (app.ouvert === 'renduia') app.panneau('renduia'); }, lectureSuit); surFinale({ suite: lectureSuivra, actif: () => enCours() || enPreparation() || lectureSuit(), lire: () => app.p && !lecteur.joue && lire() });
 document.addEventListener('visibilitychange', () => { if (!app.p) return; if (document.hidden) { app.pause(); enregistrerProjet(); } else lecteur.reveiller(); });
 // Une page peut rester ouverte des jours sur l'iPhone : on regarde au retour s'il y a une nouvelle version
-const VERSION = 37; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
+const VERSION = 38; $('#version').textContent = `Version ${VERSION}`; $('#version').onclick = () => message(lecteur?.dernierBilan ? `Dernière lecture : ${lecteur.dernierBilan}.` : 'Lis une vidéo quelques secondes, puis reviens ici pour voir les mesures.', { duree: 30000 });
 // Une nouvelle version se télécharge en fond (sw.js), puis prend la place de l'ancienne : toute seule si on ne fait rien. Dans un montage ouvert, il est enregistré puis rouvert au même endroit.
 const SECOURS = 'serviceWorker' in navigator && !/[?&]sanscache/.test(location.search); let vueLe = -1e9;
-const RETOUR = 'braise-retour', tranquille = () => app.p && !lecteur.joue && !enCours() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation') && !mediasDe(app.p).some((m) => m.temporaire || m.nonEnregistre);
+const RETOUR = 'braise-retour', tranquille = () => app.p && !lecteur.joue && !enCours() && !enPreparation() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation') && !mediasDe(app.p).some((m) => m.temporaire || m.nonEnregistre);
 const libre = () => !app.p && !enCours() && !exportEnCours() && !choixOuvert() && !enMain(4000) && !document.querySelector('dialog[open],.preparation');
 /** Télécharge la version v. Renvoie faux si le téléchargement n'a pas abouti : on réessaiera. */
 async function telecharger() {

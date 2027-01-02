@@ -6,24 +6,24 @@ import { comparer } from './panneau-couleur.js';
 import { medias } from './medias.js';
 import { reliefManquant, reliefAFaire, chercherAffichage, SOBRE } from './relief.js';
 import { analyserEnFond, enAnalyse, estVoulu, vouloir } from './fond.js';
-import { copiePour, enPreparation, redemander } from './prerendu.js';
+import { copiePour, redemander, tropLong } from './prerendu.js';
 import { cadrer } from './cadrage.js';
 import { matieres, chargerMatieres } from './matieres.js';
 import * as P from './projet.js';
 
 const CURSEURS = [['fidele', 'Couleurs et profondeur du jeu'], ['ambiance', 'Coucher de soleil'], ['hdr', 'Force du 4K HDR'], ['reel', 'Réalisme'], ['photo', 'Couleurs de photo'], ['matiere', 'Arbres, herbe et matières'], ['brume', 'Brume au loin'], ['details', 'Détails'], ['contours', 'Effacer les contours noirs']], PLUS = [['lumiere', 'Lumière et ombres'], ['eclat', 'Éclat'], ['couleurs', 'Couleurs vives'], ['peinture', 'Textures lissées']];
 const aMesurer = (c) => { const m = medias.get(c.media); return m && veutRelief(c.rendu) && reliefManquant(m, c.de, c.a).length > 0; };
-/** Mesure en arrière-plan le relief des clips qui en ont besoin. Sur un téléphone, seulement les photos (un instant) et les clips demandés. À appeler dans l'appui. */
+/** Mesure en arrière-plan le relief des clips qui en ont besoin. À appeler dans l'appui. */
 export const analyser = (clips) => analyserEnFond(clips.filter((c) => medias.get(c.media) && (c.genre === 'image' || estVoulu(c.media)) && veutRelief(c.rendu) && reliefAFaire(medias.get(c.media), c.de, c.a)).map((c) => ({ m: medias.get(c.media), de: c.de, a: c.a })));
 export const renduia = {
   titre: 'Style DLSS 5', aide: 'Rend l’image réaliste : vraies feuilles sur les arbres, brins d’herbe, tissu, mèches de cheveux, roche. Le décor, le ciel et les couleurs du jeu restent les mêmes, en plus net et plus profond.', corps: (app) => {
     const c = app.clip; if (!c) return []; const film = medias.get(c.media); if (!matieres) chargerMatieres().catch((e) => console.warn(e)); if (film?.apercusFaits && !film.cadres) chercherAffichage(film).then((x) => x && app.rendreBientot()); const r = c.rendu, refaire = () => { app.change(); app.panneau('renduia'); }, fin = () => app.change(), vif = () => app.rendreBientot();
-    const mesurer = (l = [c]) => { analyser(l); app.panneau('renduia'); };
+    const mesurer = (l = [c]) => { for (const x of l) if (x.genre === 'video') { redemander(x.media); vouloir(x.media, true); } analyser(SOBRE ? l.filter((x) => x.genre === 'image' || !tropLong(x, medias.get(x.media), app.p)) : l); app.rendreBientot(); app.panneau('renduia'); };
     const pareil = r && Object.keys(RENDUS).find((k) => [...CURSEURS, ...PLUS].every(([n]) => (RENDUS[k][n] ?? 0) === (r[n] ?? 0))), reglette = ([n, nom]) => curseur(nom, { min: 0, max: 1, valeur: r[n] ?? 0, defaut: 0, change: (v) => { r[n] = v; vif(); }, fin });
     const partout = () => { for (const x of app.p.principale) if (x !== c) { x.rendu = structuredClone(c.rendu); if (x.genre === 'video') x.fluide = c.fluide; } app.change(); message('Le style DLSS 5 est réglé pareil sur tous les clips.', { action: ['Annuler', () => app.voyager(-1)] }); mesurer(app.p.principale); };
     return [interrupteur('Style DLSS 5', !!r, (v) => { c.rendu = v ? RENDU_NEUTRE() : null; refaire(); if (v) mesurer(); }),
       r && [grille(Object.entries(RENDUS).map(([k, x]) => [k, x.nom]), pareil, (k) => { Object.assign(r, reglagesRendu(k)); refaire(); mesurer(); }, vignetteRendu),
-        SOBRE && c.genre === 'video' ? veutRelief(r) && lectureComplete(app, c) : aMesurer(c) && (enAnalyse(c.media) ? h('p.aide.encours', {}, 'Analyse en cours : continue ton montage, le réalisme apparaîtra tout seul. Si tu quittes Braise, l’analyse se met en pause et reprend au même endroit à ton retour.')
+        SOBRE && c.genre === 'video' ? veutRelief(r) && qualiteFinale(app, c, mesurer) : aMesurer(c) && (enAnalyse(c.media) ? h('p.aide.encours', {}, 'Analyse en cours : continue ton montage, le réalisme apparaîtra tout seul. Si tu quittes Braise, l’analyse se met en pause et reprend au même endroit à ton retour.')
           : h('div.actions', {}, bouton('Analyser le clip', () => mesurer(), { classe: 'principal' }), h('p.aide', {}, 'Le réalisme apparaît après l’analyse. Sinon, elle se fera pendant l’export.'))),
         CURSEURS.map(reglette), h('details', {}, h('summary', {}, 'Autres réglages'), PLUS.map(reglette)),
         veutRelief(r) && interrupteur('Protéger l’affichage du jeu', r.cadres !== false, (v) => { r.cadres = v; fin(); }, 'La carte, la vie et les armes restent nettes et lisibles.'),
@@ -36,13 +36,12 @@ export const renduia = {
   },
 };
 
-/** Sur un téléphone : ce que montre la lecture, et le bouton pour la calculer en entier d'avance. */
-function lectureComplete(app, c) {
-  const m = medias.get(c.media), rel = 'À l’arrêt, tu vois le vrai résultat tout de suite. La vidéo exportée l’a du début à la fin.';
-  if (copiePour(c, m, app.p)) return h('p.aide', {}, 'La lecture montre déjà le vrai résultat.');
-  if (estVoulu(c.media) && (enAnalyse(c.media) || enPreparation(c.media) || !aMesurer(c))) return h('p.aide.encours', {}, 'La lecture complète se prépare : continue ton montage. Si tu quittes Braise, elle reprendra au même endroit à ton retour.');
-  const demander = () => { redemander(c.media); vouloir(c.media, true); analyser([c]); app.rendreBientot(); app.panneau('renduia'); };
-  return [h('p.aide', {}, rel), h('details', {}, h('summary', {}, 'Voir aussi le vrai résultat pendant la lecture'), h('p.aide', {}, 'Pour ne pas faire chauffer ton téléphone, la lecture montre le style en un peu moins fin qu’à l’arrêt. Tu peux la faire calculer en entier : ça prend quelques minutes, et le téléphone chauffe pendant ce temps.'), h('div.actions', {}, bouton('Préparer la lecture complète', demander)))];
+/** Sur un téléphone : ce que montre la lecture, et où en est la qualité finale. */
+function qualiteFinale(app, c, charger) {
+  const m = medias.get(c.media); if (copiePour(c, m, app.p)) return h('p.aide', {}, 'La lecture montre la qualité finale, la même que dans ta vidéo exportée.');
+  if (tropLong(c, m, app.p)) return h('p.aide', {}, 'Ce clip dure plus d’une minute et demie : la lecture montre un aperçu rapide, moins beau. À l’arrêt et dans ta vidéo exportée, tu as la qualité finale.');
+  if (estVoulu(c.media)) return h('p.aide.encours', {}, 'La qualité finale se charge. En attendant, la lecture montre un aperçu rapide, moins beau. Tu peux continuer ton montage ; si tu quittes Braise, le chargement reprendra à ton retour.');
+  return h('div.actions', {}, bouton('Charger la qualité finale', () => charger(), { classe: 'principal' }), h('p.aide', {}, 'Pour l’instant, la lecture montre un aperçu rapide, moins beau. Le chargement prend quelques minutes et fait un peu chauffer le téléphone.'));
 }
 /** Style des vidéos TikTok : vertical, couleurs fortes, lueur douce, netteté, puis export en 4K 120. */
 export const styletiktok = {

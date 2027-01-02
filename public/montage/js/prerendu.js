@@ -7,7 +7,8 @@ import { medias, garder, relireCopies } from './medias.js';
 import { veutRelief } from './rendu.js';
 import { chargerMatieres } from './matieres.js';
 import { enAttente, attenteVisible, reliefManquant } from './relief.js';
-import { h, bouton, pile, TACTILE } from './ui.js';
+import { message, TACTILE } from './ui.js';
+import { charger, fermer } from './finale.js';
 import { Rythme } from './chaleur.js';
 import * as P from './projet.js';
 
@@ -36,36 +37,41 @@ export function copiePour(c, m, p) {
 }
 /** Grand côté de la copie : plus fine quand le format agrandit l'image (un clip couché dans une vidéo debout). */
 const coteDe = (m, large) => Math.min(large ? (TACTILE ? 1600 : 1920) : 1280, Math.max(m.largeur, m.hauteur)), assezFine = (s, m, large) => Math.max(s.l, s.h) >= coteDe(m, large) - 2;
-/** Prochaine copie à faire pour ce montage, ou null. */
-function suivante(p, permis = () => true) {
+/** Copies à faire pour ce montage. */
+function manquantes(p, permis = () => true) {
   const l = new Map(); for (const c of [...p.principale, ...p.calques]) { const m = utile(c); if (!m || !permis(m.id) || refuses.has(`${m.id}|${cleDe(c)}`)) continue; const cle = `${m.id}|${cleDe(c)}`, x = l.get(cle) ?? { m, rendu: c.rendu, camera: c.camera, cle: cleDe(c), t: new Map(), large: false }; for (const [k, id] of tranchesDe(c, m, p)) x.t.set(k, id); const r = P.rapport(p, medias); x.large ||= r < (m.largeur / m.hauteur) * 0.8; l.set(cle, x); }
-  for (const x of l.values()) { const fait = x.m.stylees?.find((s) => s.cle === x.cle); if (x.t.size * PAS <= MAX && !(fait && assezFine(fait, x.m, x.large) && contient(fait, x.t))) return x; } return null;
+  return [...l.values()].filter((x) => { const fait = x.m.stylees?.find((s) => s.cle === x.cle); return x.t.size * PAS <= MAX && !(fait && assezFine(fait, x.m, x.large) && contient(fait, x.t)); });
 }
-const refuses = new Set(); let travail = null, pastille = null, reste = null; // reste : tranches déjà faites d'une copie interrompue
+const suivante = (p, permis) => manquantes(p, permis)[0] ?? null;
+/** Vrai si une copie avance, ou si les clips analysés de ce montage en demandent une. */
+export const aPreparer = (p, permis) => !!travail || !!suivante(p, permis);
+/** Vrai si ce clip montre plus d'une minute et demie de son fichier : sa copie pèserait trop lourd pour l'appareil. */
+export const tropLong = (c, m, p) => tranchesDe(c, m, p).size * PAS > MAX;
+const refuses = new Set(); let travail = null, faites = 0, reste = null; // faites : secondes de vidéo finies depuis le début du chargement ; reste : tranches déjà faites d'une copie interrompue
 export const enPreparation = (id) => !!travail && (!id || travail.x.m.id === id);
 /** Oublie qu'une copie avait été refusée : on la redemande. */
 export const redemander = (id) => { for (const k of refuses) if (k.startsWith(`${id}|`)) refuses.delete(k); };
-export function arreter() { travail?.ctl.abort(); }
 
 /** À appeler quand rien ne se passe : commence la prochaine copie s'il y en a une à faire. ok() : faux quand le travail doit s'arrêter ; pret() : une copie vient d'être finie. */
 export function preparerApercus(p, ok, pret, permis, refuse = () => {}) {
   if (travail || !p) return false; const x = suivante(p, permis); if (!x) return false;
-  const ctl = new AbortController(); travail = { ctl, x, p, actif: 0, vu: performance.now(), refuse };
-  fabriquer(x, (v) => montrer(v), ctl.signal, () => { if (!ok()) return false; const s = suivante(p, permis); return s?.m === x.m && s.cle === x.cle; }).then(() => pret(x.m.id))
-    .catch((e) => { if (!ctl.signal.aborted && !e.voulu) { console.warn('Aperçu réaliste', e); refuses.add(`${x.m.id}|${x.cle}`); } }).finally(() => { travail = null; pastille?.remove(); pastille = null; }); return true;
+  const ctl = new AbortController(); travail = { ctl, x, p, permis, actif: 0, vu: performance.now(), refuse };
+  fabriquer(x, (v) => montrer(v), ctl.signal, () => { if (!ok()) return false; const s = suivante(p, permis); return s?.m === x.m && s.cle === x.cle; }).then(() => { faites += x.t.size; travail = null; if (!suivante(p, permis)) { faites = 0; fermer(true); } pret(x.m.id); })
+    .catch((e) => { faites = 0; if (!ctl.signal.aborted && !e.voulu) { console.warn('Aperçu réaliste', e); refuses.add(`${x.m.id}|${x.cle}`); message('La qualité finale n’a pas pu se charger pour la lecture. Ta vidéo exportée l’aura quand même.', { erreur: true }); } travail = null; if (ctl.signal.aborted || !e.voulu) fermer(); }); return true;
 }
 function montrer(part) {
-  if (!pastille) { pastille = h('div.fond-tache.apercu-tache', { role: 'status' }, h('i'), h('span', {}, h('b'), h('small')), bouton('', () => { const { x, refuse } = travail ?? {}; if (x) { refuses.add(`${x.m.id}|${x.cle}`); refuse(x.m.id); } arreter(); }, { ic: 'fermer', 'aria-label': 'Arrêter la préparation de l’aperçu' })); pile().append(pastille); }
-  const attend = !!enAttente(), dit = attenteVisible(), t = travail, ici = performance.now(); if (t) { if (!attend) t.actif += Math.min(2000, ici - t.vu); t.vu = ici; t.debut ??= part; } // le temps restant ne compte que les moments où le calcul avance
-  const s = t?.actif > 5000 && part - t.debut > 0.02 ? ((1 - part) * t.actif) / (part - t.debut) / 1000 : 0; pastille.classList.toggle('pause', dit); pastille.style.setProperty('--part', part); pastille.querySelector('b').textContent = `Aperçu réaliste ${Math.floor(part * 100)} %`; pastille.querySelector('small').textContent = dit ? 'attend la fin de la lecture' : !s ? 'tu peux continuer' : s < 50 ? 'bientôt prêt' : `encore ${Math.round(s / 60) || 1} min`;
+  const t = travail, ici = performance.now(); if (!t) return; if (!enAttente()) t.actif += Math.min(15000, ici - t.vu); t.vu = ici; t.debut ??= part; // le temps restant ne compte que les moments où le calcul avance
+  const n = t.x.t.size, total = faites + manquantes(t.p, t.permis).reduce((s, x) => s + x.t.size, 0), v = (faites + part * n) / Math.max(1, total, faites + n), s = t.actif > 5000 && part - t.debut > 0.02 ? (t.actif / 1000 / ((part - t.debut) * n)) * total * (1 - v) : 0;
+  charger(1, v, s, attenteVisible(), () => { const { x, refuse, ctl } = t; refuses.add(`${x.m.id}|${x.cle}`); refuse(x.m.id); ctl.abort(); });
 }
 
 /** Calcule les tranches qui manquent, reprend les autres de la copie d'avant, et range le tout dans une seule vidéo. voulu() : faux dès que le montage n'en a plus besoin. */
-async function fabriquer({ m, rendu, camera, cle, t, large }, suivi, signal, voulu) {
+async function fabriquer({ m, rendu, camera, cle, t, large }, dire, signal, voulu) {
+  let la = 0; const suivi = (v) => dire(la = v);
   const avant = m.stylees?.find((s) => s.cle === cle && assezFine(s, m, large)), ks = [...t.keys()].sort((a, b) => a - b), aFaire = ks.filter((k) => avant?.tranches[k] !== t.get(k)), asp = m.largeur / m.hauteur, cote = coteDe(m, large), pair = (v) => Math.max(2, Math.round(v / 2) * 2), l = avant?.l ?? pair(asp >= 1 ? cote : cote * asp), H = avant?.h ?? pair(asp >= 1 ? cote / asp : cote);
   await chargerMatieres(); let ips = avant?.ips ?? Math.min(30, Math.round(m.ips || 30)); const enc = await choisirEncodeur(l, H, 60, 1.3, 'avc', true) ?? await choisirEncodeur(l, H, 30, 1.3, 'auto', true); if (!enc) throw new Error('Aucun encodeur');
   const p = P.nouveauProjet(), clip = P.nouveauClip('video', { media: m.id, a: m.duree, rendu: { ...structuredClone(rendu), agrandir: false }, ...(camera && { camera }) }); p.principale = [clip];
-  const dessus = () => { if (signal.aborted || !voulu()) throw Object.assign(new Error('Arrêté'), { voulu: true }); }, attendre = async () => { let vu = false; while (enAttente() && !signal.aborted) { if (!vu) { vu = true; suivi(fait()); } await dodo(150); } dessus(); };
+  const dessus = () => { if (signal.aborted || !voulu()) throw Object.assign(new Error('Arrêté'), { voulu: true }); }, attendre = async () => { for (let n = 0; enAttente() && !signal.aborted; n++) { if (n % 4 === 0) suivi(la); await dodo(150); } dessus(); };
   const id = `${m.id}|${cle}|${l}`; if (reste?.id !== id) reste = { id, paquets: new Map(), ids: new Map(), ips, meta: null }; const { paquets, ids } = reste; for (const [k, x] of ids) if (t.get(k) !== x) { ids.delete(k); paquets.delete(k); } if (paquets.size) ips = reste.ips;
   let toile, mo, fini = paquets.size, meta = reste.meta; const fait = () => fini / Math.max(1, aFaire.length);
   const rythme = new Rythme(0.6); // rien ne presse : la puce souffle entre deux images
@@ -87,7 +93,7 @@ async function fabriquer({ m, rendu, camera, cle, t, large }, suivi, signal, vou
       try {
         for (const k of aFaire) {
           if (paquets.has(k)) continue; if (k !== dernier + 1) { await lecteur?.fermer().catch(() => {}); lecteur = new Images(mo, clip, 1 / ips, true); } dernier = k; const t0 = performance.now(), r0 = rythme.total; let q = await tranche(k, lecteur);
-          if (!paquets.size && !avant && ips === 30 && m.ips > 45 && ((performance.now() - t0 - rythme.total + r0) / q.length) * 60 * aFaire.length * PAS < 40000) { reste.ips = ips = 60; await lecteur.fermer().catch(() => {}); lecteur = new Images(mo, clip, 1 / ips, true); q = await tranche(k, lecteur); } // appareil rapide : 60 images par seconde
+          if (!paquets.size && !avant && ips === 30 && m.ips > 45 && ((performance.now() - t0 - rythme.total + r0) / q.length) * 60 * aFaire.length * PAS < 150000) { reste.ips = ips = 60; await lecteur.fermer().catch(() => {}); lecteur = new Images(mo, clip, 1 / ips, true); q = await tranche(k, lecteur); } // 60 images par seconde, sauf si ce chargement-là devait durer plus de deux minutes et demie
           if (q.length) { paquets.set(k, q); ids.set(k, t.get(k)); } fini++; suivi(fait());
         }
       } finally { await lecteur?.fermer().catch(() => {}); }
