@@ -12,7 +12,7 @@ import { chargerReseau, veutRelief } from './rendu.js';
 import { mesurerRelief, reliefAFaire, fermerRelief } from './relief.js';
 import { retenir } from './fond.js';
 import { chargerMatieres } from './matieres.js';
-import { TACTILE } from './ui.js';
+import { TACTILE, SAFARI } from './ui.js';
 import { toileDe } from './grilles.js';
 
 let retourne;
@@ -151,8 +151,8 @@ class Tranches {
 
 let aac;
 async function codecSon() {
-  // Sur téléphone, l'encodeur de son du système s'arrête quand l'appli passe en arrière-plan : le nôtre tient
-  if (!TACTILE && await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: CADENCE, bitrate: 192000 })) return 'aac';
+  // Sur téléphone, l'encodeur de son du système s'arrête quand l'appli passe en arrière-plan ; celui de Safari peut donner la même heure à des centaines de morceaux de son. Le nôtre est juste partout
+  if (!TACTILE && !SAFARI && await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: CADENCE, bitrate: 192000 })) return 'aac';
   aac ??= import('../vendor/aac.js').then((m) => m.registerAacEncoder());
   await aac; return 'aac';
 }

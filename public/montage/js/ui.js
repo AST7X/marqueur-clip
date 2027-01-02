@@ -3,6 +3,7 @@ import { ICONES } from './icones.js';
 import { naitre, lancer } from './elan.js';
 
 export const TACTILE = matchMedia('(pointer: coarse)').matches;
+export const SAFARI = /AppleWebKit/.test(navigator.userAgent) && !/Chrom|Edg/.test(navigator.userAgent);
 export const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 const insecable = (x) => x.replace(/ ([:;!?»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');

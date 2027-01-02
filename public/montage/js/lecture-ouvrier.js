@@ -4,6 +4,7 @@ import * as MB from '../vendor/mediabunny-1.66.8-2.js';
 import { modele } from './modeles.js';
 import { ouvrirEntree } from './medias.js';
 import { pinceau } from './grilles.js';
+import { imageA, imagesA } from './parcours.js';
 import { killDansLignes, regrouperKills } from './mots-kills.js';
 
 const ici = new URL('../vendor/', import.meta.url).href; ort.env.wasm.wasmPaths = { mjs: `${ici}ia/ort-wasm.js`, wasm: `${ici}ia/ort-wasm.wasm` }; ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
@@ -41,10 +42,10 @@ async function lignes(image, zone, largeur, hauteur) {
 /** Le jeu écrit les kills au milieu, sous le personnage. Une vidéo déjà recadrée en vertical les montre sur toute sa largeur. */
 const zoneDe = (l, h) => (l / h > 1.2 ? [0.28, 0.56, 0.44, 0.32] : [0.02, 0.45, 0.96, 0.45]);
 const PAS = 0.5;
-/** Instants à regarder. Sur une longue partie (grand pas), on prend les images complètes du fichier : elles se lisent seules, c'est bien plus rapide. */
+/** Instants à regarder. Sur une longue partie (grand pas), on prend les images complètes du fichier : elles se lisent seules, c'est bien plus rapide. Un peu après, pour que Safari reçoive aussi l'image suivante : seule, il ne la rend pas. */
 async function instants(v, de, a, pas) {
   const T = [], debut = Math.max(de, await v.getFirstTimestamp()) + 0.02, cles = []; if (pas > PAS) { const s = new MB.EncodedPacketSink(v), o = { metadataOnly: true }; for (let p = (await s.getKeyPacket(debut, o)) ?? (await s.getFirstPacket(o)); p && p.timestamp < a; p = await s.getNextKeyPacket(p, o)) cles.push(p.timestamp); }
-  for (let t = debut, i = 0; t < a;) { T.push(t); let c = null; while (i < cles.length && cles[i] < t + pas * 1.3) { if (cles[i] > t + pas * 0.5) c = cles[i]; i++; } t = c === null ? t + pas : c + 0.001; } return T;
+  for (let t = debut, i = 0; t < a;) { T.push(t); let c = null; while (i < cles.length && cles[i] < t + pas * 1.3) { if (cles[i] > t + pas * 0.5) c = cles[i]; i++; } t = c === null ? t + pas : c + 0.05; } return T;
 }
 let arrete = new Set();
 onmessage = async ({ data: { n, arret, source, de, a, pas = PAS, repos = 0 } }) => {
@@ -52,9 +53,9 @@ onmessage = async ({ data: { n, arret, source, de, a, pas = PAS, repos = 0 } }) 
   try {
     e = ouvrirEntree(source, true); const v = await e.getPrimaryVideoTrack(), l = await v.getDisplayWidth(), h = await v.getDisplayHeight(), puits = new MB.VideoSampleSink(v), zone = zoneDe(l, h), vus = [], T = await instants(v, de, a, pas);
     const kill = async (s) => { const k = killDansLignes(await lignes(s, zone, l, h)); s.close(); return k; }; await ouvrir(); lues = []; let i = 0;
-    for await (const s of puits.samplesAtTimestamps(T)) { if (arrete.has(n)) { s?.close(); throw new Error('Arrêté'); } const t = T[i++], t0 = performance.now(); vus.push({ t, kill: s ? await kill(s) : null }); postMessage({ n, part: i / T.length }); if (repos) await new Promise((ok) => setTimeout(ok, (performance.now() - t0) * repos)); }
+    for await (const s of imagesA(puits, T)) { if (arrete.has(n)) { s?.close(); throw new Error('Arrêté'); } const t = T[i++], t0 = performance.now(); vus.push({ t, kill: s ? await kill(s) : null }); postMessage({ n, part: i / T.length }); if (repos) await new Promise((ok) => setTimeout(ok, (performance.now() - t0) * repos)); }
     // L'instant exact : on coupe en deux plusieurs fois entre la dernière image sans le texte et la première avec
-    const r = regrouperKills(vus, pas); for (const k of r) { let b = k.t, x = vus[vus.findIndex((u) => u.t === k.t) - 1]?.t ?? Math.max(de, k.t - 0.02); while (b - x > 0.07) { const m = (x + b) / 2, s = await puits.getSample(m); if (s && await kill(s)) b = m; else x = m; } k.t = Math.max(de, b - 0.05); }
+    const r = regrouperKills(vus, pas); for (const k of r) { let b = k.t, x = vus[vus.findIndex((u) => u.t === k.t) - 1]?.t ?? Math.max(de, k.t - 0.02); while (b - x > 0.07) { const m = (x + b) / 2, s = await imageA(puits, m); if (s && await kill(s)) b = m; else x = m; } k.t = Math.max(de, b - 0.05); }
     postMessage({ n, fini: true, r });
   } catch (x) { postMessage({ n, erreur: String(x?.message ?? x) }); } finally { arrete.delete(n); try { e?.dispose(); } catch {} }
 };
