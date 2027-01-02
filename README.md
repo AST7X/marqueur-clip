@@ -65,7 +65,9 @@ Montages et fichiers importés sont gardés sur l'appareil (IndexedDB).
 | `personnage.js`, `arbres.js`, `affichage.js`, `ciel.js`, `matieres.js` | Ce que « Ultra réaliste » doit reconnaître : le personnage, le vrai ciel (une mer vue d'en haut n'en est pas), le mouvement propre aux arbres, les panneaux du jeu qui vont et viennent ; et les matières posées sur l'image (`vendor/matieres/`) |
 | `fond.js` | Analyses en arrière-plan : file, reprise après fermeture de la page. Sur un téléphone, elles partent toutes seules dès que la main s'arrête, et laissent la place à la lecture ; un chargement arrêté avec la croix ne revient pas de lui-même |
 | `finale.js` | La pastille du chargement : un seul pourcentage pour l'analyse puis la lecture complète, le temps qui reste, et « aperçu rapide » tant que la lecture n'a pas la qualité finale |
+| `description.js` | La description à coller sous la vidéo après l'export : une phrase qui va avec le montage, cinq hashtags au plus, et ceux de la personne retenus d'une fois sur l'autre |
 | `mots-kills.js`, `lecture-ouvrier.js`, `kills.js`, `effets-kills.js`, `panneau-kills.js` | Kills : lit l'écran du jeu (PaddleOCR, `vendor/lecture`), comprend les annonces en plusieurs langues, puis pose zooms, sons, stickers, ralentis et compteur sur chaque kill |
+| `apercu-kill.js` | Les effets de kill montrés avant de choisir : quelques images du premier kill, rejouées en petit avec chaque effet |
 | `plan-montage.js`, `montage-auto.js` | Montage auto : tempo de la musique, choix des passages, coupes et kills calés sur les temps, modèles |
 | `miniature.js` | Miniature TikTok ou YouTube : choix de l'image, personnage détaché, titre, enregistrée ou mise au début |
 | `marque.js` | Intro et fin au pseudo de la personne (gardé dans `localStorage`, clé `braise-marque`), posées en un geste ou par le montage auto |

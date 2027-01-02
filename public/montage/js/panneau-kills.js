@@ -5,6 +5,8 @@ import { medias } from './medias.js';
 import { trouverKills, ajouterKill, enleverKill, fermerLecture } from './kills.js';
 import { AMBIANCES, killsDuMontage, elements, retirer, ralentir } from './effets-kills.js';
 import { poserElements, preparerSons } from './montage-auto.js';
+import { cartesAmbiances } from './apercu-kill.js';
+import { chargerPolicesDe } from './polices.js';
 
 const donnees = (id) => medias.get(id), o = { compteur: false };
 const passages = (p) => { const l = new Map(); for (const c of p.principale) { const m = medias.get(c.media); if (c.genre !== 'video' || !m) continue; const x = l.get(m.id); if (x) { x.de = Math.min(x.de, c.de); x.a = Math.max(x.a, c.a); } else l.set(m.id, { m, de: Math.max(0, c.de), a: Math.min(m.duree, c.a) }); } return [...l.values()]; };
@@ -17,7 +19,7 @@ async function chercher(app) {
 let numero = 0;
 /** Pose une ambiance sur les kills connus du montage p, à la place de la précédente. taille : [largeur, hauteur] de l'image. */
 export async function mettreAmbiance(p, nom, taille, compteur) {
-  retirer(p); const r = AMBIANCES[nom].ralenti; if (r) ralentir(p, donnees, r); await poserElements(p, elements(killsDuMontage(p, donnees).map((x) => x.t), nom, { compteur, fin: Math.max(...p.principale.map(P.finClip)) }), taille, { kill: true }); p.kills = { ambiance: nom, compteur };
+  retirer(p); const r = AMBIANCES[nom].ralenti; if (r) ralentir(p, donnees, r); await poserElements(p, elements(killsDuMontage(p, donnees).map((x) => x.t), nom, { compteur, fin: Math.max(...p.principale.map(P.finClip)) }), taille, { kill: true }); chargerPolicesDe(p).catch(() => {}); p.kills = { ambiance: nom, compteur };
 }
 export async function poserAmbiance(app, nom) {
   const p = app.p, avant = killsDuMontage(p, donnees), n = ++numero, premier = () => killsDuMontage(p, donnees)[0].t; if (!avant.length) return message('Trouve d’abord tes kills, ou ajoute-les à la main.'); await preparerSons(elements(avant.map((x) => x.t), nom)); if (n !== numero || app.p !== p) return; await mettreAmbiance(p, nom, app.dimensionsApercu(), o.compteur);
@@ -29,7 +31,7 @@ export const kills = {
     const ajouter = bouton('Ajouter un kill ici', () => { const c = P.principaleA(p, app.t)?.a, m = c && medias.get(c.media); if (c?.genre !== 'video') return message('Place la ligne blanche sur ta vidéo.'); if (!ajouterKill(m, P.tempsSource(c, app.t - c.debut))) return message('Il y a déjà un kill ici.'); navigator.vibrate?.(12); refaire(); }, { ic: 'plus' });
     return [bouton(l.length ? 'Chercher encore' : 'Trouver mes kills', () => chercher(app), { ic: 'kills', classe: l.length ? '' : 'plein' }), ajouter,
       l.length > 0 && h('ul.liste-kills', {}, l.map(({ t, c, k }) => h('li', {}, h('button', { type: 'button', onclick: () => app.jouerDe(Math.max(0, t - 0.8), 2) }, icone('jouer'), h('strong', {}, P.duree(t)), h('span', {}, k.nom || (k.main ? 'Ajouté par toi' : k.genre === 'terre' ? 'Mis à terre' : 'Éliminé'))), h('button.rond', { type: 'button', 'aria-label': `Enlever le kill à ${P.duree(t)}`, onclick: () => { enleverKill(medias.get(c.media), k); refaire(); } }, icone('supprimer'))))),
-      l.length > 0 && h('h3', {}, 'Effets sur chaque kill'), l.length > 0 && h('div.ambiances', { role: 'group' }, Object.entries(AMBIANCES).map(([n, A]) => h('button', { type: 'button', 'aria-pressed': String(pose === n), onclick: () => poserAmbiance(app, n) }, h('strong', {}, A.nom), h('small', {}, A.aide)))),
+      l.length > 0 && h('h3', {}, 'Effets sur chaque kill'), l.length > 0 && cartesAmbiances(medias.get(l[0].c.media), l[0].k.t, pose, (n) => poserAmbiance(app, n), () => app.lecture),
       l.length > 0 && interrupteur('Compter les kills à l’écran', o.compteur, (v) => { o.compteur = v; if (pose) { p.kills.compteur = v; poserAmbiance(app, pose); } }),
       pose && bouton('Enlever les effets des kills', () => { retirer(p); delete p.kills; app.change(); app.panneau('kills'); }, { classe: 'discret' })];
   },

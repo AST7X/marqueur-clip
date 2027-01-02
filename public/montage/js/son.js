@@ -241,13 +241,13 @@ export async function ecouterTout(m, pas = 0.1, { suivi, signal, max = 600 } = {
 export const FAMILLES_BRUITS = {
   Passages: { woosh: 'Woosh', wooshrapide: 'Woosh court', wooshgrave: 'Woosh grave', inverse: 'Aspiration', montee: 'Montée', monteelongue: 'Montée longue', descente: 'Descente', pellicule: 'Page tournée' },
   Tirs: { spas200: '-200 au SPAS-12', pompe: 'Coup de pompe', recharge: 'Pompe rechargé', tete: 'Tir à la tête', bouclier: 'Bouclier cassé' },
-  Impacts: { impact: 'Impact', bass: 'Chute de basse', boum: 'Boum de cinéma', coup: 'Coup sourd', gong: 'Gong', tambour: 'Tambour', caisse: 'Caisse claire', verre: 'Verre' },
+  Impacts: { impact: 'Impact', foudre: 'Foudre', bass: 'Chute de basse', boum: 'Boum de cinéma', coup: 'Coup sourd', gong: 'Gong', tambour: 'Tambour', caisse: 'Caisse claire', verre: 'Verre' },
   Interface: { pop: 'Pop', clic: 'Clic', ding: 'Ding', notification: 'Notification', succes: 'Succès', erreur: 'Erreur', bip: 'Bip de censure', compte: 'Compte à rebours', declencheur: 'Appareil photo', clavier: 'Clavier' },
   Jeu: { piece: 'Pièce', laser: 'Laser', saut: 'Saut', bonus: 'Bonus', perdu: 'Perdu', explosion: 'Explosion', glitch: 'Glitch' },
   Ambiances: { pluie: 'Pluie', vent: 'Vent', vagues: 'Vagues', vinyle: 'Vinyle', battement: 'Cœur qui bat', horloge: 'Tic-tac', suspense: 'Suspense', foule: 'Applaudissements' },
 };
 export const BRUITAGES = Object.assign({}, ...Object.values(FAMILLES_BRUITS));
-const DUREES = { spas200: 1.9, pompe: 1.5, recharge: 0.5, tete: 0.7, bouclier: 0.8, woosh: 0.7, wooshrapide: 0.35, wooshgrave: 0.9, inverse: 1, montee: 2, monteelongue: 4, descente: 1.5, pellicule: 0.45, impact: 1.4, bass: 1.6, boum: 3, coup: 0.5, gong: 4, tambour: 0.7, caisse: 0.35, verre: 0.9, pop: 0.15, clic: 0.06, ding: 1.4, notification: 0.7, succes: 1.1, erreur: 0.6, bip: 1, compte: 3.4, declencheur: 0.3, clavier: 1.4, piece: 0.5, laser: 0.4, saut: 0.35, bonus: 0.8, perdu: 1.3, explosion: 2.2, glitch: 0.6, pluie: 8, vent: 8, vagues: 9, vinyle: 6, battement: 4, horloge: 4, suspense: 6, foule: 4 };
+const DUREES = { spas200: 1.9, pompe: 1.5, recharge: 0.5, tete: 0.7, bouclier: 0.8, woosh: 0.7, wooshrapide: 0.35, wooshgrave: 0.9, inverse: 1, montee: 2, monteelongue: 4, descente: 1.5, pellicule: 0.45, impact: 1.4, foudre: 2.4, bass: 1.6, boum: 3, coup: 0.5, gong: 4, tambour: 0.7, caisse: 0.35, verre: 0.9, pop: 0.15, clic: 0.06, ding: 1.4, notification: 0.7, succes: 1.1, erreur: 0.6, bip: 1, compte: 3.4, declencheur: 0.3, clavier: 1.4, piece: 0.5, laser: 0.4, saut: 0.35, bonus: 0.8, perdu: 1.3, explosion: 2.2, glitch: 0.6, pluie: 8, vent: 8, vagues: 9, vinyle: 6, battement: 4, horloge: 4, suspense: 6, foule: 4 };
 export async function bruitage(nom) {
   const d = DUREES[nom], r = CADENCE, x = new OfflineAudioContext(1, Math.ceil(d * r), r);
   const g = (v, quand = 0, fin = d, vers = x.destination) => { const n = x.createGain(); n.gain.setValueAtTime(0.0001, 0); n.gain.setValueAtTime(v, quand); n.gain.exponentialRampToValueAtTime(0.001, fin); n.connect(vers); return n; };
@@ -285,6 +285,7 @@ export async function bruitage(nom) {
     case 'descente': souffle(filtre('bandpass', 6000, 150, g(0.8))); osc('sawtooth', 700, 50, g(0.18)); break;
     case 'pellicule': souffle(filtre('highpass', 1800, 4500, cloche(0.5, 0.2))); souffle(filtre('bandpass', 700, 2400, cloche(0.4, 0.3))); break;
     case 'impact': osc('sine', 130, 32, g(1)); souffle(filtre('lowpass', 2500, 80, g(0.6, 0, 0.5))); break;
+    case 'foudre': for (const [t, v] of [[0, 1], [0.06, 0.55], [0.13, 0.8], [0.24, 0.4]]) { souffle(balaye('highpass', 3800, 900, t, t + 0.09, g(0.9 * v, t, t + 0.1))); souffle(balaye('bandpass', 2400, 300, t, t + 0.3, g(1.1 * v, t, t + 0.34), 0.6)); } souffle(balaye('lowpass', 900, 70, 0.1, 2.2, g(1.1, 0.1, 2.35))); osc('sine', 82, 27, g(0.75, 0.02, 1.6), 0.02, 1.6); break;
     case 'bass': osc('sine', 110, 26, g(1)); break;
     case 'boum': osc('sine', 75, 24, g(1)); osc('triangle', 150, 30, g(0.4, 0, 1)); souffle(filtre('lowpass', 1200, 40, g(0.7, 0, 1.4))); break;
     case 'coup': osc('sine', 95, 40, g(1)); souffle(filtre('lowpass', 500, 90, g(0.5, 0, 0.15))); break;

@@ -1,7 +1,11 @@
 // Création de la vidéo en arrière-plan : on continue à monter, ou on commence un autre montage, pendant qu'elle avance. Une pastille montre où elle en est.
-import { h, icone, bouton, message, pile, reste, poids, enregistrerFichier, IOS } from './ui.js';
+import { h, icone, bouton, message, pile, reste, poids, enregistrerFichier, IOS, TACTILE } from './ui.js';
 import { naitre, lancer, venirDe, devenir, REBOND } from './elan.js';
 import { exporter, gardes, pretes, PRETE, NOMS_CODECS, Annule } from './export.js';
+import { MAX_HASHTAGS, resumer, composer, hashtags, lireHashtags, garderHashtags } from './description.js';
+import { medias } from './medias.js';
+import { veutRelief } from './rendu.js';
+import { dureeProjet } from './projet.js';
 
 const file = []; let cours = null, pastille = null, fenetre = null, quandFini = () => {}, depuis = null, touche = null;
 /** Vrai si une vidéo est en train d'être créée, ou attend son tour. */
@@ -10,6 +14,8 @@ export const exportEnCours = () => file.some((t) => t.etat === 'cours' || t.etat
 export const estExporte = (id) => file.some((t) => t.p?.id === id && (t.etat === 'cours' || t.etat === 'attente'));
 export const surExport = (f) => { quandFini = f; };
 const garde = (e) => e.preventDefault();
+/** Ce que raconte la vidéo, pour proposer sa description. */
+async function resumeDe({ p, options }) { try { const { killsDuMontage } = await import('./effets-kills.js'); return resumer({ kills: killsDuMontage(p, (id) => medias.get(id)).map((k) => k.t), duree: dureeProjet(p), ips: options.ips, reel: veutRelief(options.rendu) || [...p.principale, ...p.calques].some((c) => veutRelief(c.rendu)), facecam: p.principale.some((c) => c.camera), jeu: !!p.kills || p.principale.some((c) => c.camera) }); } catch (e) { console.warn('Description', e); return resumer({}); } }
 const noter = (l) => { try { l.length ? localStorage.setItem(PRETE, JSON.stringify(l)) : localStorage.removeItem(PRETE); } catch {} };
 
 /**
@@ -26,7 +32,7 @@ async function suivante() {
   t.etat = 'cours'; surveiller(); montrer();
   try {
     const x = await exporter(t.p, t.options, (s) => { t.s = s; if (s.toile) copier(t.mini, s.toile); montrer(); }, t.ctl.signal);
-    t.fichier = new File([x.fichier], t.nom, { type: 'video/mp4' }); t.x = { stock: x.stock, codec: x.codec, l: x.l, h: x.h, ips: x.ips }; t.etat = 'finie'; quandFini(x, t.nom);
+    t.fichier = new File([x.fichier], t.nom, { type: 'video/mp4' }); t.x = { stock: x.stock, codec: x.codec, l: x.l, h: x.h, ips: x.ips, r: await resumeDe(t) }; t.etat = 'finie'; quandFini(x, t.nom);
     if (x.stock) noter([...pretes(), { nom: t.nom, ...t.x, le: Date.now() }]);
     if (fenetre?.t !== t) message('Ta vidéo est prête.', { duree: 8000, action: ['Voir', () => ouvrir(t)] });
   } catch (e) {
@@ -63,10 +69,14 @@ function remplir() {
         h('div.actions', {}, bouton('Annuler l’export', () => { if (t.etat === 'attente') { retirer(t); d.close(); } else t.ctl.abort(); }, { classe: 'discret' }), bouton('Continuer mon montage', () => { depuis = { a: performance.now(), rect: d.getBoundingClientRect() }; d.close(); }, { classe: 'principal' }))); fenetre.barre = barre; fenetre.detail = detail;
     } else if (t.etat === 'finie') {
       const f = t.fichier, partage = navigator.canShare?.({ files: [f] }), enregistrer = () => { t.vue = true; enregistrerFichier(f, t.nom); };
+      const r = t.x.r ?? resumer({}), tags = hashtags(r); let i = 0; const texte = h('textarea', { rows: 3, 'aria-label': 'Description de la vidéo', oninput: () => { t.description = texte.value; compter(); } }), trop = h('p.aide', { role: 'status' }), compter = () => { const n = lireHashtags(texte.value).length; trop.textContent = n > MAX_HASHTAGS ? `TikTok accepte ${MAX_HASHTAGS} hashtags au plus : enlèves-en ${n - MAX_HASHTAGS}.` : ''; trop.hidden = n <= MAX_HASHTAGS; };
+      const copier = () => { garderHashtags(texte.value, tags); return navigator.clipboard?.writeText(texte.value) ?? Promise.reject(new Error('Copie impossible')); }; texte.value = t.description ?? composer(r, 0, tags); compter();
+      const description = h('div.description', {}, h('h3', {}, 'Description'), texte, trop, h('div.actions', {}, bouton('Autre idée', () => { const l = lireHashtags(texte.value); texte.value = t.description = composer(r, ++i, l.length ? l : tags); compter(); }, { ic: 'baguette' }), bouton('Copier', () => copier().then(() => message('Description copiée. Colle-la sous ta vidéo.'), () => { texte.select(); message('Copie le texte sélectionné.'); }), { ic: 'dupliquer' })));
+      const envoyer = () => { copier().catch(() => {}); partager(); }, versTikTok = () => { copier().then(() => message('Description copiée. Dépose ta vidéo sur TikTok, puis colle-la.', { duree: 8000 }), () => {}); open('https://www.tiktok.com/upload', '_blank', 'noopener'); };
       const partager = () => navigator.share({ files: [f] }).then(() => { t.vue = true; }).catch((e) => { if (e.name === 'AbortError') return; console.warn('Partage', e); message('Le partage n’a pas marché : la vidéo va dans tes téléchargements.', { erreur: true }); enregistrer(); });
-      d.replaceChildren(h('h2', {}, 'Ta vidéo est prête'), t.mini, h('p', {}, `${t.x.l} × ${t.x.h}, ${t.x.ips} images par seconde, ${NOMS_CODECS[t.x.codec]}, ${poids(f.size)}.`),
-        h('div.actions', {}, IOS && partage && bouton('Mettre dans Photos', partager, { ic: 'partager', classe: 'principal' }), bouton(IOS ? 'Mettre dans Fichiers' : 'Enregistrer la vidéo', enregistrer, { ic: 'telecharger', classe: IOS && partage ? '' : 'principal' }), !IOS && partage && bouton('Partager', partager, { ic: 'partager' })),
-        IOS && partage ? h('p.aide', {}, 'Dans la fenêtre qui s’ouvre, choisis « Enregistrer la vidéo ».') : '', bouton('Fermer', () => d.close(), { classe: 'discret' })); if (suivie) devenir(d.querySelector('.principal'), suivie, ['var(--ambre)', 'var(--ivoire)']);
+      d.replaceChildren(h('h2', {}, 'Ta vidéo est prête'), t.mini, h('p', {}, `${t.x.l} × ${t.x.h}, ${t.x.ips} images par seconde, ${NOMS_CODECS[t.x.codec]}, ${poids(f.size)}.`), description,
+        h('div.actions', {}, IOS && partage && bouton('Partager ou mettre dans Photos', envoyer, { ic: 'partager', classe: 'principal' }), bouton(IOS ? 'Mettre dans Fichiers' : 'Enregistrer la vidéo', enregistrer, { ic: 'telecharger', classe: IOS && partage ? '' : 'principal' }), !IOS && partage && bouton('Partager', envoyer, { ic: 'partager' }), !TACTILE && bouton('Ouvrir TikTok', versTikTok, { ic: 'partager' })),
+        partage && TACTILE ? h('p.aide', {}, `La description est copiée en même temps : il te reste à la coller. ${IOS ? 'Si TikTok n’est pas dans la liste, choisis « Enregistrer la vidéo », puis ouvre TikTok.' : ''}`) : '', bouton('Fermer', () => d.close(), { classe: 'discret' })); if (suivie) devenir(d.querySelector('.principal'), suivie, ['var(--ambre)', 'var(--ivoire)']);
     } else {
       const { l, h: H, ips } = t.options, e = t.erreur, refaire = (f) => () => { retirer(t); d.close(); f(); };
       d.replaceChildren(h('h2', {}, 'La vidéo n’a pas pu être créée'), h('p', {}, e.message), h('p.aide', {}, `Détail technique : ${[e.detail ?? e.name, `${l} × ${H} à ${ips}`].filter(Boolean).join(', ')}.`),
